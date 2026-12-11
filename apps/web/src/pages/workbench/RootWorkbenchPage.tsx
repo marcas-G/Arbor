@@ -1,4 +1,5 @@
 import type { ViewRequestMap } from "@arbor/api-contracts";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   type CSSProperties,
   type PointerEvent,
@@ -9,16 +10,23 @@ import {
 import { Group, Panel, Separator } from "react-resizable-panels";
 import type { Route } from "../../api/router.js";
 import { navigate } from "../../api/router.js";
-import { problemFromUnknown } from "../../api/transport.js";
+import {
+  type ProjectDirectoryEntry,
+  problemFromUnknown,
+  type ViewOutcome,
+} from "../../api/transport.js";
 import { useViewQuery } from "../../api/useViewQuery.js";
 import { Button } from "../../components/Button.js";
 import { Empty } from "../../components/Empty.js";
 import { Icon } from "../../components/Icon.js";
 import { Sheet } from "../../components/Sheet.js";
 import { useCompactLayout } from "../../components/useCompactLayout.js";
+import { buildConversationTranscriptQueryOptions } from "../../conversation/useConversation.js";
 import { ErrorBoundary } from "../../ErrorBoundary.js";
 import { useI18n } from "../../i18n/I18nProvider.js";
+import { cn } from "../../lib/utils.js";
 import { ProblemCard } from "../../problems/ProblemCard.js";
+import { useSession } from "../../session/SessionContext.js";
 import { useStudio } from "../../studio/StudioContext.js";
 import { StudioInspector } from "../../studio/StudioInspector.js";
 import { StudioStreamPane } from "../../studio/StudioStreamPane.js";
@@ -29,6 +37,7 @@ import {
   BOILERPLATE_ACTIVATION_SUMMARY,
   ChildWorkspaceActivationBar,
 } from "../../studio/WorkspaceActivationActionBar.js";
+import { writeLastProjectId } from "../bootstrap/lastProjectPreference.js";
 import { presentResponsibilityTree } from "../tree/treePresentation.js";
 import {
   clampWorkbenchTreeBasis,
@@ -56,7 +65,10 @@ export function RootWorkbenchPage({
 }) {
   const { t } = useI18n();
   const studio = useStudio();
+  const session = useSession();
+  const queryClient = useQueryClient();
   const compact = useCompactLayout();
+  const narrowForSplitInspector = useCompactLayout(1600);
   const mobileViewport = useCompactLayout(768);
   const [layout, setLayout] = useWorkbenchLayoutPreference();
   const [mobilePane, setMobilePane] = useState<"tree" | "conversation">(
@@ -68,6 +80,20 @@ export function RootWorkbenchPage({
 
   const layoutRef = useRef<HTMLDivElement>(null);
   const stopResizeRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    writeLastProjectId(route.projectId);
+  }, [route.projectId]);
+
+  const cachedDirectory = queryClient.getQueryData<
+    ViewOutcome<{ readonly projects: ReadonlyArray<ProjectDirectoryEntry> }>
+  >(["project-directory"]);
+  const knownRootWorkspaceId =
+    cachedDirectory?.ok === true
+      ? cachedDirectory.dto.projects.find(
+          (project) => project.projectId === route.projectId,
+        )?.rootWorkspaceId
+      : undefined;
 
   const projectTree = useViewQuery("responsibility-tree", {
     projectId: route.projectId as ProjectId,
@@ -81,10 +107,13 @@ export function RootWorkbenchPage({
   const pendingActivationRow = attentionRows.find(
     (row) => row.source === "WorkspaceResourceActivationPending",
   );
+  const treeNodes = Array.isArray(projectTree.data?.nodes)
+    ? projectTree.data.nodes
+    : [];
   const projectTreePresented =
     projectTree.data === undefined
       ? undefined
-      : presentResponsibilityTree(projectTree.data.nodes);
+      : presentResponsibilityTree(treeNodes);
 
   const selectedWorkspaceId = studio.hasProvider
     ? studio.inspectedWorkspaceId
@@ -92,6 +121,24 @@ export function RootWorkbenchPage({
   const activeStreamWorkspaceId = studio.hasProvider
     ? studio.streamWorkspaceId
     : localStreamId;
+
+  useEffect(() => {
+    const earlyWorkspaceId = activeStreamWorkspaceId ?? knownRootWorkspaceId;
+    if (earlyWorkspaceId === undefined || session.token === null) return;
+    void queryClient.prefetchInfiniteQuery(
+      buildConversationTranscriptQueryOptions(
+        earlyWorkspaceId,
+        session.token,
+        session.reportUnauthenticated,
+      ),
+    );
+  }, [
+    activeStreamWorkspaceId,
+    knownRootWorkspaceId,
+    queryClient,
+    session.reportUnauthenticated,
+    session.token,
+  ]);
   const effectiveInspectorOpen = studio.hasProvider
     ? studio.inspectorOpen
     : localInspectorOpen;
@@ -144,9 +191,8 @@ export function RootWorkbenchPage({
   };
 
   const inspectedNode =
-    projectTree.data?.nodes.find(
-      (n) => n.workspaceId === selectedWorkspaceId,
-    ) ?? projectTreePresented?.root;
+    treeNodes.find((n) => n.workspaceId === selectedWorkspaceId) ??
+    projectTreePresented?.root;
 
   const projectOverview =
     projectTree.data === undefined ||
@@ -155,8 +201,8 @@ export function RootWorkbenchPage({
       ? undefined
       : {
           rootName: projectTreePresented.root.name,
-          workspaceCount: projectTree.data.nodes.length,
-          runningCount: projectTree.data.nodes.filter((node) =>
+          workspaceCount: treeNodes.length,
+          runningCount: treeNodes.filter((node) =>
             Boolean(
               node.isExecuting || node.currentWork?.activeExecution != null,
             ),
@@ -233,76 +279,98 @@ export function RootWorkbenchPage({
     </ErrorBoundary>
   );
 
-  const streamPane = (
-    <ErrorBoundary
-      key="conversation"
-      variant="inline"
-      resetKey={`${route.projectId}:${activeStreamWorkspaceId ?? ""}`}
-    >
-      <StudioStreamPane
-        projectId={route.projectId}
-        hiddenOnMobile={mobilePane !== "conversation"}
-        streamWorkspaceId={activeStreamWorkspaceId}
-        onExitChildStream={() => {
-          if (studio.hasProvider) {
-            studio.setStreamWorkspaceId(null);
-          } else {
-            setLocalStreamId(null);
-          }
-        }}
-        onOpenModelSettings={() => studio.setSettingsModalOpen(true)}
-      />
-    </ErrorBoundary>
-  );
-
-  const panes =
-    layout.order === "tree-first"
-      ? [workspacePane, streamPane]
-      : [streamPane, workspacePane];
-
   const layoutStyle = {
     "--workbench-tree-basis": `${String(layout.treeBasis)}%`,
   } as CSSProperties;
 
-  const splitGrid = (
+  const isSplitMode = effectiveStudioMode === "split";
+  const inspectorInSheet = compact || (isSplitMode && narrowForSplitInspector);
+
+  const unifiedStreamOrSplitSurface = (
     <div
       ref={layoutRef}
-      className="group/workbench grid min-h-0 flex-1 grid-cols-[minmax(0,var(--workbench-tree-basis))_1px_minmax(0,1fr)] items-stretch overflow-hidden bg-background data-[order=conversation-first]:grid-cols-[minmax(0,1fr)_1px_minmax(0,var(--workbench-tree-basis))] max-[64rem]:grid-cols-1 max-[64rem]:overflow-visible max-[64rem]:data-[order=conversation-first]:grid-cols-1"
-      style={layoutStyle}
-      data-testid="workbench-layout"
-      data-order={layout.order}
-      data-tree-basis={layout.treeBasis}
-      data-mobile-pane={mobilePane}
+      className={cn(
+        "group/workbench grid min-h-0 flex-1 items-stretch overflow-hidden bg-background",
+        isSplitMode
+          ? "grid-cols-[minmax(0,var(--workbench-tree-basis))_1px_minmax(0,1fr)] data-[order=conversation-first]:grid-cols-[minmax(0,1fr)_1px_minmax(0,var(--workbench-tree-basis))] max-[64rem]:grid-cols-1 max-[64rem]:overflow-visible max-[64rem]:data-[order=conversation-first]:grid-cols-1"
+          : "grid-cols-1",
+      )}
+      style={isSplitMode ? layoutStyle : undefined}
+      data-testid={isSplitMode ? "workbench-layout" : undefined}
+      data-order={isSplitMode ? layout.order : undefined}
+      data-tree-basis={isSplitMode ? layout.treeBasis : undefined}
+      data-mobile-pane={isSplitMode ? mobilePane : undefined}
     >
-      {panes[0]}
-      <hr
-        aria-orientation="vertical"
-        aria-label={t("views.workbench.resizeAriaLabel")}
-        aria-valuemin={MIN_TREE_BASIS}
-        aria-valuemax={MAX_TREE_BASIS}
-        aria-valuenow={layout.treeBasis}
-        tabIndex={0}
-        className="relative z-10 m-0 w-full cursor-col-resize touch-none border-0 bg-border transition-colors before:absolute before:inset-y-0 before:-right-1.5 before:-left-1.5 before:content-[''] hover:bg-primary focus-visible:bg-primary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-ring max-[64rem]:hidden"
-        onPointerDown={startResize}
-        onDoubleClick={resetTreeBasis}
-        onKeyDown={(event) => {
-          const delta = layout.order === "tree-first" ? 2 : -2;
-          if (event.key === "ArrowLeft") {
-            event.preventDefault();
-            setTreeBasis(layout.treeBasis - delta);
-          } else if (event.key === "ArrowRight") {
-            event.preventDefault();
-            setTreeBasis(layout.treeBasis + delta);
-          } else if (event.key === "Home") {
-            event.preventDefault();
-            setTreeBasis(MIN_TREE_BASIS);
-          } else if (event.key === "End") {
-            event.preventDefault();
-            setTreeBasis(MAX_TREE_BASIS);
-          }
-        }}
-      />
-      {panes[1]}
+      {isSplitMode ? (
+        <div
+          className={cn(
+            "flex min-h-0 min-w-0 flex-col",
+            layout.order === "tree-first" ? "order-1" : "order-3",
+          )}
+        >
+          {workspacePane}
+        </div>
+      ) : null}
+      {isSplitMode ? (
+        <hr
+          aria-orientation="vertical"
+          aria-label={t("views.workbench.resizeAriaLabel")}
+          aria-valuemin={MIN_TREE_BASIS}
+          aria-valuemax={MAX_TREE_BASIS}
+          aria-valuenow={layout.treeBasis}
+          tabIndex={0}
+          className="relative z-10 order-2 m-0 w-full cursor-col-resize touch-none border-0 bg-border transition-colors before:absolute before:inset-y-0 before:-right-1.5 before:-left-1.5 before:content-[''] hover:bg-primary focus-visible:bg-primary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-ring max-[64rem]:hidden"
+          onPointerDown={startResize}
+          onDoubleClick={resetTreeBasis}
+          onKeyDown={(event) => {
+            const delta = layout.order === "tree-first" ? 2 : -2;
+            if (event.key === "ArrowLeft") {
+              event.preventDefault();
+              setTreeBasis(layout.treeBasis - delta);
+            } else if (event.key === "ArrowRight") {
+              event.preventDefault();
+              setTreeBasis(layout.treeBasis + delta);
+            } else if (event.key === "Home") {
+              event.preventDefault();
+              setTreeBasis(MIN_TREE_BASIS);
+            } else if (event.key === "End") {
+              event.preventDefault();
+              setTreeBasis(MAX_TREE_BASIS);
+            }
+          }}
+        />
+      ) : null}
+      <div
+        key="stable-stream-slot"
+        className={cn(
+          "flex min-h-0 min-w-0 flex-col",
+          isSplitMode
+            ? layout.order === "tree-first"
+              ? "order-3"
+              : "order-1"
+            : "order-1",
+        )}
+      >
+        <ErrorBoundary
+          variant="inline"
+          resetKey={`stream:${route.projectId}:${activeStreamWorkspaceId ?? ""}`}
+        >
+          <StudioStreamPane
+            projectId={route.projectId}
+            hiddenOnMobile={isSplitMode ? mobilePane !== "conversation" : false}
+            streamWorkspaceId={activeStreamWorkspaceId}
+            showSplitHeader={isSplitMode}
+            onExitChildStream={() => {
+              if (studio.hasProvider) {
+                studio.setStreamWorkspaceId(null);
+              } else {
+                setLocalStreamId(null);
+              }
+            }}
+            onOpenModelSettings={() => studio.setSettingsModalOpen(true)}
+          />
+        </ErrorBoundary>
+      </div>
     </div>
   );
 
@@ -310,7 +378,7 @@ export function RootWorkbenchPage({
   const pendingTargetNode =
     pendingActivationRow === undefined
       ? undefined
-      : projectTree.data?.nodes.find(
+      : treeNodes.find(
           (n) => n.workspaceId === pendingActivationRow.targetWorkspaceId,
         );
   const isChildPendingActivation =
@@ -339,6 +407,7 @@ export function RootWorkbenchPage({
   );
   const showStudioAlertStrip =
     studio.hasProvider &&
+    effectiveStudioMode !== "inbox" &&
     projectOverview !== undefined &&
     (stripAttention > 0 || stripActionRequired > 0);
 
@@ -439,33 +508,27 @@ export function RootWorkbenchPage({
           ) : null}
         </header>
       ) : showStudioAlertStrip ? (
-        <div
-          className="flex min-h-7 flex-wrap items-center gap-3 border-0 border-b border-solid border-border/60 bg-[color-mix(in_srgb,var(--arbor-attention)_7%,var(--arbor-paper))] px-ui-4 py-1 text-caption"
-          role="status"
+        <button
+          type="button"
+          onClick={() => studio.setStudioMode("inbox")}
+          data-testid="studio-attention-banner"
+          className="flex min-h-7 w-full cursor-pointer flex-wrap items-center gap-3 border-0 border-b border-solid border-border/60 bg-[color-mix(in_srgb,var(--arbor-attention)_7%,var(--arbor-paper))] px-ui-4 py-1 text-left font-sans text-caption transition-colors hover:bg-[color-mix(in_srgb,var(--arbor-attention)_12%,var(--arbor-paper))] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring"
         >
           {stripActionRequired > 0 ? (
-            <button
-              type="button"
-              onClick={() => studio.setStudioMode("inbox")}
-              className="cursor-pointer border-0 bg-transparent p-0 font-sans text-caption font-medium text-attention underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-            >
+            <span className="font-medium text-attention">
               {t("views.workspace.actionRequiredBadge", {
                 count: stripActionRequired,
               })}
-            </button>
+            </span>
           ) : null}
           {stripAttention > 0 ? (
-            <button
-              type="button"
-              onClick={() => studio.setStudioMode("inbox")}
-              className="cursor-pointer border-0 bg-transparent p-0 font-sans text-caption text-muted-foreground underline-offset-2 hover:text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-            >
+            <span className="text-muted-foreground">
               {t("views.workspace.attentionBadge", {
                 count: stripAttention,
               })}
-            </button>
+            </span>
           ) : null}
-        </div>
+        </button>
       ) : null}
 
       {attention.isError ? (
@@ -616,7 +679,8 @@ export function RootWorkbenchPage({
               minSize={320}
             >
               <StudioTopologyCanvas
-                nodes={projectTree.data.nodes}
+                nodes={treeNodes}
+                attentionRows={attentionRows}
                 selectedWorkspaceId={
                   selectedWorkspaceId ??
                   projectTreePresented?.root.workspaceId ??
@@ -630,7 +694,7 @@ export function RootWorkbenchPage({
                 className="h-full"
               />
             </Panel>
-            {effectiveInspectorOpen && !compact ? (
+            {effectiveInspectorOpen && !inspectorInSheet ? (
               <>
                 <Separator className="w-1 cursor-col-resize bg-transparent transition-colors hover:bg-primary/30 focus-visible:bg-primary focus-visible:outline-none" />
                 <Panel
@@ -642,6 +706,7 @@ export function RootWorkbenchPage({
                   <StudioInspector
                     projectId={route.projectId}
                     node={inspectedNode}
+                    nodes={treeNodes}
                     onClose={closeInspector}
                   />
                 </Panel>
@@ -652,7 +717,7 @@ export function RootWorkbenchPage({
       ) : effectiveStudioMode === "inbox" ? (
         <StudioTriageInbox
           projectId={route.projectId}
-          workspaces={projectTree.data?.nodes ?? []}
+          workspaces={treeNodes}
           onDiveWorkspace={diveWorkspace}
           onBackToStream={
             studio.hasProvider
@@ -660,34 +725,19 @@ export function RootWorkbenchPage({
               : undefined
           }
         />
-      ) : effectiveStudioMode === "stream" ? (
+      ) : (
         <Group orientation="horizontal" className="min-h-0 flex-1">
           <Panel
-            id="studio-stream-main"
-            defaultSize={effectiveInspectorOpen && !compact ? "68%" : "100%"}
+            id="studio-chat-surface"
+            defaultSize={
+              effectiveInspectorOpen && !inspectorInSheet ? "68%" : "100%"
+            }
             minSize={360}
             className="flex min-h-0 flex-col"
           >
-            <ErrorBoundary
-              variant="inline"
-              resetKey={`stream:${route.projectId}:${activeStreamWorkspaceId ?? ""}`}
-            >
-              <StudioStreamPane
-                projectId={route.projectId}
-                hiddenOnMobile={false}
-                streamWorkspaceId={activeStreamWorkspaceId}
-                onExitChildStream={() => {
-                  if (studio.hasProvider) {
-                    studio.setStreamWorkspaceId(null);
-                  } else {
-                    setLocalStreamId(null);
-                  }
-                }}
-                onOpenModelSettings={() => studio.setSettingsModalOpen(true)}
-              />
-            </ErrorBoundary>
+            {unifiedStreamOrSplitSurface}
           </Panel>
-          {effectiveInspectorOpen && !compact ? (
+          {effectiveInspectorOpen && !inspectorInSheet ? (
             <>
               <Separator className="w-1 cursor-col-resize bg-transparent transition-colors hover:bg-primary/30 focus-visible:bg-primary focus-visible:outline-none" />
               <Panel
@@ -699,34 +749,7 @@ export function RootWorkbenchPage({
                 <StudioInspector
                   projectId={route.projectId}
                   node={inspectedNode}
-                  onClose={closeInspector}
-                />
-              </Panel>
-            </>
-          ) : null}
-        </Group>
-      ) : (
-        <Group orientation="horizontal" className="min-h-0 flex-1">
-          <Panel
-            id="studio-split-main"
-            defaultSize={effectiveInspectorOpen && !compact ? "68%" : "100%"}
-            minSize={420}
-            className="flex min-h-0 flex-col"
-          >
-            {splitGrid}
-          </Panel>
-          {effectiveInspectorOpen && !compact ? (
-            <>
-              <Separator className="w-1 cursor-col-resize bg-transparent transition-colors hover:bg-primary/30 focus-visible:bg-primary focus-visible:outline-none" />
-              <Panel
-                id="studio-split-inspector"
-                defaultSize="32%"
-                minSize={300}
-                maxSize={520}
-              >
-                <StudioInspector
-                  projectId={route.projectId}
-                  node={inspectedNode}
+                  nodes={treeNodes}
                   onClose={closeInspector}
                 />
               </Panel>
@@ -735,16 +758,17 @@ export function RootWorkbenchPage({
         </Group>
       )}
 
-      {compact ? (
+      {inspectorInSheet ? (
         <Sheet
           open={effectiveInspectorOpen}
           title={t("studio.inspectorLabel")}
-          mobileFullscreen
+          mobileFullscreen={compact}
           onClose={closeInspector}
         >
           <StudioInspector
             projectId={route.projectId}
             node={inspectedNode}
+            nodes={treeNodes}
             onClose={closeInspector}
             inSheet
           />

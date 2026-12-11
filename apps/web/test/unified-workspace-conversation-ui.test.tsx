@@ -6,6 +6,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -512,21 +513,23 @@ describe("Unified Workspace Conversation Execution UI", () => {
     // Verify tab works with currentWork=undefined and executes POST /verify
     fireEvent.click(screen.getByRole("button", { name: "验证" }));
     expect(
-      await screen.findByText(
-        "No verification has been run for this workspace yet.",
-      ),
+      await screen.findByText("当前工作区尚未运行独立验证。"),
     ).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "自定义命令" }));
     fireEvent.change(screen.getByLabelText("验证命令（可选）"), {
       target: { value: "pnpm test" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "运行独立验证" }));
+    fireEvent.click(screen.getByRole("button", { name: "运行命令验证" }));
     expect(
       await screen.findByText("Verification passed cleanly."),
     ).toBeTruthy();
     expect(verifyCalls.some((c) => c.method === "GET")).toBe(true);
     expect(
       verifyCalls.some(
-        (c) => c.method === "POST" && c.body?.command === "pnpm test",
+        (c) =>
+          c.method === "POST" &&
+          c.body?.mode === "command" &&
+          c.body?.command === "pnpm test",
       ),
     ).toBe(true);
   });
@@ -579,7 +582,15 @@ describe("Unified Workspace Conversation Execution UI", () => {
                 revision: 1,
                 baseRevision: 1,
                 truncated: false,
-                files: [],
+                files: [
+                  {
+                    path: "src/conflict.ts",
+                    status: "Modified",
+                    unifiedDiff:
+                      "--- a/src/conflict.ts\n+++ b/src/conflict.ts\n@@ -1 +1 @@\n-old\n+new\n",
+                    truncated: false,
+                  },
+                ],
               },
             }),
             { status: 200, headers: { "content-type": "application/json" } },
@@ -610,7 +621,8 @@ describe("Unified Workspace Conversation Execution UI", () => {
     expect(
       await screen.findByText("检测到 1 个冲突文件，已进入隔离合并暂存区。"),
     ).toBeTruthy();
-    expect(await screen.findByTestId("merge-staging-panel")).toBeTruthy();
-    expect(screen.getByText("src/conflict.ts")).toBeTruthy();
+    const stagingPanel = await screen.findByTestId("merge-staging-panel");
+    expect(stagingPanel).toBeTruthy();
+    expect(within(stagingPanel).getByText("src/conflict.ts")).toBeTruthy();
   });
 });

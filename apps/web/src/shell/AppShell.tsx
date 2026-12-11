@@ -18,6 +18,7 @@ import { useNotificationPreferences } from "../conversation/notificationPreferen
 import { useAttentionNotifications } from "../conversation/useAttentionNotifications.js";
 import { useI18n } from "../i18n/I18nProvider.js";
 import { BootstrapPage } from "../pages/bootstrap/BootstrapPage.js";
+import { writeLastProjectId } from "../pages/bootstrap/lastProjectPreference.js";
 import { usePath } from "../providers/AppProviders.js";
 import { useSession } from "../session/SessionContext.js";
 import { StudioCommandPalette } from "../studio/StudioCommandPalette.js";
@@ -158,6 +159,7 @@ export function AppShell({
       | undefined;
     const projectId = result?.projectId;
     if (projectId === undefined) return;
+    writeLastProjectId(projectId);
     session.setProjectId(projectId);
     void queryClient.invalidateQueries({ queryKey: ["project-directory"] });
     setProjectPanelOpen(false);

@@ -9,6 +9,10 @@ import { Icon } from "../components/Icon.js";
 import { ProjectDirectoryList } from "../components/ProjectDirectoryList.js";
 import { Sheet } from "../components/Sheet.js";
 import { useI18n } from "../i18n/I18nProvider.js";
+import {
+  navigateToProjectHome,
+  writeLastProjectId,
+} from "../pages/bootstrap/lastProjectPreference.js";
 import { useSession } from "../session/SessionContext.js";
 import styles from "./shell.styles.js";
 
@@ -82,6 +86,7 @@ export function ProjectPanel({
                 token={session.token}
                 onSubmitted={projectCreated}
                 onProjectOpened={(projectId) => {
+                  writeLastProjectId(projectId);
                   session.setProjectId(projectId);
                   close();
                   navigate({ name: "workbench", projectId });
@@ -116,6 +121,23 @@ export function ProjectPanel({
           currentProjectId={route?.projectId}
           onNavigate={close}
         />
+        {route !== null ? (
+          <div className="border-0 border-t border-solid border-border/60 pt-2.5">
+            <Button
+              type="button"
+              variant="quiet"
+              className="w-full justify-start text-caption text-muted-foreground hover:text-foreground"
+              onClick={() => {
+                session.setProjectId(null);
+                close();
+                navigateToProjectHome();
+              }}
+            >
+              <Icon name="home" size={13} />
+              <span>{t("studio.backToProjectList")}</span>
+            </Button>
+          </div>
+        ) : null}
       </div>
     </Sheet>
   );

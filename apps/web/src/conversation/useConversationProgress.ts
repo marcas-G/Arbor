@@ -1,4 +1,7 @@
-import type { ConversationStreamEvent } from "@arbor/api-contracts";
+import type {
+  ConversationStreamEvent,
+  ConversationTurnTraceStep,
+} from "@arbor/api-contracts";
 import { QueryClientContext } from "@tanstack/react-query";
 import { useContext, useEffect, useMemo, useState } from "react";
 import { SessionContext } from "../session/SessionContext.js";
@@ -37,6 +40,7 @@ export interface ConversationProgressState {
   readonly toolNames: ReadonlyArray<string>;
   readonly toolEvents: ReadonlyArray<InlineToolEventSummary>;
   readonly reasoningSummaries: ReadonlyArray<string>;
+  readonly steps: ReadonlyArray<ConversationTurnTraceStep>;
   readonly attemptNo: number | null;
 }
 
@@ -47,6 +51,7 @@ const initialState = (): ConversationProgressState => ({
   toolNames: [],
   toolEvents: [],
   reasoningSummaries: [],
+  steps: [],
   attemptNo: null,
 });
 
@@ -168,7 +173,8 @@ function useProgressStream(
               text: current.text + event.text,
               toolEvents: markRunningToolsDone(current.toolEvents),
             };
-          case "tool-started":
+          case "tool-started": {
+            const nextToolIndex = current.toolEvents.length;
             return {
               ...current,
               stage: "tool",
@@ -190,9 +196,20 @@ function useProgressStream(
                   ...(event.argumentsPreview === undefined
                     ? {}
                     : { argumentsPreview: event.argumentsPreview }),
+                  ...(event.filePath === undefined
+                    ? {}
+                    : { filePath: event.filePath }),
+                  ...(event.proposalDetails === undefined
+                    ? {}
+                    : { proposalDetails: event.proposalDetails }),
                 },
               ],
+              steps: [
+                ...current.steps,
+                { kind: "tool", toolIndex: nextToolIndex },
+              ],
             };
+          }
           case "tool-finished": {
             const matchedIndex = resolveFinishedToolIndex(
               current.toolEvents,
@@ -214,6 +231,12 @@ function useProgressStream(
                           ...(event.summary !== undefined
                             ? { summary: event.summary }
                             : {}),
+                          ...(event.resultPreview !== undefined
+                            ? { resultPreview: event.resultPreview }
+                            : {}),
+                          ...(event.exitCode !== undefined
+                            ? { exitCode: event.exitCode }
+                            : {}),
                         }
                       : item,
                   );
@@ -232,12 +255,24 @@ function useProgressStream(
                     ...prevSummaries.slice(0, -1),
                     `${prevSummaries[prevSummaries.length - 1] ?? ""}${event.summary}`,
                   ];
+            const lastStep = current.steps[current.steps.length - 1];
+            const nextSteps: ReadonlyArray<ConversationTurnTraceStep> =
+              lastStep?.kind === "thinking"
+                ? [
+                    ...current.steps.slice(0, -1),
+                    {
+                      kind: "thinking",
+                      text: `${lastStep.text}${event.summary}`,
+                    },
+                  ]
+                : [...current.steps, { kind: "thinking", text: event.summary }];
             return {
               ...current,
               stage: "thinking",
               hasReasoning: true,
               attemptNo: event.attemptNo,
               reasoningSummaries: nextSummaries,
+              steps: nextSteps,
             };
           }
           case "retrying":
@@ -263,6 +298,7 @@ function useProgressStream(
               toolNames: [],
               toolEvents: [],
               reasoningSummaries: [],
+              steps: [],
               stage: "thinking",
             };
           default:

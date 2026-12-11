@@ -70,6 +70,14 @@ export const detectConfigurationRequiredReason = (
   return null;
 };
 
+const dispatchAsync = (fn: () => void): void => {
+  if (typeof queueMicrotask === "function") {
+    queueMicrotask(fn);
+  } else {
+    void Promise.resolve().then(fn);
+  }
+};
+
 /** Passive status update from background reads — never opens a blocking gate. */
 export const recordModelConfigStatus = (
   status: HostModelConfigStatus,
@@ -77,9 +85,13 @@ export const recordModelConfigStatus = (
 ): void => {
   currentStatus = status;
   currentReason = reason;
-  for (const listener of statusListeners) {
-    listener(status, reason);
-  }
+  const snapshot = [...statusListeners];
+  if (snapshot.length === 0) return;
+  dispatchAsync(() => {
+    for (const listener of snapshot) {
+      listener(status, reason);
+    }
+  });
 };
 
 export const readModelConfigStatus = (): HostModelConfigStatus => currentStatus;
@@ -123,9 +135,13 @@ export const subscribeConfigurationRequired = (
 
 export const notifyModelConfigured = (): void => {
   recordModelConfigStatus("ready", null);
-  for (const listener of configuredListeners) {
-    listener();
-  }
+  const snapshot = [...configuredListeners];
+  if (snapshot.length === 0) return;
+  dispatchAsync(() => {
+    for (const listener of snapshot) {
+      listener();
+    }
+  });
 };
 
 export const subscribeModelConfigured = (

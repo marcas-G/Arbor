@@ -1,8 +1,10 @@
 import type {
   ExecutableApprovalInboxTarget,
   Problem,
+  ToolProposalDetails,
+  TranscriptRes,
 } from "@arbor/api-contracts";
-import { QueryClientContext } from "@tanstack/react-query";
+import { type InfiniteData, QueryClientContext } from "@tanstack/react-query";
 import { useContext, useMemo, useRef, useState } from "react";
 import { useViewQuery } from "../api/useViewQuery.js";
 import { buildEnvelope, newCommandId } from "../commands/envelope.js";
@@ -23,7 +25,6 @@ import { CommandInlineError } from "../problems/CommandInlineError.js";
 import { ProblemCard } from "../problems/ProblemCard.js";
 import {
   type ControlApprovalTarget,
-  type GovernanceTarget,
   parseControlApprovalEntryKey,
   parseExecutableApprovalEntry,
   parseGovernanceEntryKey,
@@ -36,6 +37,13 @@ import {
   maskKnownSecrets,
   type TransparentApprovalDetails,
 } from "./inline-approval-details.js";
+import {
+  extractProposalNameFromSummary,
+  type PendingProposalDecisionItem,
+  ProposalDecisionItemCard,
+} from "./ProposalDecisionItemCard.js";
+import { resolveProposalDetailsFromTool } from "./ToolCallDetailView.js";
+import { conversationTranscriptQueryKey } from "./useConversation.js";
 
 export {
   extractTransparentApprovalDetails,
@@ -58,158 +66,7 @@ type PendingApprovalItem =
       readonly summary: string;
       readonly target: ControlApprovalTarget;
     }
-  | {
-      readonly kind: "decision";
-      readonly entryKey: string;
-      readonly summary: string;
-      readonly target: GovernanceTarget;
-    };
-
-function formatProposalSummary(
-  summary: string,
-  t: ReturnType<typeof useI18n>["t"],
-): string {
-  const match =
-    /^formation proposal "(.+)" revision \d+ awaiting human decision$/.exec(
-      summary,
-    );
-  return match?.[1] === undefined
-    ? summary
-    : t("views.queuePage.decisionSummaryFormat", { name: match[1] });
-}
-
-function ProposalDecisionItemCard({
-  item,
-  projectId,
-  actor,
-  token,
-  onUnauthenticated,
-  onSettled,
-}: {
-  readonly item: Extract<PendingApprovalItem, { readonly kind: "decision" }>;
-  readonly projectId: string;
-  readonly actor: string;
-  readonly token?: string | undefined;
-  readonly onUnauthenticated?: ((problem: Problem) => void) | undefined;
-  readonly onSettled: () => void;
-}) {
-  const { t } = useI18n();
-  const [submitting, setSubmitting] = useState(false);
-  const [problem, setProblem] = useState<Problem | null>(null);
-  const [rejectionCode, setRejectionCode] = useState<string | null>(null);
-  const [rejectionReason, setRejectionReason] = useState<string | null>(null);
-  const pendingStepRef = useRef<{
-    readonly outcome: "Approve" | "Reject";
-    readonly commandId: string;
-  } | null>(null);
-
-  const runDecision = async (outcome: "Approve" | "Reject"): Promise<void> => {
-    if (submitting) return;
-    const existing =
-      pendingStepRef.current?.outcome === outcome
-        ? pendingStepRef.current
-        : null;
-    const step = existing ?? { outcome, commandId: newCommandId() };
-    pendingStepRef.current = step;
-    setSubmitting(true);
-    setProblem(null);
-    setRejectionCode(null);
-    setRejectionReason(null);
-
-    const res = await submitCommand(
-      buildEnvelope({
-        commandType: "RecordDecision",
-        commandId: step.commandId,
-        projectId,
-        actor,
-        payload: {
-          proposalId: item.target.proposalId,
-          expectedProposalRevision: item.target.proposalRevision,
-          outcome: { _tag: outcome },
-        },
-      }),
-      token,
-    );
-    setSubmitting(false);
-    if (!res.ok) {
-      if (res.problem.category === "unauthenticated") {
-        pendingStepRef.current = null;
-        onUnauthenticated?.(res.problem);
-        return;
-      }
-      if (res.problem.retryDisposition !== "retryable") {
-        pendingStepRef.current = null;
-      }
-      setProblem(res.problem);
-      return;
-    }
-    if (res.body.resolution !== "Committed") {
-      pendingStepRef.current = null;
-      setRejectionCode(res.body.rejection ?? "TerminalRejected");
-      setRejectionReason(res.body.rejectionReason ?? null);
-      return;
-    }
-    pendingStepRef.current = null;
-    onSettled();
-  };
-
-  return (
-    <section
-      className="my-2 flex flex-col gap-2.5 rounded-lg border border-solid border-attention/40 bg-card px-3.5 py-3 shadow-card"
-      data-testid="inline-proposal-decision-card"
-    >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <Badge tone="attention">{t("studio.inlineProposalBadge")}</Badge>
-          <span className="font-sans text-small font-medium text-foreground">
-            {formatProposalSummary(item.summary, t)}
-          </span>
-        </div>
-        <div className="flex shrink-0 items-center gap-1.5">
-          <Button
-            type="button"
-            variant="primary"
-            disabled={submitting}
-            className="min-h-7 h-7 px-3 py-0 text-caption"
-            onClick={() => {
-              void runDecision("Approve");
-            }}
-          >
-            {t("studio.inlineProposalApprove")}
-          </Button>
-          <Button
-            type="button"
-            variant="quiet"
-            disabled={submitting}
-            className="min-h-7 h-7 px-2.5 py-0 text-caption text-danger"
-            onClick={() => {
-              void runDecision("Reject");
-            }}
-          >
-            {t("studio.inlineProposalReject")}
-          </Button>
-        </div>
-      </div>
-      {rejectionCode === null ? null : (
-        <CommandInlineError
-          rejection={rejectionCode}
-          rejectionReason={rejectionReason}
-        />
-      )}
-      {problem === null ? null : (
-        <ProblemCard
-          problem={problem}
-          onRetry={() => {
-            const pending = pendingStepRef.current;
-            if (pending !== null) {
-              void runDecision(pending.outcome);
-            }
-          }}
-        />
-      )}
-    </section>
-  );
-}
+  | PendingProposalDecisionItem;
 
 function ApprovalItemCard({
   item,
@@ -662,10 +519,14 @@ export function InlineApprovalCard({
   projectId,
   workspaceId,
   enabled = true,
+  proposalDetailsByKey,
 }: {
   readonly projectId: string;
   readonly workspaceId: string;
   readonly enabled?: boolean | undefined;
+  readonly proposalDetailsByKey?:
+    | ReadonlyMap<string, ToolProposalDetails>
+    | undefined;
 }) {
   const session = useContext(SessionContext);
   const queryClient = useContext(QueryClientContext);
@@ -674,6 +535,34 @@ export function InlineApprovalCard({
     "inbox-view",
     canQuery ? { workspaceId: workspaceId as never } : null,
   );
+
+  const resolvedProposals = useMemo(() => {
+    const map = new Map<string, ToolProposalDetails>(proposalDetailsByKey);
+    const cachedTranscript = queryClient?.getQueryData<
+      InfiniteData<TranscriptRes>
+    >(conversationTranscriptQueryKey(workspaceId));
+    for (const page of cachedTranscript?.pages ?? []) {
+      for (const entry of page.entries) {
+        if (entry.kind !== "AssistantConversationTurn" || !("trace" in entry)) {
+          continue;
+        }
+        for (const tool of entry.trace?.toolCalls ?? []) {
+          const details = resolveProposalDetailsFromTool(tool);
+          if (details === undefined) continue;
+          if (details.proposalId && !map.has(details.proposalId)) {
+            map.set(details.proposalId, details);
+          }
+          if (
+            details.workspaceName &&
+            !map.has(`name:${details.workspaceName}`)
+          ) {
+            map.set(`name:${details.workspaceName}`, details);
+          }
+        }
+      }
+    }
+    return map;
+  }, [proposalDetailsByKey, queryClient, workspaceId]);
 
   const pendingItems = useMemo<ReadonlyArray<PendingApprovalItem>>(() => {
     const rawEntries = inbox.data?.unconsumed;
@@ -737,6 +626,16 @@ export function InlineApprovalCard({
             key={item.entryKey}
             item={item}
             projectId={projectId}
+            workspaceId={workspaceId}
+            proposalDetails={
+              resolvedProposals.get(item.target.proposalId) ??
+              (() => {
+                const name = extractProposalNameFromSummary(item.summary);
+                return name !== null
+                  ? resolvedProposals.get(`name:${name}`)
+                  : undefined;
+              })()
+            }
             actor={session?.actor ?? "user:local"}
             token={session?.token ?? undefined}
             onUnauthenticated={session?.reportUnauthenticated}

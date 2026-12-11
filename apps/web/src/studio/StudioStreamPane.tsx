@@ -24,6 +24,7 @@ import { ProblemCard } from "../problems/ProblemCard.js";
 import { useSession } from "../session/SessionContext.js";
 import { TranscriptView } from "../views/TranscriptView.js";
 import { StudioModelSwitcher } from "./StudioModelSwitcher.js";
+import { deriveWorkspaceDotState, StudioStatusDot } from "./StudioStatusDot.js";
 
 type ProjectId = ViewRequestMap["responsibility-tree"]["projectId"];
 
@@ -31,12 +32,14 @@ export function StudioStreamPane({
   projectId,
   hiddenOnMobile,
   streamWorkspaceId,
+  showSplitHeader = false,
   onExitChildStream,
   onOpenModelSettings,
 }: {
   readonly projectId: string;
   readonly hiddenOnMobile: boolean;
   readonly streamWorkspaceId: string | null;
+  readonly showSplitHeader?: boolean | undefined;
   readonly onExitChildStream: () => void;
   readonly onOpenModelSettings?: (() => void) | undefined;
 }) {
@@ -50,15 +53,14 @@ export function StudioStreamPane({
   const tree = useViewQuery("responsibility-tree", {
     projectId: projectId as ProjectId,
   });
+  const treeNodes = Array.isArray(tree.data?.nodes) ? tree.data.nodes : [];
   const presented =
-    tree.data === undefined
-      ? undefined
-      : presentResponsibilityTree(tree.data.nodes);
+    tree.data === undefined ? undefined : presentResponsibilityTree(treeNodes);
 
   const rootWorkspace = presented?.root;
   const matchedStreamNode =
     streamWorkspaceId !== null
-      ? tree.data?.nodes.find((n) => n.workspaceId === streamWorkspaceId)
+      ? treeNodes.find((n) => n.workspaceId === streamWorkspaceId)
       : undefined;
   const waitingForStreamNode =
     streamWorkspaceId !== null &&
@@ -133,7 +135,13 @@ export function StudioStreamPane({
   }, [queryClient]);
 
   const showContextualHeader =
-    (isChildStream && activeNode !== undefined) || subMode === "transcript";
+    showSplitHeader ||
+    (isChildStream && activeNode !== undefined) ||
+    subMode === "transcript";
+
+  const activeIsExecuting = Boolean(
+    activeNode?.isExecuting || activeNode?.currentWork?.activeExecution != null,
+  );
 
   return (
     <section
@@ -142,7 +150,7 @@ export function StudioStreamPane({
     >
       <h2 className="sr-only">{t("views.workbench.chatTitle")}</h2>
       {showContextualHeader ? (
-        <header className="flex min-h-9 flex-wrap items-center justify-between gap-2 border-0 border-b border-solid border-border/60 bg-background px-ui-4 py-1">
+        <header className="flex min-h-10 shrink-0 flex-wrap items-center justify-between gap-2 border-0 border-b border-solid border-border/60 bg-background px-ui-4 py-1">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             {isChildStream && activeNode !== undefined ? (
               <>
@@ -157,9 +165,26 @@ export function StudioStreamPane({
                   {t("studio.streamBackToRoot")}
                 </Button>
               </>
-            ) : (
+            ) : subMode === "transcript" ? (
               <span className="font-sans text-caption font-medium text-muted-foreground">
                 {t("studio.streamTranscript")}
+              </span>
+            ) : activeNode !== undefined ? (
+              <span className="inline-flex min-w-0 items-center gap-1.5 font-sans text-caption font-medium text-foreground">
+                <StudioStatusDot
+                  state={deriveWorkspaceDotState({
+                    status: activeNode.status,
+                    currentWorkStatus: activeNode.currentWork?.status,
+                    activeExecutionPresent: activeIsExecuting,
+                    actionRequired: 0,
+                    attention: 0,
+                  })}
+                />
+                <span className="truncate">{activeNode.name}</span>
+              </span>
+            ) : (
+              <span className="font-sans text-caption font-medium text-muted-foreground">
+                {t("studio.streamChat")}
               </span>
             )}
           </div>
@@ -172,7 +197,7 @@ export function StudioStreamPane({
               >
                 {t("studio.streamChat")}
               </Button>
-            ) : isChildStream ? (
+            ) : isChildStream || showSplitHeader ? (
               <Button
                 variant="quiet"
                 className="min-h-6 h-6 px-2 py-0 text-caption"

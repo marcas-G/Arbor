@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { McpAndPluginsPanel } from "../src/pages/settings/McpAndPluginsPanel.js";
+import { WorkspaceFileBrowser } from "../src/views/WorkspaceFileBrowser.js";
 import { WorkspaceTerminalPanel } from "../src/views/WorkspaceTerminalPanel.js";
 
 describe("Batch 3 (Issues 214, 215, 216) Web UI: MCP/Plugins/Hooks & Terminal/RepoMap", () => {
@@ -114,7 +115,8 @@ describe("Batch 3 (Issues 214, 215, 216) Web UI: MCP/Plugins/Hooks & Terminal/Re
       expect(screen.getByText(/all tests passed/)).toBeTruthy(),
     );
 
-    fireEvent.click(screen.getByText(/代码索引/));
+    render(<WorkspaceFileBrowser workspaceId="ws_1" token="tok" compact />);
+    fireEvent.click(screen.getByRole("button", { name: "代码索引" }));
     await waitFor(() =>
       expect(screen.getByText(/export function boot/)).toBeTruthy(),
     );

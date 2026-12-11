@@ -133,6 +133,10 @@ describe("Studio Inspector, Responsive Shell & Inline Project Creation", () => {
       </ThemeProvider>,
     );
 
+    // Diff tab must not fetch legacy verification/work-detail; acceptance lives on Verify tab
+    expect(screen.queryByRole("button", { name: "确认验收" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "验证" }));
+
     const openAcceptBtnA = await screen.findByRole("button", {
       name: "确认验收",
     });
@@ -444,12 +448,8 @@ describe("Studio Inspector, Responsive Shell & Inline Project Creation", () => {
     window.dispatchEvent(tabSwitchEvent);
     expect(tabSwitchEvent.defaultPrevented).toBe(false);
 
-    const nameInput = (await screen.findByLabelText(
-      "项目名称",
-    )) as HTMLInputElement;
-    expect(nameInput.placeholder).toBe("输入项目名称，例如：支付网关改造");
-    fireEvent.change(nameInput, { target: { value: "首启不丢输入" } });
-    expect(nameInput.value).toBe("首启不丢输入");
+    // Must NOT mount CreateProjectForm while /projects is still pending (prevents flicker & wasted GET /project-resources)
+    expect(screen.queryByLabelText("项目名称")).toBeNull();
 
     resolveProjects?.(
       new Response(JSON.stringify({ ok: true, body: { projects: [] } }), {
@@ -461,9 +461,12 @@ describe("Studio Inspector, Responsive Shell & Inline Project Creation", () => {
     expect(
       await screen.findByText("还没有项目，可以先创建一个项目。"),
     ).toBeTruthy();
-    expect((screen.getByLabelText("项目名称") as HTMLInputElement).value).toBe(
-      "首启不丢输入",
-    );
+    const nameInput = (await screen.findByLabelText(
+      "项目名称",
+    )) as HTMLInputElement;
+    expect(nameInput.placeholder).toBe("输入项目名称，例如：支付网关改造");
+    fireEvent.change(nameInput, { target: { value: "首启不丢输入" } });
+    expect(nameInput.value).toBe("首启不丢输入");
   });
 
   it("omits all ⌘ and Ctrl/Cmd UI badges/tooltips, opens Settings modal directly from SideRail when route=null, and expands New Project inline on BootstrapPage", async () => {

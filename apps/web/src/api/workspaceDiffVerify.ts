@@ -129,6 +129,7 @@ export async function fetchWorkspaceVerification(
 export async function runWorkspaceVerification(
   workspaceId: string,
   body: {
+    readonly mode?: "agent" | "command" | undefined;
     readonly command?: string | undefined;
     readonly timeoutMs?: number | undefined;
   },
@@ -137,9 +138,11 @@ export async function runWorkspaceVerification(
 ): Promise<WorkspaceVerifyRes> {
   const trimmedCommand = body.command?.trim();
   const payload: {
+    readonly mode?: "agent" | "command";
     readonly command?: string;
     readonly timeoutMs?: number;
   } = {
+    ...(body.mode !== undefined ? { mode: body.mode } : {}),
     ...(trimmedCommand !== undefined && trimmedCommand.length > 0
       ? { command: trimmedCommand }
       : {}),

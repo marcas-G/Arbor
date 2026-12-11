@@ -223,7 +223,13 @@ describe("Slice D — Web Workbench UX, IME, WS 1008, ProblemCard & CLI hints", 
     const terminalInput = screen.getByLabelText("Terminal command");
     fireEvent.change(terminalInput, { target: { value: "git status" } });
     fireEvent.keyDown(terminalInput, { key: "Enter", keyCode: 229 });
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(
+      fetchMock.mock.calls.some((call) =>
+        String((call as ReadonlyArray<unknown>)[0] ?? "").includes(
+          "/host-workspace/terminal",
+        ),
+      ),
+    ).toBe(false);
 
     const commentInput = screen.getByPlaceholderText(/输入行级修改意见/);
     fireEvent.change(commentInput, { target: { value: "xiufu" } });

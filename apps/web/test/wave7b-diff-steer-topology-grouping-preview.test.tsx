@@ -252,10 +252,9 @@ describe("Wave 7B — Diff line-click -> Send to Chat, Split/Topology/Dual-Axis,
 
     fireEvent.click(screen.getByRole("button", { name: "概览" }));
     const authCard = await screen.findByTestId("inspector-dual-axis-authority");
-    expect(authCard.textContent).toContain("WorkspaceWrite");
-    expect(authCard.textContent).toContain("已禁用");
-    expect(authCard.textContent).toContain("Ask");
-    expect(authCard.textContent).toContain("ProjectRootDirect");
+    expect(authCard.textContent).toContain("工作区读写");
+    expect(authCard.textContent).toContain("网络：已禁用");
+    expect(authCard.textContent).toContain("直接挂载项目目录");
   });
 
   it("groups 3+ consecutive completed same-name tool calls in InlineToolActivityCard while keeping running/errors separate", () => {

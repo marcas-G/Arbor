@@ -15,8 +15,13 @@ import { ProblemCard } from "../problems/ProblemCard.js";
 import { LocalPreviewCard } from "../views/LocalPreviewCard.js";
 import { deriveWorkspaceDotState, StudioStatusDot } from "./StudioStatusDot.js";
 import { StudioTopologyCanvas } from "./StudioTopologyCanvas.js";
+import {
+  computeDirectAttentionMap,
+  formatCompactTokens,
+} from "./workspaceAttention.js";
 
 type ProjectId = ViewRequestMap["responsibility-tree"]["projectId"];
+type AttentionProjectId = ViewRequestMap["attention"]["projectId"];
 
 export function StudioWorkspacePane({
   projectId,
@@ -38,11 +43,20 @@ export function StudioWorkspacePane({
   const tree = useViewQuery("responsibility-tree", {
     projectId: projectId as ProjectId,
   });
+  const attention = useViewQuery("attention", {
+    projectId: projectId as AttentionProjectId,
+  });
+  const treeNodes = Array.isArray(tree.data?.nodes) ? tree.data.nodes : [];
+  const attentionRows = Array.isArray(attention.data?.rows)
+    ? attention.data.rows
+    : undefined;
   const presented =
+    tree.data === undefined ? undefined : presentResponsibilityTree(treeNodes);
+  const directAttentionMap =
     tree.data === undefined
-      ? undefined
-      : presentResponsibilityTree(tree.data.nodes);
-  const selected: TreeViewNode | undefined = tree.data?.nodes.find(
+      ? null
+      : computeDirectAttentionMap(treeNodes, attentionRows);
+  const selected: TreeViewNode | undefined = treeNodes.find(
     (node) => node.workspaceId === selectedId,
   );
 
@@ -51,7 +65,7 @@ export function StudioWorkspacePane({
       className={`flex min-h-0 min-w-0 flex-1 flex-col bg-background max-[64rem]:min-h-60 max-[64rem]:border-0 max-[64rem]:border-b max-[64rem]:border-solid max-[64rem]:border-border max-[48rem]:min-h-[20rem] ${hiddenOnMobile ? "max-[48rem]:hidden" : ""}`}
       aria-labelledby="workbench-tree-title"
     >
-      <header className="flex min-h-10 flex-wrap items-center justify-between gap-2 border-0 border-b border-solid border-border/60 bg-background px-ui-3 py-1">
+      <header className="flex min-h-10 shrink-0 flex-wrap items-center justify-between gap-2 border-0 border-b border-solid border-border/60 bg-background px-ui-3 py-1">
         <div className="flex items-center gap-2">
           <h2
             id="workbench-tree-title"
@@ -70,15 +84,6 @@ export function StudioWorkspacePane({
             ]}
           />
         </div>
-        <Button
-          variant="quiet"
-          className="min-h-6 h-6 px-2 py-0 text-caption"
-          onClick={() => {
-            navigate({ name: "tree", projectId });
-          }}
-        >
-          {t("views.workbench.viewFullTree")}
-        </Button>
       </header>
 
       {tree.isPending ? (
@@ -102,7 +107,8 @@ export function StudioWorkspacePane({
         <>
           {viewMode === "graph" ? (
             <StudioTopologyCanvas
-              nodes={tree.data.nodes}
+              nodes={treeNodes}
+              attentionRows={attentionRows}
               selectedWorkspaceId={selectedId}
               onSelectWorkspace={onSelectWorkspace}
               onDiveWorkspace={onDiveWorkspace}
@@ -113,74 +119,124 @@ export function StudioWorkspacePane({
               className="arbor-thin-scroll m-0 flex flex-1 list-none flex-col gap-0.5 overflow-y-auto p-1.5"
               aria-label={t("views.workbench.treeTitle")}
             >
-              {tree.data.nodes.map((node) => {
+              {treeNodes.map((node) => {
                 const depth =
                   presented.depths.get(node.workspaceId as string) ?? 0;
                 const isExecuting = Boolean(
                   node.isExecuting || node.currentWork?.activeExecution != null,
                 );
+                const directAttn = directAttentionMap?.get(
+                  String(node.workspaceId),
+                );
+                const directActionRequired =
+                  directAttn?.directActionRequired ??
+                  node.subtreeAttention.actionRequired;
+                const directAttention =
+                  directAttn?.directAttention ??
+                  node.subtreeAttention.attention;
+                const childOnlyActionRequired =
+                  directActionRequired === 0
+                    ? (directAttn?.childActionRequired ?? 0)
+                    : 0;
                 const dotState = deriveWorkspaceDotState({
                   status: node.status,
                   currentWorkStatus: node.currentWork?.status,
                   activeExecutionPresent: isExecuting,
-                  actionRequired: node.subtreeAttention.actionRequired,
-                  attention: node.subtreeAttention.attention,
+                  actionRequired: directActionRequired,
+                  attention: directAttention,
                 });
                 const isSelected = node.workspaceId === selectedId;
+                const summaryText =
+                  node.responsibilitySummary ?? node.currentWork?.objective;
+                const tokens = node.usageSummary?.tokens ?? 0;
+                const statusLabel = isExecuting
+                  ? t("studio.railRunning")
+                  : node.status === "retired"
+                    ? resolveEnumLabel(WORKSPACE_STATUS_MAP, "retired", t).label
+                    : t("studio.workspaceReadyStatus");
                 return (
                   <li key={node.workspaceId} className="relative">
-                    <button
-                      type="button"
-                      aria-pressed={isSelected}
+                    <div
+                      className="group/wsitem flex items-stretch gap-1 rounded-sm hover:bg-surface-subtle"
                       style={
                         {
-                          paddingLeft: `calc(var(--arbor-space-3) + (${String(depth)} * 14px))`,
+                          paddingLeft: `calc(var(--arbor-space-2) + (${String(depth)} * 14px))`,
                         } as CSSProperties
                       }
-                      onClick={() => onSelectWorkspace(node.workspaceId)}
-                      onDoubleClick={() => onDiveWorkspace(node.workspaceId)}
-                      className="arbor-ui-ease flex w-full cursor-pointer flex-col gap-1 rounded-sm border-0 bg-transparent py-2 pr-ui-3 text-left font-sans text-foreground hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring aria-pressed:bg-popover aria-pressed:shadow-card"
                     >
-                      <span className="flex flex-wrap items-center justify-between gap-2 text-small">
-                        <span className="inline-flex min-w-0 items-center gap-2 font-medium">
-                          <StudioStatusDot state={dotState} />
-                          <span className="truncate">{node.name}</span>
+                      <button
+                        type="button"
+                        aria-pressed={isSelected}
+                        onClick={() => onSelectWorkspace(node.workspaceId)}
+                        onDoubleClick={() => onDiveWorkspace(node.workspaceId)}
+                        className="arbor-ui-ease flex min-w-0 flex-1 cursor-pointer flex-col gap-1 rounded-sm border-0 bg-transparent px-1.5 py-2 text-left font-sans text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring aria-pressed:bg-popover aria-pressed:shadow-card"
+                      >
+                        <span className="flex flex-wrap items-center justify-between gap-2 text-small">
+                          <span className="inline-flex min-w-0 items-center gap-2 font-medium">
+                            <StudioStatusDot state={dotState} />
+                            <span className="truncate">{node.name}</span>
+                          </span>
+                          <span className="inline-flex shrink-0 items-center gap-1.5 font-sans text-caption text-subtle">
+                            {tokens > 0 ? (
+                              <span className="font-mono tabular-nums">
+                                {formatCompactTokens(tokens)}
+                              </span>
+                            ) : null}
+                            <span>{statusLabel}</span>
+                          </span>
                         </span>
-                        <span className="shrink-0 font-sans text-caption text-subtle">
-                          {isExecuting
-                            ? t("studio.railRunning")
-                            : resolveEnumLabel(
-                                WORKSPACE_STATUS_MAP,
-                                node.status,
-                                t,
-                              ).label}
-                        </span>
-                      </span>
-                      {node.currentWork === undefined ? null : (
-                        <span className="line-clamp-2 text-caption leading-[1.45] text-muted-foreground">
-                          {node.currentWork.objective}
-                        </span>
-                      )}
-                      {node.subtreeAttention.attention === 0 &&
-                      node.subtreeAttention.actionRequired === 0 ? null : (
-                        <span className="flex flex-wrap items-center gap-1">
-                          {node.subtreeAttention.attention === 0 ? null : (
-                            <Badge tone="attention">
-                              {t("views.workspace.attentionBadge", {
-                                count: node.subtreeAttention.attention,
-                              })}
-                            </Badge>
-                          )}
-                          {node.subtreeAttention.actionRequired === 0 ? null : (
-                            <Badge tone="danger">
-                              {t("views.workspace.actionRequiredBadge", {
-                                count: node.subtreeAttention.actionRequired,
-                              })}
-                            </Badge>
-                          )}
-                        </span>
-                      )}
-                    </button>
+                        {summaryText ? (
+                          <span className="line-clamp-2 text-caption leading-[1.45] text-muted-foreground">
+                            {summaryText}
+                          </span>
+                        ) : null}
+                        {directAttention === 0 &&
+                        directActionRequired === 0 &&
+                        childOnlyActionRequired === 0 ? null : (
+                          <span className="flex flex-wrap items-center gap-1">
+                            {directAttention === 0 ? null : (
+                              <Badge tone="attention">
+                                {t("views.workspace.attentionBadge", {
+                                  count: directAttention,
+                                })}
+                              </Badge>
+                            )}
+                            {directActionRequired === 0 ? null : (
+                              <Badge tone="danger">
+                                {t("views.workspace.actionRequiredBadge", {
+                                  count: directActionRequired,
+                                })}
+                              </Badge>
+                            )}
+                            {childOnlyActionRequired > 0 ? (
+                              <span
+                                title={t("studio.railChildAttentionHint", {
+                                  count: childOnlyActionRequired,
+                                })}
+                                className="inline-flex items-center gap-1 text-caption text-attention"
+                              >
+                                <span
+                                  aria-hidden="true"
+                                  className="size-1.5 rounded-full bg-attention"
+                                />
+                                <span>
+                                  {t("studio.railChildAttentionHint", {
+                                    count: childOnlyActionRequired,
+                                  })}
+                                </span>
+                              </span>
+                            ) : null}
+                          </span>
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onDiveWorkspace(node.workspaceId)}
+                        className="arbor-ui-ease my-auto mr-1.5 shrink-0 cursor-pointer rounded-xs border-0 bg-transparent px-1.5 py-1 font-sans text-caption font-medium text-muted-foreground opacity-80 hover:bg-card hover:text-foreground focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-ring group-hover/wsitem:opacity-100"
+                      >
+                        {t("studio.graphEnterStream")}
+                      </button>
+                    </div>
                   </li>
                 );
               })}
@@ -218,17 +274,15 @@ export function StudioWorkspacePane({
                 </div>
               </div>
               <span className="line-clamp-1 text-caption">
-                {selected.currentWork?.objective ??
+                {selected.responsibilitySummary ??
+                  selected.currentWork?.objective ??
                   (selected.isExecuting ||
                   selected.currentWork?.activeExecution != null
                     ? t("studio.workspaceExecutingHint")
-                    : selected.status === "idle"
-                      ? t("studio.workspaceReadyStatus")
-                      : resolveEnumLabel(
-                          WORKSPACE_STATUS_MAP,
-                          selected.status,
-                          t,
-                        ).label)}
+                    : selected.status === "retired"
+                      ? resolveEnumLabel(WORKSPACE_STATUS_MAP, "retired", t)
+                          .label
+                      : t("studio.workspaceReadyStatus"))}
               </span>
               {extractProjectedPreviewPorts(selected).length > 0 ? (
                 <LocalPreviewCard
