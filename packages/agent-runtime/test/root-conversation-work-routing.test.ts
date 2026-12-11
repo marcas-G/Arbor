@@ -13,8 +13,9 @@ describe("RootConversation unified execution and child delegation guidance", () 
     expect(guidance.contentRef).toBe(
       "prompt:root-conversation:goal-placement:v10",
     );
+    expect(guidance.text).toContain("L0 Root Architect");
     expect(guidance.text).toContain(
-      "Execute exploration, file edits, shell commands, and verification directly in this conversation turn",
+      "Execute exploration, quick edits, single-module tasks, shell commands, and verification directly in this conversation turn",
     );
     expect(guidance.text).toContain(
       "Do not self-assign a separate Work just to read files, edit files, run commands, or answer a question",
@@ -28,10 +29,25 @@ describe("RootConversation unified execution and child delegation guidance", () 
     expect(guidance.text).toContain(
       "keeping criteria independently verifiable",
     );
-    expect(guidance.text).toContain(
-      "do NOT dump a large repository into 1–2 giant catch-all child Workspaces",
-    );
+    expect(guidance.text).toContain("3–5 domain L1 workspace hierarchy");
+    expect(guidance.text).toContain("L1 + planned L2 tree blueprint");
+    expect(guidance.text).toContain('formationDepthHint: "Recursive"');
+    expect(guidance.text).toContain("plannedSubdivisions");
     expect(guidance.text).toContain("merge_child");
+  });
+
+  it("provides dedicated childConversationAction for isolated child Workspaces with ADaPT L2+ autonomy and escalation", () => {
+    const childGuidance = GENERIC_INSTRUCTION_ASSETS.childConversationAction;
+    expect(childGuidance.scope).toBe("child-conversation-action");
+    expect(childGuidance.authorityRole).toBe("A3");
+    expect(childGuidance.text).toContain("IsolatedGitWorktree");
+    expect(childGuidance.text).toContain("ResponsibilityScope");
+    expect(childGuidance.text).toContain("Progressive Elaboration (ADaPT)");
+    expect(childGuidance.text).toContain(
+      "autonomously create 2–4 focused child Workspaces",
+    );
+    expect(childGuidance.text).toContain("call escalate to your direct Parent");
+    expect(childGuidance.text).toContain("merge_child");
   });
 
   it("explains that assign_work is for direct child Workspace delegation", () => {
@@ -53,9 +69,13 @@ describe("RootConversation unified execution and child delegation guidance", () 
     expect(workCodingCraftFragmentsFor("ExecutionBoundSpecialist")).toEqual([]);
   });
 
-  it("keeps formation calls concise and syntactically bounded", () => {
+  it("keeps formation calls concise, syntactically bounded, and dual-path governance aware", () => {
     const proposeWorkspace = controlToolDefinitions().find(
       (definition) => definition.name === "propose_workspace",
+    );
+    expect(proposeWorkspace?.description).toContain("First layer (L0 Root)");
+    expect(proposeWorkspace?.description).toContain(
+      "Below first layer (L1+): autonomously creates a bounded L2+ child workspace",
     );
     expect(proposeWorkspace?.description).toContain(
       "omit optional draft arrays when empty",

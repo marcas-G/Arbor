@@ -22,6 +22,7 @@ import {
 import {
   assembleWorkContext,
   type WorkContextAssembly,
+  type WorkspaceHierarchyContext,
 } from "../../work-context.js";
 import type { ModelDecisionDependencies } from "../contract.js";
 import {
@@ -58,6 +59,7 @@ export const assembleDecisionInstructions = (
   phase: {
     readonly workspace: Option.Some<Workspace>;
     readonly currentWork: Work | null;
+    readonly hierarchy?: WorkspaceHierarchyContext;
     readonly controlBasis: ControlBasis;
     readonly conversationExecution: boolean;
     readonly loopStep: AgentLoopStepRecord | undefined;
@@ -91,6 +93,7 @@ export const assembleDecisionInstructions = (
       workspace.value,
       currentWork,
       input.execution,
+      phase.hierarchy,
     );
     const compactionWorkPinning =
       executionEpisode(input.execution)?._tag === "WorkEpisode"
@@ -114,12 +117,16 @@ export const assembleDecisionInstructions = (
             controlBasis,
           }
         : {};
-    const conversationActionAsset =
-      GENERIC_INSTRUCTION_ASSETS.rootConversationAction;
+    const isRootWorkspace = workspace.value.parentWorkspaceId === null;
+    const conversationActionAsset = isRootWorkspace
+      ? GENERIC_INSTRUCTION_ASSETS.rootConversationAction
+      : GENERIC_INSTRUCTION_ASSETS.childConversationAction;
     const conversationActionFragments = conversationExecution
       ? [
           instructionAssetFragment(
-            "root-conversation-action",
+            isRootWorkspace
+              ? "root-conversation-action"
+              : "child-conversation-action",
             conversationActionAsset,
           ),
         ]

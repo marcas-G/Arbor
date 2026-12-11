@@ -412,6 +412,7 @@ export const runModelDecision = (
         currentWork,
         localPlanScope,
         effectivePermissionMode,
+        hierarchy,
       } = workspaceContext;
       inputItems.push(...workspaceContext.inputItems);
       messageContextRefs.push(...workspaceContext.messageContextRefs);
@@ -486,6 +487,7 @@ export const runModelDecision = (
         loopStepIdentity,
         workspace,
         currentWork,
+        hierarchy,
         conversation: conversationContext,
         controlBasis,
         stepContext,

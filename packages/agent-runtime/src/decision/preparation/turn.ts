@@ -5,7 +5,7 @@ import type {
   Workspace,
   WorkspacePermissionMode,
 } from "@arbor/domain";
-import { responsibilityBound } from "@arbor/domain";
+import { MAX_WORKSPACE_DEPTH, responsibilityBound } from "@arbor/domain";
 import {
   type ControlBasis,
   GENERIC_COGNITION_PROGRAM,
@@ -40,6 +40,7 @@ import {
 } from "../../prompt-assets.js";
 import { loadRolePromptProgramFragments } from "../../prompt-programs.js";
 import type { AgentStepContext } from "../../step-context.js";
+import type { WorkspaceHierarchyContext } from "../../work-context.js";
 import type { ModelDecisionDependencies } from "../contract.js";
 import type { ConversationDecisionContextResult } from "../conversation-context.js";
 import { resolveExecutionReasoningEffort } from "../reasoning-effort.js";
@@ -60,6 +61,7 @@ import {
 const hasActiveChildrenFromPlacement = (
   workspaceId: Workspace["workspaceId"],
   inputItems: ReadonlyArray<PortableInputItem>,
+  hierarchy?: WorkspaceHierarchyContext,
 ): boolean => {
   const targetSource = `workspace-placement:${workspaceId}`;
   for (const item of inputItems) {
@@ -83,6 +85,11 @@ const hasActiveChildrenFromPlacement = (
     } catch {
       return true;
     }
+  }
+  if (hierarchy !== undefined) {
+    return (
+      hierarchy.directChildrenCount > 0 || hierarchy.pendingFormationCount > 0
+    );
   }
   return true;
 };
@@ -136,6 +143,7 @@ export const prepareTurnForDecision = (
     readonly loopStepIdentity: AgentLoopStepIdentity;
     readonly workspace: Option.Some<Workspace>;
     readonly currentWork: Work | null;
+    readonly hierarchy?: WorkspaceHierarchyContext;
     readonly conversation: Extract<
       ConversationDecisionContextResult,
       { readonly _tag: "Ready" }
@@ -193,6 +201,7 @@ export const prepareTurnForDecision = (
     const instructions = yield* assembleDecisionInstructions(dependencies, {
       workspace,
       currentWork,
+      ...(phase.hierarchy === undefined ? {} : { hierarchy: phase.hierarchy }),
       controlBasis,
       conversationExecution,
       loopStep,
@@ -237,13 +246,21 @@ export const prepareTurnForDecision = (
     const hasActiveChildren = hasActiveChildrenFromPlacement(
       input.execution.workspaceId,
       inputItems,
+      phase.hierarchy,
     );
+    const workspaceDepth =
+      phase.hierarchy?.depth ??
+      workspace.value.depth ??
+      (isRootWorkspace ? 0 : 1);
+    const maxWorkspaceDepth = phase.hierarchy?.maxDepth ?? MAX_WORKSPACE_DEPTH;
     const turnProfile = yield* turnProfileResolver.resolve({
       execution: input.execution,
       conversation: conversationExecution && conversationMessages.length > 0,
       networkEnabled,
       isRootWorkspace,
       hasActiveChildren,
+      workspaceDepth,
+      maxWorkspaceDepth,
       ...(phase.effectivePermissionMode === undefined
         ? {}
         : { permissionMode: phase.effectivePermissionMode }),
