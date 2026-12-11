@@ -165,7 +165,7 @@ describe("W-04 TreePage (read-only navigation)", () => {
     expect(screen.getByText("类型")).toBeTruthy();
     expect(screen.getByText("工作区")).toBeTruthy();
     expect(screen.getByText("状态")).toBeTruthy();
-    expect(screen.getByText("当前工作")).toBeTruthy();
+    expect(screen.getByText("活动焦点")).toBeTruthy();
     expect(screen.getByText("用量")).toBeTruthy();
     expect(screen.getByText("需关注 0 · 需要处理 0")).toBeTruthy();
     expect(screen.getByText("—")).toBeTruthy();

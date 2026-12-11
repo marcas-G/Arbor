@@ -15,20 +15,20 @@ export function InlineDiffCommentsPanel({
   filePaths,
   selectedTarget,
   onDispatchGuidance,
-  canSteerWork = false,
-  steering = false,
-  steerNotice,
-  steerFeedback,
-  onSteerWork,
+  canSendToChat = false,
+  sendingToChat = false,
+  sentNotice,
+  sendFeedback,
+  onSendToChat,
 }: {
   readonly filePaths: ReadonlyArray<string>;
   readonly selectedTarget?: DiffCommentTarget | null | undefined;
   readonly onDispatchGuidance?: (formattedGuidance: string) => void;
-  readonly canSteerWork?: boolean | undefined;
-  readonly steering?: boolean | undefined;
-  readonly steerNotice?: string | null | undefined;
-  readonly steerFeedback?: ReactNode | undefined;
-  readonly onSteerWork?:
+  readonly canSendToChat?: boolean | undefined;
+  readonly sendingToChat?: boolean | undefined;
+  readonly sentNotice?: string | null | undefined;
+  readonly sendFeedback?: ReactNode | undefined;
+  readonly onSendToChat?:
     | ((formattedGuidance: string) => Promise<boolean> | boolean | undefined)
     | undefined;
 }) {
@@ -110,9 +110,9 @@ export function InlineDiffCommentsPanel({
     }
   };
 
-  const handleSteer = async (): Promise<void> => {
-    if (formattedGuidance.length === 0 || onSteerWork === undefined) return;
-    const ok = await onSteerWork(formattedGuidance);
+  const handleSendToChat = async (): Promise<void> => {
+    if (formattedGuidance.length === 0 || onSendToChat === undefined) return;
+    const ok = await onSendToChat(formattedGuidance);
     if (ok === true) {
       setComments([]);
     }
@@ -131,25 +131,27 @@ export function InlineDiffCommentsPanel({
         </strong>
         {comments.length > 0 ? (
           <div className="flex flex-wrap items-center gap-1.5">
-            {canSteerWork && onSteerWork !== undefined ? (
+            {canSendToChat && onSendToChat !== undefined ? (
               <Button
                 type="button"
                 variant="primary"
-                disabled={steering}
-                onClick={() => void handleSteer()}
+                disabled={sendingToChat}
+                onClick={() => void handleSendToChat()}
               >
                 <Icon name="send" size={12} />
                 <span>
-                  {steering
-                    ? t("studio.diffCommentsSendingSteer")
-                    : t("studio.diffCommentsSendSteer")}
+                  {sendingToChat
+                    ? t("studio.diffCommentsSendingToChat")
+                    : t("studio.diffCommentsSendToChat")}
                 </span>
               </Button>
             ) : null}
             <Button
               type="button"
               variant={
-                canSteerWork && onSteerWork !== undefined ? "quiet" : "primary"
+                canSendToChat && onSendToChat !== undefined
+                  ? "quiet"
+                  : "primary"
               }
               onClick={() => void handleCopy()}
             >
@@ -205,17 +207,17 @@ export function InlineDiffCommentsPanel({
           <span>{t("studio.diffCommentsAdd")}</span>
         </Button>
       </div>
-      {steerNotice !== null && steerNotice !== undefined ? (
+      {sentNotice !== null && sentNotice !== undefined ? (
         <p role="status" className="m-0 text-caption text-accent-foreground">
-          {steerNotice}
+          {sentNotice}
         </p>
       ) : null}
-      {steerFeedback}
+      {sendFeedback}
       {copyFailed ? (
         <p role="alert" className="m-0 text-caption text-danger">
           {locale === "en"
             ? "Clipboard unavailable on this origin; copy comments manually."
-            : "当前页面无法写入剪贴板，请手动复制上方纠偏内容。"}
+            : "当前页面无法写入剪贴板，请手动复制上方评审内容。"}
         </p>
       ) : null}
 

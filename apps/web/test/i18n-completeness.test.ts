@@ -613,6 +613,22 @@ describe("resilience, command safety, governance sheets, and markdown i18n keys"
       "views.transcript.entryCount",
       "views.workbench.openAttention",
       "views.workbench.refreshStatus",
+      "studio.parentWorkspaceBadge",
+      "studio.parentWorkspaceBadgeFallback",
+      "studio.workspaceReadyStatus",
+      "studio.workspaceExecutingHint",
+      "studio.diffCommentsSendToChat",
+      "studio.diffCommentsSendingToChat",
+      "studio.diffCommentsSentToChat",
+      "studio.mergeToParentHeading",
+      "studio.mergeToParentAction",
+      "studio.mergeToParentMerged",
+      "studio.mergeToParentOutOfScope",
+      "studio.mergeToParentConfirmOutOfScope",
+      "studio.mergeToParentStaged",
+      "studio.workspaceVerifyHeading",
+      "studio.workspaceVerifyRun",
+      "studio.workspaceVerifyChangedFiles",
     ] as const;
 
     const zhLeaves = new Map(

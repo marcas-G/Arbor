@@ -220,7 +220,7 @@ test("Wave 7A/7B Studio UI integrates end-to-end with real daemon and browser", 
   await page.keyboard.press("Escape");
   await expect(previewDialog).toHaveCount(0);
 
-  // 5. Real Work creation, StudioActiveWorkBar, DualAxisAuthoritySummary, clickable Diff -> SteerWork
+  // 5. Unified Conversation (no active-work/steer bar), DualAxisAuthoritySummary, clickable Diff -> Send to Chat, and On-Demand Workspace Verify
   await page
     .getByLabel("消息")
     .fill(`请执行目标 ${marker} 并保留可审查的 diff。`);
@@ -247,9 +247,8 @@ test("Wave 7A/7B Studio UI integrates end-to-end with real daemon and browser", 
   });
 
   await modeGroup.getByRole("button", { name: "对话", exact: true }).click();
-  const activeWorkBar = page.getByTestId("studio-active-work-bar");
-  await expect(activeWorkBar).toBeVisible();
-  await expect(activeWorkBar.getByText("验证通过 · 待验收")).toBeVisible();
+  await expect(page.getByTestId("studio-active-work-bar")).toHaveCount(0);
+  await expect(page.getByTestId("composer-active-work-bar")).toHaveCount(0);
 
   const toggleInspectorBtn = page.getByRole("button", {
     name: "显示或隐藏右侧面板",
@@ -285,11 +284,23 @@ test("Wave 7A/7B Studio UI integrates end-to-end with real daemon and browser", 
     .getByRole("button", { name: "添加批注", exact: true })
     .click();
   await inspector
-    .getByRole("button", { name: "发送为纠偏指令", exact: true })
+    .getByRole("button", { name: "发送到对话", exact: true })
     .click();
   await expect(
-    inspector.getByText("行级评审意见已投递为任务纠偏指令。"),
+    inspector.getByText("行级评审意见已发送到当前工作区对话。"),
   ).toBeVisible({ timeout: 20_000 });
+
+  await inspector
+    .getByRole("group", { name: "右侧面板分类" })
+    .getByRole("button", { name: "验证" })
+    .click();
+  await expect(inspector.getByTestId("workspace-verify-panel")).toBeVisible();
+  await inspector
+    .getByRole("button", { name: "运行独立验证", exact: true })
+    .click();
+  await expect(inspector.getByTestId("workspace-verify-result")).toBeVisible({
+    timeout: 20_000,
+  });
 
   expect(pageErrors).toEqual([]);
   expect(consoleErrors).toEqual([]);

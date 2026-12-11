@@ -33,14 +33,12 @@ export function StudioStreamPane({
   streamWorkspaceId,
   onExitChildStream,
   onOpenModelSettings,
-  onOpenInspector,
 }: {
   readonly projectId: string;
   readonly hiddenOnMobile: boolean;
   readonly streamWorkspaceId: string | null;
   readonly onExitChildStream: () => void;
   readonly onOpenModelSettings?: (() => void) | undefined;
-  readonly onOpenInspector?: (() => void) | undefined;
 }) {
   const { t } = useI18n();
   const { token, reportUnauthenticated } = useSession();
@@ -280,7 +278,6 @@ export function StudioStreamPane({
                 <span>{t("studio.streamTranscript")}</span>
               </button>
             }
-            onOpenInspector={onOpenInspector}
           />
         </ErrorBoundary>
       )}

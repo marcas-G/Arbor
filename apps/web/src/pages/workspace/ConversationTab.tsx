@@ -7,7 +7,6 @@ import { useViewQuery } from "../../api/useViewQuery.js";
 import { fetchWorkspaceClarifications } from "../../api/workspaceInteractions.js";
 import { FormFeedback } from "../../commands/forms/FormFeedback.js";
 import {
-  type ActiveWorkSteerTarget,
   type ComposerStopAction,
   SubmitHumanMessageForm,
 } from "../../commands/forms/SubmitHumanMessageForm.js";
@@ -17,13 +16,15 @@ import { Empty } from "../../components/Empty.js";
 import { Icon } from "../../components/Icon.js";
 import { ClarificationCard } from "../../conversation/ClarificationCard.js";
 import { InlineApprovalCard } from "../../conversation/InlineApprovalCard.js";
-import { useConversation } from "../../conversation/useConversation.js";
+import {
+  type ConversationMessage,
+  useConversation,
+} from "../../conversation/useConversation.js";
 import { ErrorBoundary } from "../../ErrorBoundary.js";
 import { useI18n } from "../../i18n/I18nProvider.js";
 import { cn } from "../../lib/utils.js";
 import { ProblemCard } from "../../problems/ProblemCard.js";
 import { useSession } from "../../session/SessionContext.js";
-import { StudioActiveWorkBar } from "../../studio/StudioActiveWorkBar.js";
 import { presentResponsibilityTree } from "../tree/treePresentation.js";
 import { MessageRow, ResponseStatusPanel } from "./ConversationMessageRow.js";
 
@@ -87,7 +88,6 @@ function usePrefersReducedMotion(): boolean {
 export function ConversationTab({
   projectId,
   workspaceId,
-  onOpenInspector,
   dockLeadingToolbar,
   dockTrailingToolbar,
   onOpenTranscript,
@@ -96,7 +96,6 @@ export function ConversationTab({
 }: {
   readonly projectId: string;
   readonly workspaceId: string;
-  readonly onOpenInspector?: (() => void) | undefined;
   readonly dockLeadingToolbar?: ReactNode | undefined;
   readonly dockTrailingToolbar?: ReactNode | undefined;
   readonly onOpenTranscript?: (() => void) | undefined;
@@ -119,17 +118,6 @@ export function ConversationTab({
   const isRoot = presented?.root.workspaceId === workspaceId;
   const isRetired = activeWorkspaceNode?.status === "retired";
   const canInteract = activeWorkspaceNode !== undefined && !isRetired;
-  const activeWorkSteerTarget: ActiveWorkSteerTarget | undefined =
-    activeWorkspaceNode?.currentWork?.workId !== undefined &&
-    activeWorkspaceNode.currentWork.status === "Open"
-      ? {
-          workId: activeWorkspaceNode.currentWork.workId,
-          objective: activeWorkspaceNode.currentWork.objective,
-          expectedWorkRevision: activeWorkspaceNode.currentWork.revision,
-          activeExecutionPresent:
-            activeWorkspaceNode.currentWork.activeExecution != null,
-        }
-      : undefined;
   const virtuosoRef = useRef<VirtuosoHandle>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const pinnedWorkspaceRef = useRef<string | null>(null);
@@ -272,11 +260,19 @@ export function ConversationTab({
 
   const exportConversationMarkdown = (): void => {
     const humanHeading = locale === "en" ? "You" : "提问";
+    const headingFor = (m: ConversationMessage): string => {
+      if (m.role !== "human") return "Arbor";
+      if (m.senderKind === "ParentWorkspace") {
+        const label = m.senderLabel?.trim();
+        if (locale === "en") {
+          return label ? `Parent Workspace (${label})` : "Parent Workspace";
+        }
+        return label ? `父工作区 (${label})` : "父工作区";
+      }
+      return humanHeading;
+    };
     const md = conversation.messages
-      .map(
-        (m) =>
-          `### ${m.role === "human" ? humanHeading : "Arbor"} (${m.occurredAt})\n\n${m.body}\n`,
-      )
+      .map((m) => `### ${headingFor(m)} (${m.occurredAt})\n\n${m.body}\n`)
       .join("\n---\n\n");
     const blob = new Blob([md], { type: "text/markdown;charset=utf-8" });
     const url = URL.createObjectURL(blob);
@@ -382,15 +378,6 @@ export function ConversationTab({
           </div>
         </div>
       ) : null}
-      {activeWorkspaceNode?.currentWork?.workId !== undefined ? (
-        <StudioActiveWorkBar
-          projectId={projectId}
-          workspaceId={workspaceId}
-          treeCurrentWork={activeWorkspaceNode.currentWork}
-          isConversationStreaming={activeStopMessage !== null}
-          onOpenInspector={onOpenInspector}
-        />
-      ) : null}
       {conversation.loadingHistory && conversation.messages.length === 0 ? (
         <div className="flex-1 p-ui-4">
           <Empty>{t("views.loading")}</Empty>
@@ -422,8 +409,7 @@ export function ConversationTab({
               ) : null}
             </div>
             <p className="m-0 max-w-[54ch] text-body leading-relaxed text-muted-foreground">
-              {activeWorkspaceNode?.currentWork?.objective ??
-                t("studio.streamEmptyHint")}
+              {t("studio.streamEmptyHint")}
             </p>
             {canInteract ? (
               <div className="flex flex-wrap items-center gap-2 pt-1">
@@ -549,9 +535,7 @@ export function ConversationTab({
               projectId={projectId}
               targetWorkspaceId={workspaceId}
               isResponseRunning={isResponseRunning}
-              activeWorkSteerTarget={activeWorkSteerTarget}
               conversationCharCount={conversationCharCount}
-              onOpenInspector={onOpenInspector}
               leadingToolbar={dockLeadingToolbar}
               trailingToolbar={dockTrailingToolbar}
               onOpenTranscript={onOpenTranscript}

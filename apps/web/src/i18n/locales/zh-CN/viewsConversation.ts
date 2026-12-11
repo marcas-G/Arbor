@@ -32,9 +32,8 @@ export const viewsConversationZhCN: Pick<
     stageDone: "已生成完成",
     stageError: "实时进度连接已中断，以下内容可能不完整",
     scrollToBottom: "回到底部",
-    childReadOnlyBanner:
-      "当前为子工作区，无法直接发送对话消息；如需下发指导，请使用“纠偏”。",
-    openSteer: "打开纠偏",
+    childReadOnlyBanner: "此工作区当前为只读状态。",
+    openSteer: "查看工作区",
     toolCallPrefix: "工具调用：{toolName}",
     queued: "已排队",
     retryScheduled: "等待自动重试",

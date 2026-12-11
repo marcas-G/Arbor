@@ -46,7 +46,6 @@ export interface WorkspaceNodeData extends Record<string, unknown> {
   readonly nodeHeight: number;
   readonly onSelect: (workspaceId: string) => void;
   readonly onDive?: ((workspaceId: string) => void) | undefined;
-  readonly onSteer?: ((workspaceId: string) => void) | undefined;
 }
 
 type WorkspaceFlowNode = Node<WorkspaceNodeData, "workspaceNode">;
@@ -63,7 +62,6 @@ export function computeTopologyLayout(input: {
   readonly compact?: boolean | undefined;
   readonly onSelect: (workspaceId: string) => void;
   readonly onDive?: ((workspaceId: string) => void) | undefined;
-  readonly onSteer?: ((workspaceId: string) => void) | undefined;
 }): {
   readonly flowNodes: WorkspaceFlowNode[];
   readonly flowEdges: Edge[];
@@ -182,7 +180,6 @@ export function computeTopologyLayout(input: {
         nodeHeight,
         onSelect: input.onSelect,
         onDive: input.onDive,
-        onSteer: input.onSteer,
       },
     };
   });
@@ -201,19 +198,22 @@ function WorkspaceTopologyNode({ data }: NodeProps<WorkspaceFlowNode>) {
     nodeHeight,
     onSelect,
     onDive,
-    onSteer,
   } = data;
+  const isExecuting = Boolean(
+    node.isExecuting || node.currentWork?.activeExecution != null,
+  );
   const dotState = deriveWorkspaceDotState({
     status: node.status,
     currentWorkStatus: node.currentWork?.status,
-    activeExecutionPresent: node.currentWork?.activeExecution != null,
+    activeExecutionPresent: isExecuting,
     actionRequired: node.subtreeAttention.actionRequired,
     attention: node.subtreeAttention.attention,
   });
-  const statusResolved =
-    node.currentWork?.status === "Completed"
-      ? resolveEnumLabel(WORK_LIFECYCLE_MAP, "Completed", t)
-      : resolveEnumLabel(WORKSPACE_STATUS_MAP, node.status, t);
+  const statusLabel = isExecuting
+    ? t("studio.railRunning")
+    : node.currentWork?.status === "Completed"
+      ? resolveEnumLabel(WORK_LIFECYCLE_MAP, "Completed", t).label
+      : resolveEnumLabel(WORKSPACE_STATUS_MAP, node.status, t).label;
   const needsAction = node.subtreeAttention.actionRequired > 0;
   const hasAttention = node.subtreeAttention.attention > 0;
   const targetPos = rankdir === "TB" ? Position.Top : Position.Left;
@@ -263,7 +263,10 @@ function WorkspaceTopologyNode({ data }: NodeProps<WorkspaceFlowNode>) {
         </span>
 
         <span className="line-clamp-2 text-caption leading-[1.38] text-muted-foreground">
-          {node.currentWork?.objective ?? t("studio.graphNoObjective")}
+          {node.currentWork?.objective ??
+            (isExecuting
+              ? t("studio.workspaceExecutingHint")
+              : t("studio.graphNoObjective"))}
         </span>
       </button>
 
@@ -289,23 +292,11 @@ function WorkspaceTopologyNode({ data }: NodeProps<WorkspaceFlowNode>) {
                   : "text-subtle",
               )}
             >
-              {statusResolved.label}
+              {statusLabel}
             </span>
           )}
         </div>
         <div className="flex shrink-0 items-center gap-1">
-          {onSteer !== undefined && node.currentWork?.status === "Open" ? (
-            <button
-              type="button"
-              onClick={(event) => {
-                event.stopPropagation();
-                onSteer(node.workspaceId);
-              }}
-              className="nodrag nopan arbor-ui-ease cursor-pointer rounded-xs border-0 bg-transparent px-1.5 py-0.5 font-sans text-caption font-medium text-subtle hover:bg-surface-subtle hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-            >
-              {t("studio.steerActionButton")}
-            </button>
-          ) : null}
           {onDive !== undefined ? (
             <button
               type="button"
@@ -442,7 +433,6 @@ export function StudioTopologyCanvas({
   selectedWorkspaceId,
   onSelectWorkspace,
   onDiveWorkspace,
-  onSteerWorkspace,
   compactToolbar = false,
   className,
 }: {
@@ -450,7 +440,6 @@ export function StudioTopologyCanvas({
   readonly selectedWorkspaceId: string | null;
   readonly onSelectWorkspace: (workspaceId: string) => void;
   readonly onDiveWorkspace?: ((workspaceId: string) => void) | undefined;
-  readonly onSteerWorkspace?: ((workspaceId: string) => void) | undefined;
   readonly compactToolbar?: boolean | undefined;
   readonly className?: string | undefined;
 }) {
@@ -496,7 +485,6 @@ export function StudioTopologyCanvas({
         compact: compactToolbar,
         onSelect: onSelectWorkspace,
         onDive: onDiveWorkspace,
-        onSteer: onSteerWorkspace,
       }),
     [
       compactToolbar,
@@ -504,7 +492,6 @@ export function StudioTopologyCanvas({
       nodes,
       onDiveWorkspace,
       onSelectWorkspace,
-      onSteerWorkspace,
       rankdir,
       selectedWorkspaceId,
       showDeps,
@@ -513,7 +500,8 @@ export function StudioTopologyCanvas({
 
   const runningCount = nodes.filter(
     (node) =>
-      node.status === "executing" || node.currentWork?.activeExecution != null,
+      Boolean(node.isExecuting || node.currentWork?.activeExecution != null) ||
+      node.status === "executing",
   ).length;
   const totalActionRequired = nodes.reduce(
     (sum, node) => sum + node.subtreeAttention.actionRequired,

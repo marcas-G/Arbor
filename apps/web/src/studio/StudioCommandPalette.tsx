@@ -336,11 +336,14 @@ export function StudioCommandPalette({
                     className={COMMAND_GROUP_CLASS}
                   >
                     {workspaces.map((ws) => {
+                      const isExecuting = Boolean(
+                        ws.isExecuting ||
+                          ws.currentWork?.activeExecution != null,
+                      );
                       const dot = deriveWorkspaceDotState({
                         status: ws.status,
                         currentWorkStatus: ws.currentWork?.status,
-                        activeExecutionPresent:
-                          ws.currentWork?.activeExecution != null,
+                        activeExecutionPresent: isExecuting,
                         actionRequired: ws.subtreeAttention.actionRequired,
                         attention: ws.subtreeAttention.attention,
                       });
@@ -375,11 +378,13 @@ export function StudioCommandPalette({
                           </span>
                           <span className="max-w-44 truncate font-mono text-caption text-subtle">
                             {ws.currentWork?.objective ??
-                              resolveEnumLabel(
-                                WORKSPACE_STATUS_MAP,
-                                ws.status,
-                                t,
-                              ).label}
+                              (isExecuting
+                                ? t("studio.railRunning")
+                                : resolveEnumLabel(
+                                    WORKSPACE_STATUS_MAP,
+                                    ws.status,
+                                    t,
+                                  ).label)}
                           </span>
                         </CommandItem>
                       );

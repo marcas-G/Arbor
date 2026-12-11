@@ -73,10 +73,13 @@ function TreeNodeCard({
 }) {
   const { t } = useI18n();
   const statusResolved = resolveEnumLabel(WORKSPACE_STATUS_MAP, node.status, t);
+  const isExecuting = Boolean(
+    node.isExecuting || node.currentWork?.activeExecution != null,
+  );
   const dotState = deriveWorkspaceDotState({
     status: node.status,
     currentWorkStatus: node.currentWork?.status,
-    activeExecutionPresent: node.currentWork?.activeExecution != null,
+    activeExecutionPresent: isExecuting,
     actionRequired: node.subtreeAttention.actionRequired,
     attention: node.subtreeAttention.attention,
   });
@@ -96,7 +99,11 @@ function TreeNodeCard({
             <StudioStatusDot state={dotState} />
             <span className={styles.nodeName}>{node.name}</span>
           </span>
-          {statusResolved.known ? (
+          {isExecuting ? (
+            <span className="text-caption text-accent-foreground">
+              {resolveEnumLabel(WORKSPACE_STATUS_MAP, "executing", t).label}
+            </span>
+          ) : statusResolved.known ? (
             <span className="text-caption text-muted-foreground">
               {statusResolved.label}
             </span>
@@ -152,7 +159,9 @@ function MiniDetail({
       label: t("views.tree.currentWorkLabel"),
       value:
         node.currentWork == null
-          ? t("views.dependency.noneDash")
+          ? node.isExecuting
+            ? t("studio.railRunning")
+            : t("views.dependency.noneDash")
           : node.currentWork.objective,
     },
     { label: t("views.tree.attentionLabel"), value: attentionText(node, t) },

@@ -116,11 +116,13 @@ export function StudioWorkspacePane({
               {tree.data.nodes.map((node) => {
                 const depth =
                   presented.depths.get(node.workspaceId as string) ?? 0;
+                const isExecuting = Boolean(
+                  node.isExecuting || node.currentWork?.activeExecution != null,
+                );
                 const dotState = deriveWorkspaceDotState({
                   status: node.status,
                   currentWorkStatus: node.currentWork?.status,
-                  activeExecutionPresent:
-                    node.currentWork?.activeExecution != null,
+                  activeExecutionPresent: isExecuting,
                   actionRequired: node.subtreeAttention.actionRequired,
                   attention: node.subtreeAttention.attention,
                 });
@@ -145,13 +147,13 @@ export function StudioWorkspacePane({
                           <span className="truncate">{node.name}</span>
                         </span>
                         <span className="shrink-0 font-sans text-caption text-subtle">
-                          {
-                            resolveEnumLabel(
-                              WORKSPACE_STATUS_MAP,
-                              node.status,
-                              t,
-                            ).label
-                          }
+                          {isExecuting
+                            ? t("studio.railRunning")
+                            : resolveEnumLabel(
+                                WORKSPACE_STATUS_MAP,
+                                node.status,
+                                t,
+                              ).label}
                         </span>
                       </span>
                       {node.currentWork === undefined ? null : (
@@ -217,16 +219,26 @@ export function StudioWorkspacePane({
               </div>
               <span className="line-clamp-1 text-caption">
                 {selected.currentWork?.objective ??
-                  t("views.workbench.noCurrentWork")}
+                  (selected.isExecuting ||
+                  selected.currentWork?.activeExecution != null
+                    ? t("studio.workspaceExecutingHint")
+                    : selected.status === "idle"
+                      ? t("studio.workspaceReadyStatus")
+                      : resolveEnumLabel(
+                          WORKSPACE_STATUS_MAP,
+                          selected.status,
+                          t,
+                        ).label)}
               </span>
               {extractProjectedPreviewPorts(selected).length > 0 ? (
                 <LocalPreviewCard
                   projectId={projectId}
                   workspaceId={selected.workspaceId}
                   workspaceName={selected.name}
-                  activeExecutionPresent={
-                    selected.currentWork?.activeExecution != null
-                  }
+                  activeExecutionPresent={Boolean(
+                    selected.isExecuting ||
+                      selected.currentWork?.activeExecution != null,
+                  )}
                   projectedSource={selected}
                   compact
                 />

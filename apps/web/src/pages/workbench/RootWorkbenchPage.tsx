@@ -156,8 +156,10 @@ export function RootWorkbenchPage({
       : {
           rootName: projectTreePresented.root.name,
           workspaceCount: projectTree.data.nodes.length,
-          runningCount: projectTree.data.nodes.filter(
-            (node) => node.currentWork?.activeExecution != null,
+          runningCount: projectTree.data.nodes.filter((node) =>
+            Boolean(
+              node.isExecuting || node.currentWork?.activeExecution != null,
+            ),
           ).length,
           attention: projectTreePresented.root.subtreeAttention.attention,
           actionRequired:
@@ -249,7 +251,6 @@ export function RootWorkbenchPage({
           }
         }}
         onOpenModelSettings={() => studio.setSettingsModalOpen(true)}
-        onOpenInspector={openInspector}
       />
     </ErrorBoundary>
   );
@@ -626,7 +627,6 @@ export function RootWorkbenchPage({
                   openInspector();
                 }}
                 onDiveWorkspace={diveWorkspace}
-                onSteerWorkspace={diveWorkspace}
                 className="h-full"
               />
             </Panel>
@@ -684,7 +684,6 @@ export function RootWorkbenchPage({
                   }
                 }}
                 onOpenModelSettings={() => studio.setSettingsModalOpen(true)}
-                onOpenInspector={openInspector}
               />
             </ErrorBoundary>
           </Panel>

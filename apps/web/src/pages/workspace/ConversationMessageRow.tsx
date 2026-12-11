@@ -6,6 +6,7 @@ import {
 } from "../../api/modelConfigurationEvents.js";
 import { FormFeedback } from "../../commands/forms/FormFeedback.js";
 import { useCommandSubmission } from "../../commands/useCommandSubmission.js";
+import { Badge } from "../../components/Badge.js";
 import { Icon } from "../../components/Icon.js";
 import { MarkdownContent } from "../../components/MarkdownContent.js";
 import { InlineToolActivityCard } from "../../conversation/InlineToolActivityCard.js";
@@ -130,12 +131,25 @@ export function MessageRow({
     const isLongPrompt =
       parsed.promptText.length > LONG_PROMPT_CHAR_THRESHOLD ||
       lineCount > LONG_PROMPT_LINE_THRESHOLD;
+    const isParentOrigin = message.senderKind === "ParentWorkspace";
+    const parentBadgeText =
+      message.senderLabel !== undefined && message.senderLabel.trim().length > 0
+        ? t("studio.parentWorkspaceBadge", {
+            name: message.senderLabel.trim(),
+          })
+        : t("studio.parentWorkspaceBadgeFallback");
 
     return (
       <article
         className="group/turn my-3 flex w-full min-w-0 flex-col items-start gap-1 text-foreground"
         data-phase="authoritative"
+        data-sender-kind={message.senderKind ?? "Human"}
       >
+        {isParentOrigin ? (
+          <header className="flex flex-wrap items-center gap-1.5 px-0.5">
+            <Badge tone="sky">{parentBadgeText}</Badge>
+          </header>
+        ) : null}
         {parsed.attachments.length > 0 || parsed.contextBlocks.length > 0 ? (
           <div className="flex flex-wrap items-center gap-1.5 px-0.5">
             {parsed.attachments.map((att, idx) => (
@@ -164,7 +178,14 @@ export function MessageRow({
           </div>
         ) : null}
 
-        <div className="w-fit max-w-[92%] min-w-0 rounded-xl bg-surface-subtle px-4 py-2.5 text-body leading-[1.6] text-foreground wrap-anywhere">
+        <div
+          className={cn(
+            "w-fit max-w-[92%] min-w-0 rounded-xl px-4 py-2.5 text-body leading-[1.6] text-foreground wrap-anywhere",
+            isParentOrigin
+              ? "border border-solid border-[color-mix(in_srgb,var(--arbor-sky)_35%,transparent)] bg-[color-mix(in_srgb,var(--arbor-sky)_8%,var(--arbor-surface))]"
+              : "bg-surface-subtle",
+          )}
+        >
           <div
             className={cn(
               "whitespace-pre-wrap",
@@ -221,7 +242,7 @@ export function MessageRow({
             <Icon name={copied ? "check" : "copy"} size={11} />
             <span>{copied ? t("studio.msgCopied") : t("studio.msgCopy")}</span>
           </button>
-          {canInteract ? (
+          {canInteract && !isParentOrigin ? (
             <button
               type="button"
               title={t("studio.msgEditPrompt")}
