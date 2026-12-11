@@ -8,6 +8,7 @@ import type {
 } from "@arbor/api-contracts";
 import { useQueries, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
+import { navigate } from "../api/router.js";
 import { fetchView, problemFromUnknown } from "../api/transport.js";
 import { useViewQuery } from "../api/useViewQuery.js";
 import { fetchWorkspaceClarifications } from "../api/workspaceInteractions.js";
@@ -328,7 +329,12 @@ export function StudioTriageInbox({
               <Button
                 variant="quiet"
                 onClick={() =>
-                  onDiveWorkspace(projectApprovedExecutableApproval.workspaceId)
+                  navigate({
+                    name: "workspace",
+                    projectId: projectApprovedExecutableApproval.projectId,
+                    workspaceId: projectApprovedExecutableApproval.workspaceId,
+                    tab: "overview",
+                  })
                 }
               >
                 {t("views.queuePage.approvedWorkspaceLink")}

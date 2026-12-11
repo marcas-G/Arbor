@@ -211,6 +211,15 @@ export function QueueDetail({
         ))
       : undefined;
   const openTarget = (): void => {
+    if (item.type === "acceptance") {
+      navigate({
+        name: "work",
+        projectId,
+        workspaceId: item.workspaceId,
+        workId: item.workId,
+      });
+      return;
+    }
     navigateToStudio(projectId, {
       stream: item.workspaceId,
       inspect: item.workspaceId,

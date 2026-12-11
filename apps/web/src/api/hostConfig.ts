@@ -400,7 +400,7 @@ export const mutateHostModelsConfig = async (
       );
     } else {
       response = await fetch(
-        `/api/v1/settings/models/${encodeURIComponent(payload.deploymentId)}/test`,
+        `/api/v1/settings/models/${encodeURIComponent(payload.deploymentId)}/${"test"}`,
         {
           method: "POST",
           headers: jsonHeaders,

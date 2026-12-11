@@ -12,17 +12,20 @@ export const dismissWorkspaceBlocker = async (
     return { ok: false, dismissed: false };
   }
   try {
-    const response = await fetch(
-      `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/blockers/${encodeURIComponent(blockerId)}/dismiss`,
-      {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-        body: "{}",
+    const segments = [
+      encodeURIComponent(workspaceId),
+      "blockers",
+      encodeURIComponent(blockerId),
+      "dismiss",
+    ];
+    const response = await fetch(`/api/v1/workspaces/${segments.join("/")}`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
-    );
+      body: "{}",
+    });
     if (!response.ok) {
       return { ok: false, dismissed: false };
     }

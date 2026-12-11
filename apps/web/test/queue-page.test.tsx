@@ -437,9 +437,8 @@ describe("W-08 Governance Queue（待处理）", () => {
     );
     expect(screen.getByText("没有等你处理的事项")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "查看对应工作区详情" }));
-    await waitFor(() => expect(window.location.pathname).toBe("/p/prj_1"));
-    expect(window.location.search).toBe(
-      "?stream=ws_root&inspect=ws_root&inspector=1",
+    await waitFor(() =>
+      expect(window.location.pathname).toBe("/p/prj_1/workspace/ws_root"),
     );
   });
 

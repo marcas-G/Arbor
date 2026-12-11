@@ -8,7 +8,7 @@
 import type { TreeViewNode } from "@arbor/api-contracts";
 import { type CSSProperties, useId, useState } from "react";
 import type { Route } from "../../api/router.js";
-import { navigateToStudio } from "../../api/router.js";
+import { navigate } from "../../api/router.js";
 import { problemFromUnknown } from "../../api/transport.js";
 import { useViewQuery } from "../../api/useViewQuery.js";
 import { Badge } from "../../components/Badge.js";
@@ -39,11 +39,7 @@ const DEPTH_OPTIONS: ReadonlyArray<number> = [1, 2, 3, 4, 5, 6];
 const DEFAULT_DEPTH = 3;
 
 function openWorkspace(projectId: string, workspaceId: string): void {
-  navigateToStudio(projectId, {
-    stream: workspaceId,
-    inspect: workspaceId,
-    inspector: true,
-  });
+  navigate({ name: "workspace", projectId, workspaceId, tab: "overview" });
 }
 
 function usageText(

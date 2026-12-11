@@ -27,6 +27,14 @@ const unwrap = async <T>(response: Response): Promise<T | null> => {
   }
 };
 
+const workspaceUrl = (
+  workspaceId: string,
+  ...segments: ReadonlyArray<string>
+): string => {
+  const path = [encodeURIComponent(workspaceId), ...segments].join("/");
+  return `/api/v1/workspaces/${path}`;
+};
+
 export const uploadWorkspaceAttachment = async (
   input: {
     readonly filename: string;
@@ -38,7 +46,7 @@ export const uploadWorkspaceAttachment = async (
 ): Promise<UploadedAttachmentDto | null> => {
   try {
     const response = await fetch(
-      `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/attachments/upload`,
+      workspaceUrl(workspaceId, "attachments", "upload"),
       {
         method: "POST",
         headers: headersOf(token, true),
@@ -60,7 +68,7 @@ export const fetchWorkspaceFileTree = async (
   try {
     const qs = new URLSearchParams({ path });
     const response = await fetch(
-      `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/files/tree?${qs.toString()}`,
+      `${workspaceUrl(workspaceId, "files", "tree")}?${qs.toString()}`,
       {
         headers: headersOf(token),
         ...(signal !== undefined ? { signal } : {}),
@@ -81,7 +89,7 @@ export const readWorkspaceFileApi = async (
   try {
     const qs = new URLSearchParams({ path });
     const response = await fetch(
-      `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/files/read?${qs.toString()}`,
+      `${workspaceUrl(workspaceId, "files", "read")}?${qs.toString()}`,
       {
         headers: headersOf(token),
         ...(signal !== undefined ? { signal } : {}),
@@ -100,14 +108,11 @@ export const writeWorkspaceFileApi = async (
   token?: string | null,
 ): Promise<boolean> => {
   try {
-    const response = await fetch(
-      `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/files/write`,
-      {
-        method: "POST",
-        headers: headersOf(token, true),
-        body: JSON.stringify({ workspaceId, path, content }),
-      },
-    );
+    const response = await fetch(workspaceUrl(workspaceId, "files", "write"), {
+      method: "POST",
+      headers: headersOf(token, true),
+      body: JSON.stringify({ workspaceId, path, content }),
+    });
     return response.ok;
   } catch {
     return false;
@@ -147,7 +152,7 @@ export const buildWorkspaceFileDownloadUrl = (
   path: string,
 ): string => {
   const qs = new URLSearchParams({ path });
-  return `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/files/download?${qs.toString()}`;
+  return `${workspaceUrl(workspaceId, "files", "download")}?${qs.toString()}`;
 };
 
 export const buildWorkspaceArchiveUrl = (
@@ -155,7 +160,7 @@ export const buildWorkspaceArchiveUrl = (
   path = "",
 ): string => {
   const qs = new URLSearchParams({ path });
-  return `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/files/archive?${qs.toString()}`;
+  return `${workspaceUrl(workspaceId, "files", "archive")}?${qs.toString()}`;
 };
 
 export const fetchFinOpsBudgetSettings = async (
@@ -197,7 +202,7 @@ export const fetchWorkspaceActivationStatus = async (
   signal?: AbortSignal,
 ): Promise<WorkspaceActivationStatusDto | null> => {
   const response = await fetch(
-    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/resources/activation-status`,
+    workspaceUrl(workspaceId, "resources", "activation-status"),
     {
       headers: headersOf(token),
       ...(signal !== undefined ? { signal } : {}),
@@ -212,7 +217,7 @@ export const activateWorkspaceResourcesApi = async (
   token?: string | null,
 ): Promise<WorkspaceActivationStatusDto | null> => {
   const response = await fetch(
-    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/resources/activate`,
+    workspaceUrl(workspaceId, "resources", "activate"),
     {
       method: "POST",
       headers: headersOf(token, true),

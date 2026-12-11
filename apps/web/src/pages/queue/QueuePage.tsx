@@ -7,7 +7,7 @@ import type {
 import { useQueries, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import type { Route } from "../../api/router.js";
-import { navigateToStudio } from "../../api/router.js";
+import { navigate } from "../../api/router.js";
 import { fetchView } from "../../api/transport.js";
 import { useViewQuery } from "../../api/useViewQuery.js";
 import { approvalTitle } from "../../commands/forms/ResolveControlApprovalForm.js";
@@ -442,10 +442,11 @@ export function QueuePage({
             <Button
               variant="quiet"
               onClick={() =>
-                navigateToStudio(projectApprovedExecutableApproval.projectId, {
-                  stream: projectApprovedExecutableApproval.workspaceId,
-                  inspect: projectApprovedExecutableApproval.workspaceId,
-                  inspector: true,
+                navigate({
+                  name: "workspace",
+                  projectId: projectApprovedExecutableApproval.projectId,
+                  workspaceId: projectApprovedExecutableApproval.workspaceId,
+                  tab: "overview",
                 })
               }
             >

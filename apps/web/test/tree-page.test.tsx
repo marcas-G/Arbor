@@ -137,9 +137,8 @@ describe("W-04 TreePage (read-only navigation)", () => {
     expect(window.location.pathname).toBe("/");
     expect(screen.getByText("工作区详情")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "查看工作" }));
-    expect(window.location.pathname).toBe("/p/prj_1");
-    expect(window.location.search).toBe(
-      "?stream=ws_018f6a2e-0000-7000-8000-000000000001&inspect=ws_018f6a2e-0000-7000-8000-000000000001&inspector=1",
+    expect(window.location.pathname).toBe(
+      "/p/prj_1/workspace/ws_018f6a2e-0000-7000-8000-000000000001",
     );
   });
 
@@ -171,9 +170,8 @@ describe("W-04 TreePage (read-only navigation)", () => {
     expect(screen.getByText("—")).toBeTruthy();
     window.history.replaceState(null, "", "/");
     fireEvent.click(screen.getByRole("button", { name: "查看工作" }));
-    expect(window.location.pathname).toBe("/p/prj_1");
-    expect(window.location.search).toBe(
-      "?stream=ws_018f6a2e-0000-7000-8000-000000000002&inspect=ws_018f6a2e-0000-7000-8000-000000000002&inspector=1",
+    expect(window.location.pathname).toBe(
+      "/p/prj_1/workspace/ws_018f6a2e-0000-7000-8000-000000000002",
     );
   });
 

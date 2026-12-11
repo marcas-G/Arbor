@@ -29,6 +29,14 @@ const unwrap = async <T>(response: Response): Promise<T | null> => {
   }
 };
 
+const workspaceUrl = (
+  workspaceId: string,
+  ...segments: ReadonlyArray<string>
+): string => {
+  const path = [encodeURIComponent(workspaceId), ...segments].join("/");
+  return `/api/v1/workspaces/${path}`;
+};
+
 export const fetchWorkspaceMentions = async (
   workspaceId: string,
   query: string,
@@ -37,7 +45,7 @@ export const fetchWorkspaceMentions = async (
 ): Promise<WorkspaceMentionsResponse | null> => {
   const qs = new URLSearchParams({ q: query });
   const response = await fetch(
-    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/mentions?${qs.toString()}`,
+    `${workspaceUrl(workspaceId, "mentions")}?${qs.toString()}`,
     {
       headers: token ? { Authorization: `Bearer ${token}` } : {},
       ...(signal !== undefined ? { signal } : {}),
@@ -51,13 +59,10 @@ export const fetchWorkspaceCustomizations = async (
   token?: string | null,
   signal?: AbortSignal,
 ): Promise<WorkspaceCustomizationsResponse | null> => {
-  const response = await fetch(
-    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/customizations`,
-    {
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
-      ...(signal !== undefined ? { signal } : {}),
-    },
-  );
+  const response = await fetch(workspaceUrl(workspaceId, "customizations"), {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+    ...(signal !== undefined ? { signal } : {}),
+  });
   return unwrap<WorkspaceCustomizationsResponse>(response);
 };
 
@@ -66,14 +71,11 @@ export const resolveWorkspaceMentionsApi = async (
   mentions: ReadonlyArray<WorkspaceContextMention>,
   token?: string | null,
 ): Promise<ReadonlyArray<ResolvedContextMentionBlock>> => {
-  const response = await fetch(
-    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/resolve-mentions`,
-    {
-      method: "POST",
-      headers: authHeaders(token),
-      body: JSON.stringify({ workspaceId, mentions }),
-    },
-  );
+  const response = await fetch(workspaceUrl(workspaceId, "resolve-mentions"), {
+    method: "POST",
+    headers: authHeaders(token),
+    body: JSON.stringify({ workspaceId, mentions }),
+  });
   const body = await unwrap<{
     readonly blocks: ReadonlyArray<ResolvedContextMentionBlock>;
   }>(response);
@@ -86,19 +88,16 @@ export const switchWorkspacePermissionModeApi = async (
   token?: string | null,
   reason?: string,
 ): Promise<boolean> => {
-  const response = await fetch(
-    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/permission-mode`,
-    {
-      method: "PUT",
-      headers: authHeaders(token),
-      body: JSON.stringify({
-        permissionMode,
-        ...(reason !== undefined && reason.trim().length > 0
-          ? { reason: reason.trim() }
-          : {}),
-      }),
-    },
-  );
+  const response = await fetch(workspaceUrl(workspaceId, "permission-mode"), {
+    method: "PUT",
+    headers: authHeaders(token),
+    body: JSON.stringify({
+      permissionMode,
+      ...(reason !== undefined && reason.trim().length > 0
+        ? { reason: reason.trim() }
+        : {}),
+    }),
+  });
   if (!response.ok) return false;
   const parsed = (await response.json().catch(() => null)) as {
     readonly ok?: boolean;
@@ -122,20 +121,17 @@ export const runWorkspaceSessionAction = async (
   focusHint?: string,
   token?: string | null,
 ): Promise<WorkspaceSessionActionResponse | null> => {
-  const response = await fetch(
-    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/session-action`,
-    {
-      method: "POST",
-      headers: authHeaders(token),
-      body: JSON.stringify({
-        workspaceId,
-        action,
-        ...(focusHint !== undefined && focusHint.trim().length > 0
-          ? { focusHint: focusHint.trim() }
-          : {}),
-      }),
-    },
-  );
+  const response = await fetch(workspaceUrl(workspaceId, "session-action"), {
+    method: "POST",
+    headers: authHeaders(token),
+    body: JSON.stringify({
+      workspaceId,
+      action,
+      ...(focusHint !== undefined && focusHint.trim().length > 0
+        ? { focusHint: focusHint.trim() }
+        : {}),
+    }),
+  });
   return unwrap<WorkspaceSessionActionResponse>(response);
 };
 
@@ -144,13 +140,10 @@ export const fetchWorkspaceClarifications = async (
   token?: string | null,
   signal?: AbortSignal,
 ): Promise<ClarificationListResponse | null> => {
-  const response = await fetch(
-    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/clarifications`,
-    {
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
-      ...(signal !== undefined ? { signal } : {}),
-    },
-  );
+  const response = await fetch(workspaceUrl(workspaceId, "clarifications"), {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+    ...(signal !== undefined ? { signal } : {}),
+  });
   return unwrap<ClarificationListResponse>(response);
 };
 
@@ -161,7 +154,12 @@ export const answerWorkspaceClarification = async (
   token?: string | null,
 ): Promise<ClarificationRequestDto | null> => {
   const response = await fetch(
-    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/clarifications/${encodeURIComponent(requestId)}/answer`,
+    workspaceUrl(
+      workspaceId,
+      "clarifications",
+      encodeURIComponent(requestId),
+      "answer",
+    ),
     {
       method: "POST",
       headers: authHeaders(token),

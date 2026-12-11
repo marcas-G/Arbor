@@ -144,20 +144,25 @@ export const saveLifecycleHooks = async (
   }
 };
 
+const workspaceUrl = (
+  workspaceId: string,
+  ...segments: ReadonlyArray<string>
+): string => {
+  const path = [encodeURIComponent(workspaceId), ...segments].join("/");
+  return `/api/v1/workspaces/${path}`;
+};
+
 export const fetchWorkspaceCodeIntelligence = async (
   workspaceId: string,
   query?: string,
   token?: string | null,
 ): Promise<WorkspaceCodeIntelligenceDto | null> => {
   try {
-    const res = await fetch(
-      `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/code-intelligence`,
-      {
-        method: "POST",
-        headers: authHeaders(token),
-        body: JSON.stringify({ workspaceId, ...(query ? { query } : {}) }),
-      },
-    );
+    const res = await fetch(workspaceUrl(workspaceId, "code-intelligence"), {
+      method: "POST",
+      headers: authHeaders(token),
+      body: JSON.stringify({ workspaceId, ...(query ? { query } : {}) }),
+    });
     if (!res.ok) return null;
     const json = (await res.json()) as {
       readonly ok?: boolean;
@@ -174,12 +179,9 @@ export const fetchBackgroundProcesses = async (
   token?: string | null,
 ): Promise<ReadonlyArray<BackgroundProcessDto>> => {
   try {
-    const res = await fetch(
-      `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/background-processes`,
-      {
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
-      },
-    );
+    const res = await fetch(workspaceUrl(workspaceId, "background-processes"), {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
     if (!res.ok) return [];
     const json = (await res.json()) as {
       readonly ok?: boolean;
@@ -202,7 +204,11 @@ export const stopBackgroundProcess = async (
 ): Promise<ReadonlyArray<BackgroundProcessDto> | null> => {
   try {
     const res = await fetch(
-      `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/background-processes/${encodeURIComponent(processId)}`,
+      workspaceUrl(
+        workspaceId,
+        "background-processes",
+        encodeURIComponent(processId),
+      ),
       {
         method: "DELETE",
         headers: token ? { Authorization: `Bearer ${token}` } : {},
@@ -233,14 +239,11 @@ export const runWorkspaceTerminalCommand = async (
   token?: string | null,
 ): Promise<WorkspaceTerminalRunResponseDto | null> => {
   try {
-    const res = await fetch(
-      `/api/v1/workspaces/${encodeURIComponent(input.workspaceId)}/terminal`,
-      {
-        method: "POST",
-        headers: authHeaders(token),
-        body: JSON.stringify(input),
-      },
-    );
+    const res = await fetch(workspaceUrl(input.workspaceId, "terminal"), {
+      method: "POST",
+      headers: authHeaders(token),
+      body: JSON.stringify(input),
+    });
     if (!res.ok) return null;
     const json = (await res.json()) as {
       readonly ok?: boolean;
