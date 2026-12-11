@@ -199,13 +199,34 @@ export const isModelProtocolFamily = (
 
 const STANDARD_OPENAI_MODEL_PATTERN = /^(gpt-\d|o[134](?:-|$)|chatgpt-)/iu;
 const STANDARD_ANTHROPIC_MODEL_PATTERN = /^claude-/iu;
+const STANDARD_HOSTED_MODEL_PATTERN =
+  /^(?:gpt-\d|o[134](?:-|$)|chatgpt-|claude-|deepseek-|gemini-|grok-|qwen(?:-|\d)|glm-|kimi-|minimax-)/iu;
+
+const isHostedHttpsEndpoint = (raw: string): boolean => {
+  try {
+    const parsed = new URL(raw.trim());
+    return parsed.protocol === "https:" && !isLoopbackEndpoint(raw);
+  } catch {
+    return false;
+  }
+};
 
 export const isStandardOpenAiOrAnthropicModel = (
   protocol: ModelProtocolFamily,
   model: string,
+  endpoint?: string | null,
 ): boolean => {
   const cleanModel = model.trim();
   if (cleanModel === "") return false;
+  if (endpoint !== undefined && endpoint !== null && endpoint.trim() !== "") {
+    if (!isHostedHttpsEndpoint(endpoint)) {
+      return false;
+    }
+    return (
+      isModelProtocolFamily(protocol) &&
+      STANDARD_HOSTED_MODEL_PATTERN.test(cleanModel)
+    );
+  }
   if (protocol === "openai-responses") {
     return STANDARD_OPENAI_MODEL_PATTERN.test(cleanModel);
   }
@@ -217,8 +238,16 @@ export const isStandardOpenAiOrAnthropicModel = (
 
 export const isStandardOpenAiOrAnthropicModelName = (
   model: string,
+  endpoint?: string | null,
 ): boolean => {
   const cleanModel = model.trim();
+  if (cleanModel === "") return false;
+  if (endpoint !== undefined && endpoint !== null && endpoint.trim() !== "") {
+    if (!isHostedHttpsEndpoint(endpoint)) {
+      return false;
+    }
+    return STANDARD_HOSTED_MODEL_PATTERN.test(cleanModel);
+  }
   return (
     STANDARD_OPENAI_MODEL_PATTERN.test(cleanModel) ||
     STANDARD_ANTHROPIC_MODEL_PATTERN.test(cleanModel)

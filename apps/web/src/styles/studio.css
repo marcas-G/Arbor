@@ -102,10 +102,6 @@
   background: color-mix(in srgb, var(--arbor-ink-soft) 45%, var(--arbor-line));
 }
 
-.arbor-studio-flow .react-flow__attribution {
-  display: none;
-}
-
 /* Shiki TextMate CSS-variables theme mapped strictly to Arbor tokens */
 :root {
   --shiki-foreground: var(--arbor-ink);

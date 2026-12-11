@@ -26,16 +26,25 @@ export function useResolvedContextWindow(
   const [modelCacheEpoch, setModelCacheEpoch] = useState(0);
 
   useEffect(() => {
+    let active = true;
     const unsubConfig = subscribeModelConfigured(() => {
-      setModelCacheEpoch((n) => n + 1);
-    });
-    const unsubCache = queryClient.getQueryCache().subscribe((event) => {
-      const key = event.query.queryKey;
-      if (key[0] === "host-config" && key[1] === "models") {
+      if (active) {
         setModelCacheEpoch((n) => n + 1);
       }
     });
+    const unsubCache = queryClient.getQueryCache().subscribe((event) => {
+      if (event.type !== "updated") return;
+      const key = event.query.queryKey;
+      if (key[0] === "host-config" && key[1] === "models") {
+        queueMicrotask(() => {
+          if (active) {
+            setModelCacheEpoch((n) => n + 1);
+          }
+        });
+      }
+    });
     return () => {
+      active = false;
       unsubConfig();
       unsubCache();
     };

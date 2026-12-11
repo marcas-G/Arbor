@@ -604,37 +604,39 @@ export function StudioTopologyCanvas({
       ) : null}
       <div
         ref={canvasContainerRef}
-        className="relative h-full min-h-[240px] w-full flex-1"
+        className="relative min-h-[240px] w-full flex-1"
       >
-        <ReactFlowProvider>
-          <ReactFlow
-            nodes={flowNodes}
-            edges={flowEdges}
-            nodeTypes={NODE_TYPES}
-            onNodeClick={(_, clicked) => onSelectWorkspace(clicked.id)}
-            nodesDraggable={false}
-            nodesConnectable={false}
-            elementsSelectable={false}
-            onlyRenderVisibleElements={false}
-            fitView
-            fitViewOptions={{ padding: 0.16, maxZoom: 1.0 }}
-            minZoom={0.2}
-            maxZoom={1.5}
-            proOptions={{ hideAttribution: false }}
-            className="arbor-studio-flow"
-          >
-            <Background
-              variant={BackgroundVariant.Dots}
-              gap={18}
-              size={1.1}
-              color="color-mix(in srgb, var(--arbor-ink) 12%, transparent)"
-            />
-            <FloatingZoomBar
-              nodeCount={flowNodes.length}
-              containerRef={canvasContainerRef}
-            />
-          </ReactFlow>
-        </ReactFlowProvider>
+        <div className="absolute inset-0">
+          <ReactFlowProvider>
+            <ReactFlow
+              nodes={flowNodes}
+              edges={flowEdges}
+              nodeTypes={NODE_TYPES}
+              onNodeClick={(_, clicked) => onSelectWorkspace(clicked.id)}
+              nodesDraggable={false}
+              nodesConnectable={false}
+              elementsSelectable={false}
+              onlyRenderVisibleElements={false}
+              fitView
+              fitViewOptions={{ padding: 0.16, maxZoom: 1.0 }}
+              minZoom={0.2}
+              maxZoom={1.5}
+              proOptions={{ hideAttribution: true }}
+              className="arbor-studio-flow"
+            >
+              <Background
+                variant={BackgroundVariant.Dots}
+                gap={18}
+                size={1.1}
+                color="color-mix(in srgb, var(--arbor-ink) 12%, transparent)"
+              />
+              <FloatingZoomBar
+                nodeCount={flowNodes.length}
+                containerRef={canvasContainerRef}
+              />
+            </ReactFlow>
+          </ReactFlowProvider>
+        </div>
       </div>
     </div>
   );

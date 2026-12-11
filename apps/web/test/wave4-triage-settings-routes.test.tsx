@@ -708,6 +708,16 @@ describe("Wave 4 — Steps 14 & 15 Q2-A Settings, Copy & Model Cards", () => {
                   qualificationBadge: "Experimental",
                   secretConfigured: true,
                 },
+                {
+                  deploymentId: "dep_deepseek_v4",
+                  label: "DeepSeek Responses",
+                  protocolFamily: "openai-responses",
+                  endpoint: "https://api.deepseek.com/responses",
+                  wireModelName: "deepseek-v4-flash",
+                  isDefault: false,
+                  qualificationBadge: "Experimental",
+                  secretConfigured: true,
+                },
               ],
             },
           });
@@ -726,6 +736,7 @@ describe("Wave 4 — Steps 14 & 15 Q2-A Settings, Copy & Model Cards", () => {
 
     expect(await screen.findByText("gpt-5.4")).toBeTruthy();
     expect(screen.getByText("claude-sonnet-4-6")).toBeTruthy();
+    expect(screen.getByText("deepseek-v4-flash")).toBeTruthy();
     expect(screen.queryByText("实验性")).toBeNull();
   });
 });
