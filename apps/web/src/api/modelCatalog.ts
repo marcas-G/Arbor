@@ -197,6 +197,34 @@ export const isModelProtocolFamily = (
   typeof value === "string" &&
   (MODEL_PROTOCOL_FAMILIES as ReadonlyArray<string>).includes(value);
 
+const STANDARD_OPENAI_MODEL_PATTERN = /^(gpt-\d|o[134](?:-|$)|chatgpt-)/iu;
+const STANDARD_ANTHROPIC_MODEL_PATTERN = /^claude-/iu;
+
+export const isStandardOpenAiOrAnthropicModel = (
+  protocol: ModelProtocolFamily,
+  model: string,
+): boolean => {
+  const cleanModel = model.trim();
+  if (cleanModel === "") return false;
+  if (protocol === "openai-responses") {
+    return STANDARD_OPENAI_MODEL_PATTERN.test(cleanModel);
+  }
+  if (protocol === "anthropic-messages") {
+    return STANDARD_ANTHROPIC_MODEL_PATTERN.test(cleanModel);
+  }
+  return false;
+};
+
+export const isStandardOpenAiOrAnthropicModelName = (
+  model: string,
+): boolean => {
+  const cleanModel = model.trim();
+  return (
+    STANDARD_OPENAI_MODEL_PATTERN.test(cleanModel) ||
+    STANDARD_ANTHROPIC_MODEL_PATTERN.test(cleanModel)
+  );
+};
+
 export const classifyModelQualification = (
   protocol: ModelProtocolFamily,
   endpoint: string,
@@ -207,6 +235,22 @@ export const classifyModelQualification = (
     return null;
   }
   const normalizedEndpoint = normalizeEndpointForMatch(endpoint);
+  if (
+    protocol === "openai-responses" &&
+    (normalizedEndpoint === "https://api.openai.com/v1" ||
+      normalizedEndpoint === "https://api.openai.com") &&
+    STANDARD_OPENAI_MODEL_PATTERN.test(cleanModel)
+  ) {
+    return "Verified";
+  }
+  if (
+    protocol === "anthropic-messages" &&
+    (normalizedEndpoint === "https://api.anthropic.com/v1" ||
+      normalizedEndpoint === "https://api.anthropic.com") &&
+    STANDARD_ANTHROPIC_MODEL_PATTERN.test(cleanModel)
+  ) {
+    return "Verified";
+  }
   const matched = OFFICIAL_L3_RULES.some(
     (rule) =>
       rule.protocol === protocol &&

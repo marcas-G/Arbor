@@ -5,10 +5,14 @@ import type {
   WorkspaceDetailRes,
 } from "@arbor/api-contracts";
 import { useQueries, useQueryClient } from "@tanstack/react-query";
-import { useMemo, useRef } from "react";
+import { useMemo, useRef, useState } from "react";
 import { fetchView } from "../../api/transport.js";
 import { useViewQuery } from "../../api/useViewQuery.js";
-import { fetchWorkspacePermissionMode } from "../../api/workspacePermissionMode.js";
+import {
+  fetchWorkspacePermissionMode,
+  updateWorkspacePermissionMode,
+  type WorkspacePermissionModeTier,
+} from "../../api/workspacePermissionMode.js";
 import { FormFeedback } from "../../commands/forms/FormFeedback.js";
 import { capabilityLabel } from "../../commands/forms/GrantPermissionForm.js";
 import { useCommandSubmission } from "../../commands/useCommandSubmission.js";
@@ -145,6 +149,13 @@ export function RememberedRulesPanel({
   const { t } = useI18n();
   const session = useSession();
   const queryClient = useQueryClient();
+  const [confirmRevokeWsId, setConfirmRevokeWsId] = useState<string | null>(
+    null,
+  );
+  const [switchingModeWsId, setSwitchingModeWsId] = useState<string | null>(
+    null,
+  );
+  const [modeError, setModeError] = useState<string | null>(null);
   const pendingActionRef = useRef<
     | {
         readonly commandType: "RevokeWorkspaceSandboxAuthorization";
@@ -201,6 +212,7 @@ export function RememberedRulesPanel({
     token: token ?? undefined,
     onSubmitted: () => {
       pendingActionRef.current = null;
+      setConfirmRevokeWsId(null);
       void queryClient.invalidateQueries({ queryKey: ["view"] });
       void queryClient.invalidateQueries({
         queryKey: ["workspace-permission-mode"],
@@ -221,9 +233,12 @@ export function RememberedRulesPanel({
       readonly providerId: string;
       readonly originKind: "Human" | "SystemInitialization" | "Parent";
       readonly expiresAt: string | null;
+      readonly currentMode: WorkspacePermissionModeTier;
+      readonly allowedModes: ReadonlyArray<WorkspacePermissionModeTier>;
     }> = [];
     workspaces.forEach((node, index) => {
       const detail = detailQueries[index]?.data;
+      const modeDto = permissionModeQueries[index]?.data;
       const auth = detail?.workspaceSandboxAuthorization;
       const current = auth?.current;
       if (
@@ -232,6 +247,12 @@ export function RememberedRulesPanel({
         current !== undefined &&
         current.state === "Granted"
       ) {
+        const currentMode: WorkspacePermissionModeTier =
+          modeDto?.effectiveMode ??
+          modeDto?.permissionMode ??
+          (current.profile === "ReadOnly" ? "Plan" : "Ask");
+        const allowedModes: ReadonlyArray<WorkspacePermissionModeTier> =
+          current.profile === "ReadOnly" ? ["Plan"] : ["Plan", "Ask", "Bypass"];
         out.push({
           workspaceId: node.workspaceId,
           workspaceName: node.name,
@@ -241,11 +262,45 @@ export function RememberedRulesPanel({
           providerId: current.providerId,
           originKind: current.origin.kind,
           expiresAt: current.expiresAt,
+          currentMode,
+          allowedModes,
         });
       }
     });
     return out;
-  }, [detailQueries, workspaces]);
+  }, [detailQueries, permissionModeQueries, workspaces]);
+
+  const handlePermissionModeChange = async (
+    workspaceId: string,
+    permissionMode: WorkspacePermissionModeTier,
+  ): Promise<void> => {
+    setModeError(null);
+    setSwitchingModeWsId(workspaceId);
+    try {
+      const outcome = await updateWorkspacePermissionMode(
+        workspaceId,
+        permissionMode,
+        token,
+        { onUnauthenticated: session.reportUnauthenticated },
+      );
+      if (!outcome.ok) {
+        setModeError(
+          t(
+            "governance.permissionsSelfHeal.rememberedRules.workspaceModeFailed",
+          ),
+        );
+        return;
+      }
+      await queryClient.invalidateQueries({
+        queryKey: ["workspace-permission-mode", workspaceId],
+      });
+      await queryClient.invalidateQueries({
+        queryKey: ["view", "workspace-detail", { workspaceId }],
+      });
+    } finally {
+      setSwitchingModeWsId(null);
+    }
+  };
 
   const allGrants = useMemo(() => {
     const byId = new Map<string, RememberedGrantItem>();
@@ -340,106 +395,226 @@ export function RememberedRulesPanel({
                   )}
                 </h3>
                 <ul className="m-0 flex list-none flex-col divide-y divide-border/60 p-0">
-                  {activeSandboxRules.map((rule) => (
-                    <li
-                      key={`sbx:${rule.workspaceId}`}
-                      className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0"
-                    >
-                      <div className="flex min-w-0 flex-1 flex-col gap-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <strong className="text-small font-medium text-foreground">
-                            {rule.workspaceName}
-                          </strong>
-                          <span className="text-caption font-medium text-accent-foreground">
-                            {rule.profile === "WorkspaceWrite"
-                              ? t(
-                                  "governance.permissionsSelfHeal.rememberedRules.profileReadWrite",
-                                )
-                              : t(
-                                  "governance.permissionsSelfHeal.rememberedRules.profileReadOnly",
+                  {activeSandboxRules.map((rule) => {
+                    const isConfirming = confirmRevokeWsId === rule.workspaceId;
+                    const isSwitching = switchingModeWsId === rule.workspaceId;
+                    const modeOptions: ReadonlyArray<{
+                      readonly value: WorkspacePermissionModeTier;
+                      readonly label: string;
+                    }> = [
+                      {
+                        value: "Plan",
+                        label: t(
+                          "governance.permissionsSelfHeal.permissionMode.planLabel",
+                        ),
+                      },
+                      {
+                        value: "Ask",
+                        label: t(
+                          "governance.permissionsSelfHeal.permissionMode.askLabel",
+                        ),
+                      },
+                      {
+                        value: "Bypass",
+                        label: t(
+                          "governance.permissionsSelfHeal.permissionMode.bypassLabel",
+                        ),
+                      },
+                    ];
+                    return (
+                      <li
+                        key={`sbx:${rule.workspaceId}`}
+                        className="flex flex-col gap-2.5 py-3 first:pt-0 last:pb-0"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                          <div className="flex min-w-0 flex-1 flex-col gap-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <strong className="text-small font-medium text-foreground">
+                                {rule.workspaceName}
+                              </strong>
+                              <span className="text-caption font-medium text-accent-foreground">
+                                {rule.profile === "WorkspaceWrite"
+                                  ? t(
+                                      "governance.permissionsSelfHeal.rememberedRules.profileReadWrite",
+                                    )
+                                  : t(
+                                      "governance.permissionsSelfHeal.rememberedRules.profileReadOnly",
+                                    )}
+                              </span>
+                              <span
+                                aria-hidden="true"
+                                className="text-caption text-muted-foreground"
+                              >
+                                ·
+                              </span>
+                              <span className="text-caption text-muted-foreground">
+                                {rule.networkMode === "Enabled"
+                                  ? t(
+                                      "governance.permissionsSelfHeal.rememberedRules.networkEnabled",
+                                    )
+                                  : rule.networkMode === "Restricted"
+                                    ? t(
+                                        "governance.permissionsSelfHeal.rememberedRules.networkRestricted",
+                                      )
+                                    : t(
+                                        "governance.permissionsSelfHeal.rememberedRules.networkDisabled",
+                                      )}
+                              </span>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-1.5 text-caption text-muted-foreground">
+                              <span>
+                                {rule.originKind === "Human"
+                                  ? t(
+                                      "governance.permissionsSelfHeal.rememberedRules.originHuman",
+                                    )
+                                  : rule.originKind === "Parent"
+                                    ? t(
+                                        "governance.permissionsSelfHeal.rememberedRules.originParent",
+                                      )
+                                    : t(
+                                        "governance.permissionsSelfHeal.rememberedRules.originSystem",
+                                      )}
+                              </span>
+                              <span aria-hidden="true">·</span>
+                              {rule.expiresAt === null ? (
+                                <span>
+                                  {t(
+                                    "governance.permissionsSelfHeal.rememberedRules.persistentBadge",
+                                  )}
+                                </span>
+                              ) : (
+                                <span>
+                                  {t(
+                                    "governance.permissionsSelfHeal.rememberedRules.expiresAtPrefix",
+                                  )}{" "}
+                                  <TimeText at={rule.expiresAt} />
+                                </span>
+                              )}
+                              <span aria-hidden="true">·</span>
+                              <code
+                                className="font-mono text-caption text-subtle"
+                                title={rule.workspaceId}
+                              >
+                                {rule.providerId}
+                              </code>
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2">
+                            <fieldset
+                              aria-label={t(
+                                "governance.permissionsSelfHeal.rememberedRules.workspaceModeLabel",
+                                { workspaceName: rule.workspaceName },
+                              )}
+                              className="m-0 inline-flex items-center gap-0.5 rounded-md border border-solid border-border/65 bg-surface-subtle/80 p-0.5"
+                            >
+                              {modeOptions.map((option) => {
+                                const active =
+                                  rule.currentMode === option.value;
+                                const allowed = rule.allowedModes.includes(
+                                  option.value,
+                                );
+                                return (
+                                  <button
+                                    key={option.value}
+                                    type="button"
+                                    aria-pressed={active}
+                                    disabled={isSwitching || !allowed}
+                                    onClick={() => {
+                                      if (!active) {
+                                        void handlePermissionModeChange(
+                                          rule.workspaceId,
+                                          option.value,
+                                        );
+                                      }
+                                    }}
+                                    className={
+                                      active
+                                        ? "cursor-pointer rounded-[calc(var(--arbor-radius-small)-1px)] border-0 bg-popover px-2.5 py-1 font-sans text-caption font-medium text-foreground shadow-card"
+                                        : "cursor-pointer rounded-[calc(var(--arbor-radius-small)-1px)] border-0 bg-transparent px-2.5 py-1 font-sans text-caption text-muted-foreground hover:text-foreground disabled:cursor-not-allowed disabled:opacity-45"
+                                    }
+                                  >
+                                    {option.label}
+                                  </button>
+                                );
+                              })}
+                            </fieldset>
+                            {!isConfirming ? (
+                              <Button
+                                type="button"
+                                variant="danger"
+                                disabled={submissionLocked}
+                                aria-label={t(
+                                  "governance.permissionsSelfHeal.rememberedRules.revokeWorkspaceAuthAria",
+                                  { workspaceName: rule.workspaceName },
                                 )}
-                          </span>
-                          <span
-                            aria-hidden="true"
-                            className="text-caption text-muted-foreground"
-                          >
-                            ·
-                          </span>
-                          <span className="text-caption text-muted-foreground">
-                            {rule.networkMode === "Enabled"
-                              ? t(
-                                  "governance.permissionsSelfHeal.rememberedRules.networkEnabled",
-                                )
-                              : rule.networkMode === "Restricted"
-                                ? t(
-                                    "governance.permissionsSelfHeal.rememberedRules.networkRestricted",
-                                  )
-                                : t(
-                                    "governance.permissionsSelfHeal.rememberedRules.networkDisabled",
-                                  )}
-                          </span>
+                                onClick={() =>
+                                  setConfirmRevokeWsId(rule.workspaceId)
+                                }
+                              >
+                                {t(
+                                  "governance.permissionsSelfHeal.rememberedRules.revokeWorkspaceAuth",
+                                )}
+                              </Button>
+                            ) : null}
+                          </div>
                         </div>
-                        <div className="flex flex-wrap items-center gap-1.5 text-caption text-muted-foreground">
-                          <span>
-                            {rule.originKind === "Human"
-                              ? t(
-                                  "governance.permissionsSelfHeal.rememberedRules.originHuman",
-                                )
-                              : rule.originKind === "Parent"
-                                ? t(
-                                    "governance.permissionsSelfHeal.rememberedRules.originParent",
-                                  )
-                                : t(
-                                    "governance.permissionsSelfHeal.rememberedRules.originSystem",
-                                  )}
-                          </span>
-                          <span aria-hidden="true">·</span>
-                          {rule.expiresAt === null ? (
-                            <span>
+
+                        {isConfirming ? (
+                          <div className="flex flex-col gap-2 rounded-sm border border-solid border-destructive/60 bg-surface-subtle p-3">
+                            <strong className="text-small font-medium text-foreground">
                               {t(
-                                "governance.permissionsSelfHeal.rememberedRules.persistentBadge",
+                                "governance.permissionsSelfHeal.rememberedRules.revokeWorkspaceAuthConfirmTitle",
+                                { workspaceName: rule.workspaceName },
+                              )}
+                            </strong>
+                            <span className="text-caption text-muted-foreground">
+                              {t(
+                                "governance.permissionsSelfHeal.rememberedRules.revokeWorkspaceAuthConfirmDesc",
                               )}
                             </span>
-                          ) : (
-                            <span>
-                              {t(
-                                "governance.permissionsSelfHeal.rememberedRules.expiresAtPrefix",
-                              )}{" "}
-                              <TimeText at={rule.expiresAt} />
-                            </span>
-                          )}
-                          <span aria-hidden="true">·</span>
-                          <code
-                            className="font-mono text-caption text-subtle"
-                            title={rule.workspaceId}
-                          >
-                            {rule.providerId}
-                          </code>
-                        </div>
-                      </div>
-                      <Button
-                        type="button"
-                        variant="quiet"
-                        disabled={submissionLocked}
-                        aria-label={t(
-                          "governance.permissionsSelfHeal.rememberedRules.revokeWorkspaceAuthAria",
-                          { workspaceName: rule.workspaceName },
-                        )}
-                        onClick={() =>
-                          sendRevoke("RevokeWorkspaceSandboxAuthorization", {
-                            workspaceId: rule.workspaceId,
-                            expectedAuthorizationRevision:
-                              rule.expectedAuthorizationRevision,
-                          })
-                        }
-                      >
-                        {t(
-                          "governance.permissionsSelfHeal.rememberedRules.revokeWorkspaceAuth",
-                        )}
-                      </Button>
-                    </li>
-                  ))}
+                            <div className="flex flex-wrap items-center gap-2">
+                              <Button
+                                type="button"
+                                variant="danger"
+                                disabled={submissionLocked}
+                                onClick={() =>
+                                  sendRevoke(
+                                    "RevokeWorkspaceSandboxAuthorization",
+                                    {
+                                      workspaceId: rule.workspaceId,
+                                      expectedAuthorizationRevision:
+                                        rule.expectedAuthorizationRevision,
+                                    },
+                                  )
+                                }
+                              >
+                                {t(
+                                  "governance.permissionsSelfHeal.rememberedRules.revokeWorkspaceAuthConfirmButton",
+                                )}
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="quiet"
+                                disabled={submissionLocked}
+                                onClick={() => setConfirmRevokeWsId(null)}
+                              >
+                                {t(
+                                  "governance.permissionsSelfHeal.rememberedRules.revokeWorkspaceAuthCancelButton",
+                                )}
+                              </Button>
+                            </div>
+                          </div>
+                        ) : null}
+                      </li>
+                    );
+                  })}
                 </ul>
+                {modeError !== null ? (
+                  <p role="alert" className="m-0 text-caption text-destructive">
+                    {modeError}
+                  </p>
+                ) : null}
               </section>
             ) : null}
 

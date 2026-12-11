@@ -34,13 +34,17 @@ export const uploadWorkspaceAttachment = async (
     readonly base64Data: string;
   },
   token?: string | null,
+  workspaceId = "default",
 ): Promise<UploadedAttachmentDto | null> => {
   try {
-    const response = await fetch("/host-workspace/attachments/upload", {
-      method: "POST",
-      headers: headersOf(token, true),
-      body: JSON.stringify(input),
-    });
+    const response = await fetch(
+      `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/attachments/upload`,
+      {
+        method: "POST",
+        headers: headersOf(token, true),
+        body: JSON.stringify(input),
+      },
+    );
     return unwrap<UploadedAttachmentDto>(response);
   } catch {
     return null;
@@ -54,9 +58,9 @@ export const fetchWorkspaceFileTree = async (
   signal?: AbortSignal,
 ): Promise<WorkspaceFileTreeResponse | null> => {
   try {
-    const qs = new URLSearchParams({ workspaceId, path });
+    const qs = new URLSearchParams({ path });
     const response = await fetch(
-      `/host-workspace/files/tree?${qs.toString()}`,
+      `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/files/tree?${qs.toString()}`,
       {
         headers: headersOf(token),
         ...(signal !== undefined ? { signal } : {}),
@@ -75,9 +79,9 @@ export const readWorkspaceFileApi = async (
   signal?: AbortSignal,
 ): Promise<WorkspaceFileReadResponse | null> => {
   try {
-    const qs = new URLSearchParams({ workspaceId, path });
+    const qs = new URLSearchParams({ path });
     const response = await fetch(
-      `/host-workspace/files/read?${qs.toString()}`,
+      `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/files/read?${qs.toString()}`,
       {
         headers: headersOf(token),
         ...(signal !== undefined ? { signal } : {}),
@@ -96,11 +100,14 @@ export const writeWorkspaceFileApi = async (
   token?: string | null,
 ): Promise<boolean> => {
   try {
-    const response = await fetch("/host-workspace/files/write", {
-      method: "POST",
-      headers: headersOf(token, true),
-      body: JSON.stringify({ workspaceId, path, content }),
-    });
+    const response = await fetch(
+      `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/files/write`,
+      {
+        method: "POST",
+        headers: headersOf(token, true),
+        body: JSON.stringify({ workspaceId, path, content }),
+      },
+    );
     return response.ok;
   } catch {
     return false;
@@ -139,23 +146,23 @@ export const buildWorkspaceFileDownloadUrl = (
   workspaceId: string,
   path: string,
 ): string => {
-  const qs = new URLSearchParams({ workspaceId, path });
-  return `/host-workspace/files/download?${qs.toString()}`;
+  const qs = new URLSearchParams({ path });
+  return `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/files/download?${qs.toString()}`;
 };
 
 export const buildWorkspaceArchiveUrl = (
   workspaceId: string,
   path = "",
 ): string => {
-  const qs = new URLSearchParams({ workspaceId, path });
-  return `/host-workspace/files/archive?${qs.toString()}`;
+  const qs = new URLSearchParams({ path });
+  return `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/files/archive?${qs.toString()}`;
 };
 
 export const fetchFinOpsBudgetSettings = async (
   token?: string | null,
   signal?: AbortSignal,
 ): Promise<FinOpsBudgetSettingsDto | null> => {
-  const response = await fetch("/host-config/finops", {
+  const response = await fetch("/api/v1/settings/finops", {
     headers: headersOf(token),
     ...(signal !== undefined ? { signal } : {}),
   });
@@ -166,7 +173,7 @@ export const saveFinOpsBudgetSettings = async (
   input: UpsertFinOpsBudgetInput,
   token?: string | null,
 ): Promise<FinOpsBudgetSettingsDto | null> => {
-  const response = await fetch("/host-config/finops", {
+  const response = await fetch("/api/v1/settings/finops", {
     method: "POST",
     headers: headersOf(token, true),
     body: JSON.stringify(input),
@@ -189,9 +196,8 @@ export const fetchWorkspaceActivationStatus = async (
   token?: string | null,
   signal?: AbortSignal,
 ): Promise<WorkspaceActivationStatusDto | null> => {
-  const qs = new URLSearchParams({ workspaceId });
   const response = await fetch(
-    `/host-workspace/resources/activation-status?${qs.toString()}`,
+    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/resources/activation-status`,
     {
       headers: headersOf(token),
       ...(signal !== undefined ? { signal } : {}),
@@ -205,10 +211,13 @@ export const activateWorkspaceResourcesApi = async (
   createMissingDirectories: boolean,
   token?: string | null,
 ): Promise<WorkspaceActivationStatusDto | null> => {
-  const response = await fetch("/host-workspace/resources/activate", {
-    method: "POST",
-    headers: headersOf(token, true),
-    body: JSON.stringify({ workspaceId, createMissingDirectories }),
-  });
+  const response = await fetch(
+    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/resources/activate`,
+    {
+      method: "POST",
+      headers: headersOf(token, true),
+      body: JSON.stringify({ workspaceId, createMissingDirectories }),
+    },
+  );
   return unwrap<WorkspaceActivationStatusDto>(response);
 };

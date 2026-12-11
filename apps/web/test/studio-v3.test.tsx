@@ -471,7 +471,7 @@ describe("Arbor Studio V3.1 — SegmentedControl, Topology Graph, Command Palett
       "fetch",
       vi.fn(async (input: unknown) => {
         const url = String(input);
-        if (url === "/host-config/models") {
+        if (url === "/api/v1/settings/models") {
           return new Response(
             JSON.stringify({
               ok: true,
@@ -548,7 +548,7 @@ describe("Arbor Studio V3.1 — SegmentedControl, Topology Graph, Command Palett
     const textarea = (await screen.findByLabelText(
       "消息",
     )) as HTMLTextAreaElement;
-    // Active model from /host-config/models renders reactively without opening Settings first
+    // Active model from /api/v1/settings/models renders reactively without opening Settings first
     expect(await screen.findByText("claude-opus-4-6")).toBeTruthy();
 
     fireEvent.change(textarea, {

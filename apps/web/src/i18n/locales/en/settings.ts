@@ -33,6 +33,7 @@ export const settingsEn: SettingsMessages = {
     archiveButton: "Archive Project",
   },
   preferences: {
+    title: "General",
     cardTitle: "Customize appearance, language, and workbench layout.",
     themeLegend: "Theme",
     themeSystem: "System",
@@ -51,6 +52,12 @@ export const settingsEn: SettingsMessages = {
     orderConversationFirst: "Conversation first",
     workspaceWidthLabel: "Workspace pane width",
     resetLayout: "Reset default layout",
+  },
+  maintenance: {
+    scanBlobsButton: "Scan Orphaned Blobs",
+    scanningBlobs: "Scanning…",
+    scanCleanResult: "Scan complete: no missing or orphaned blobs found.",
+    scanFailed: "Failed to scan orphaned blobs. Please try again.",
   },
   session: {
     disconnectedTitle: "Connection",

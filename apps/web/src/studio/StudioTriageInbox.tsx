@@ -8,12 +8,16 @@ import type {
 } from "@arbor/api-contracts";
 import { useQueries, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
-import { navigate } from "../api/router.js";
 import { fetchView, problemFromUnknown } from "../api/transport.js";
 import { useViewQuery } from "../api/useViewQuery.js";
 import { fetchWorkspaceClarifications } from "../api/workspaceInteractions.js";
 import { RetryVerificationForm } from "../commands/forms/RetryVerificationForm.js";
 import type { CommandReceiptView } from "../commands/submitCommand.js";
+import {
+  AttentionDiagnosticDetails,
+  DismissBlockerButton,
+  isWorkEpisodeBlockedRow,
+} from "../components/AttentionBlockerActions.js";
 import { Badge } from "../components/Badge.js";
 import { Button } from "../components/Button.js";
 import { Card } from "../components/Card.js";
@@ -127,17 +131,27 @@ export function StudioTriageInbox({
 
   const workCandidates = useMemo(
     () =>
-      workspaces.flatMap((node) =>
-        node.currentWork?.workId === undefined
-          ? []
-          : [
-              {
-                node,
-                currentWork: node.currentWork,
-                workId: node.currentWork.workId,
-              },
-            ],
-      ),
+      workspaces.flatMap((node) => {
+        const cw = node.currentWork;
+        if (
+          cw?.workId === undefined ||
+          cw.status !== "Open" ||
+          node.isExecuting ||
+          cw.activeExecution != null ||
+          node.status === "executing" ||
+          node.status === "retired" ||
+          node.parentWorkspaceId !== null
+        ) {
+          return [];
+        }
+        return [
+          {
+            node,
+            currentWork: cw,
+            workId: cw.workId,
+          },
+        ];
+      }),
     [workspaces],
   );
 
@@ -314,12 +328,7 @@ export function StudioTriageInbox({
               <Button
                 variant="quiet"
                 onClick={() =>
-                  navigate({
-                    name: "workspace",
-                    projectId: projectApprovedExecutableApproval.projectId,
-                    workspaceId: projectApprovedExecutableApproval.workspaceId,
-                    tab: "overview",
-                  })
+                  onDiveWorkspace(projectApprovedExecutableApproval.workspaceId)
                 }
               >
                 {t("views.queuePage.approvedWorkspaceLink")}
@@ -554,6 +563,16 @@ export function StudioTriageInbox({
                             ),
                           })}
                         </p>
+                        {isWorkEpisodeBlockedRow(row) ? (
+                          <div className="flex flex-col gap-2">
+                            <AttentionDiagnosticDetails row={row} />
+                            <DismissBlockerButton
+                              row={row}
+                              token={token}
+                              onDismissed={invalidateAll}
+                            />
+                          </div>
+                        ) : null}
                         {row.source === "WorkspaceResourceActivationPending" ? (
                           <InlineWorkspaceActivateButton
                             workspaceId={row.targetWorkspaceId}

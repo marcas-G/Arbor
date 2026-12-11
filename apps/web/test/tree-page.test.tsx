@@ -107,11 +107,10 @@ describe("W-04 TreePage (read-only navigation)", () => {
     expect(screen.getByText("需要处理 1")).toBeTruthy();
     expect(screen.getByText("维护 P13 视图渲染合同")).toBeTruthy();
     expect(
-      screen.getByText("处理量 1200 · 费用 0.42 USD · 运行次数 7"),
+      screen.getByText("处理量 1.2k · 费用 0.42 USD · 运行次数 7"),
     ).toBeTruthy();
-    expect(
-      screen.getByText("处理量 300 · 费用 暂不可用 · 运行次数 2"),
-    ).toBeTruthy();
+    expect(screen.getByText("处理量 300 · 运行次数 2")).toBeTruthy();
+    expect(screen.queryByText(/费用 暂不可用/)).toBeNull();
   });
 
   it("unknown status enum falls back to localized unknown label with muted badge and preserves raw value on title", async () => {
@@ -138,8 +137,9 @@ describe("W-04 TreePage (read-only navigation)", () => {
     expect(window.location.pathname).toBe("/");
     expect(screen.getByText("工作区详情")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "查看工作" }));
-    expect(window.location.pathname).toBe(
-      "/p/prj_1/workspace/ws_018f6a2e-0000-7000-8000-000000000001",
+    expect(window.location.pathname).toBe("/p/prj_1");
+    expect(window.location.search).toBe(
+      "?stream=ws_018f6a2e-0000-7000-8000-000000000001&inspect=ws_018f6a2e-0000-7000-8000-000000000001&inspector=1",
     );
   });
 
@@ -171,8 +171,9 @@ describe("W-04 TreePage (read-only navigation)", () => {
     expect(screen.getByText("—")).toBeTruthy();
     window.history.replaceState(null, "", "/");
     fireEvent.click(screen.getByRole("button", { name: "查看工作" }));
-    expect(window.location.pathname).toBe(
-      "/p/prj_1/workspace/ws_018f6a2e-0000-7000-8000-000000000002",
+    expect(window.location.pathname).toBe("/p/prj_1");
+    expect(window.location.search).toBe(
+      "?stream=ws_018f6a2e-0000-7000-8000-000000000002&inspect=ws_018f6a2e-0000-7000-8000-000000000002&inspector=1",
     );
   });
 

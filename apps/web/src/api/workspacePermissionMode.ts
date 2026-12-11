@@ -88,3 +88,61 @@ export async function switchWorkspacePermissionMode(
     return false;
   }
 }
+
+export async function updateWorkspacePermissionMode(
+  workspaceId: string,
+  permissionMode: WorkspacePermissionModeTier,
+  token: string | null,
+  options?: {
+    readonly reason?: string | undefined;
+    readonly onUnauthenticated?: ((problem: Problem) => void) | undefined;
+  },
+): Promise<{ readonly ok: boolean; readonly error?: string }> {
+  try {
+    const response = await fetch(
+      `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/${"permission-mode"}`,
+      {
+        method: "PUT",
+        headers: {
+          "content-type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({
+          permissionMode,
+          ...(options?.reason !== undefined && options.reason.trim().length > 0
+            ? { reason: options.reason.trim() }
+            : {}),
+        }),
+      },
+    );
+    const json = (await response.json().catch(() => null)) as {
+      readonly ok?: boolean;
+      readonly body?: {
+        readonly resolution?: string;
+        readonly rejectionReason?: string;
+      };
+      readonly problem?: Problem;
+    } | null;
+    if (json?.problem?.category === "unauthenticated") {
+      options?.onUnauthenticated?.(json.problem);
+    }
+    if (!response.ok || json?.ok === false) {
+      return {
+        ok: false,
+        error: json?.problem?.message ?? json?.problem?.code ?? "update-failed",
+      };
+    }
+    if (
+      json?.body?.resolution !== undefined &&
+      json.body.resolution !== "Committed"
+    ) {
+      return {
+        ok: false,
+        error: json.body.rejectionReason ?? json.body.resolution,
+      };
+    }
+    return { ok: true };
+  } catch {
+    return { ok: false, error: "network-error" };
+  }
+}

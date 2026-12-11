@@ -131,7 +131,11 @@ export function StudioModelSwitcher({
     setSwitchingId(dep.deploymentId);
     try {
       const outcome = await mutateHostModelsConfig(
-        { action: "set-default", deploymentId: dep.deploymentId },
+        {
+          action: "set-default",
+          deploymentId: dep.deploymentId,
+          deployment: dep,
+        },
         { token, onUnauthenticated },
       );
       if (!outcome.ok) {

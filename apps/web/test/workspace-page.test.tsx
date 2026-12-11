@@ -395,7 +395,41 @@ describe("W-05 Workspace page", () => {
     expect(screen.getByText("需关注 2")).toBeTruthy();
     expect(screen.getByText("需要处理 1")).toBeTruthy();
     expect(screen.getByText(/文件目录 · \/srv\/arbor\/web/)).toBeTruthy();
-    expect(screen.getByText("待办工作")).toBeTruthy();
+    expect(screen.queryByText("待办工作")).toBeNull();
+    expect(screen.queryByText("当前工作")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "在工作台打开" }));
+    expect(window.location.pathname).toBe("/p/prj_1");
+    expect(window.location.search).toBe(
+      "?stream=ws_1&inspect=ws_1&inspector=1",
+    );
+  });
+
+  it("displays isolationRoot instead of legacy Git 工作树 · . for isolated child workspaces", async () => {
+    installViews({
+      ...defaultHandlers,
+      "workspace-detail": () => ({
+        dto: {
+          ...detailNoCurrentWork,
+          isolationRoot: {
+            _tag: "IsolatedGitWorktree",
+            worktreePath: "/srv/arbor/.worktrees/ws_child_1",
+            branchName: "feat/child",
+            baseCommitSha: "abc1234",
+          },
+          boundary: {
+            basisResponsibilityRevision: 1 as never,
+            addresses: [
+              { _tag: "GitWorktree", path: ".", branch: "feat/child" },
+            ],
+          },
+        },
+      }),
+    });
+    renderWorkspace();
+    expect(
+      await screen.findByText(/\/srv\/arbor\/\.worktrees\/ws_child_1/),
+    ).toBeTruthy();
+    expect(screen.queryByText(/Git 工作树 · \./)).toBeNull();
   });
 
   it("验证 tab：查询 /views/verification 并呈现最新验证结果，失败时展示 ProblemCard 与重试", async () => {
@@ -431,7 +465,9 @@ describe("W-05 Workspace page", () => {
     installViews();
     renderWorkspace();
     await waitFor(() =>
-      expect(screen.getByText("交付 P13-004 视图渲染层")).toBeTruthy(),
+      expect(
+        screen.getByRole("heading", { level: 1, name: "渲染工作区" }),
+      ).toBeTruthy(),
     );
     expect(
       screen.getByRole("tab", { name: "概要" }).getAttribute("aria-selected"),
@@ -450,22 +486,7 @@ describe("W-05 Workspace page", () => {
     }
   });
 
-  it("概要：currentWork objective 呈现；pendingWorks 行点击 → work 路由", async () => {
-    installViews();
-    renderWorkspace();
-    await waitFor(() =>
-      expect(screen.getByText("交付 P13-004 视图渲染层")).toBeTruthy(),
-    );
-    expect(screen.getByText("命令面板接线")).toBeTruthy();
-    const row = screen.getByText("传输层连接管理").closest("button");
-    expect(row).not.toBeNull();
-    fireEvent.click(row as HTMLButtonElement);
-    expect(window.location.pathname).toBe(
-      "/p/prj_1/workspace/ws_1/work/wrk_018f6a2e-0000-7000-8000-0000000000a3",
-    );
-  });
-
-  it("概要：currentWork null → 空态且无任何“选择”类按钮", async () => {
+  it("概要：不渲染旧版当前工作/待办工作/纠偏卡片，且无任何“选择”类按钮", async () => {
     installViews({
       ...defaultHandlers,
       "workspace-detail": () => ({ dto: detailNoCurrentWork }),
@@ -473,8 +494,13 @@ describe("W-05 Workspace page", () => {
     });
     renderWorkspace();
     await waitFor(() =>
-      expect(screen.getAllByText("无当前工作").length).toBeGreaterThan(0),
+      expect(
+        screen.getByRole("heading", { level: 1, name: "渲染工作区" }),
+      ).toBeTruthy(),
     );
+    expect(screen.queryByText("当前工作")).toBeNull();
+    expect(screen.queryByText("待办工作")).toBeNull();
+    expect(screen.queryByRole("button", { name: "纠偏" })).toBeNull();
     expect(screen.queryByRole("button", { name: /选择/ })).toBeNull();
   });
 
@@ -504,48 +530,15 @@ describe("W-05 Workspace page", () => {
     expect(screen.getByText("治理决议待确认")).toBeTruthy();
   });
 
-  it("上下文治理动作：纠偏/紧急停止存在（W-08 真实接线），未点击无 /commands fetch", async () => {
+  it("上下文治理动作：保留紧急停止、移除旧版纠偏入口，未点击无 /commands fetch", async () => {
     const calls = installViews();
     renderWorkspace();
     await waitFor(() => expect(screen.getByText("上下文治理")).toBeTruthy());
-    expect(screen.getByRole("button", { name: "纠偏" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "纠偏" })).toBeNull();
     expect(screen.getByRole("button", { name: "紧急停止" })).toBeTruthy();
     // view names only — the harness intercepts /views/*; any /commands
     // call would surface as "unknown-view"
     expect(calls.some((call) => call.view === "unknown-view")).toBe(false);
-  });
-
-  it("纠偏表单使用 workspace-detail 提供的 exact current-work revision", async () => {
-    const revisionedDetail = {
-      ...detailTypical,
-      currentWork: { ...detailTypical.currentWork, revision: 9 as never },
-    };
-    const calls = installViews({
-      ...defaultHandlers,
-      "workspace-detail": () => ({ dto: revisionedDetail }),
-    });
-    renderWorkspace();
-    await waitFor(() =>
-      expect(
-        screen.getByText(revisionedDetail.responsibility.purpose),
-      ).toBeTruthy(),
-    );
-    fireEvent.click(screen.getByRole("button", { name: "纠偏" }));
-    fireEvent.change(screen.getByLabelText("调整说明"), {
-      target: { value: "继续当前工作，但优先处理阻塞项" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "发送调整" }));
-    await waitFor(() =>
-      expect(calls.some((call) => call.view === "unknown-view")).toBe(true),
-    );
-    const command = calls.find((call) => call.view === "unknown-view")?.request;
-    expect(command).toMatchObject({
-      commandType: "SteerWork",
-      payload: {
-        workId: revisionedDetail.currentWork?.workId,
-        expectedWorkRevision: 9,
-      },
-    });
   });
 
   it("查询 problem → 就地 ProblemCard", async () => {
@@ -583,7 +576,6 @@ describe("W-05 Workspace page", () => {
       screen.queryByText('{"_tag":"QuantumStorage","bucket":"secret-bkt"}'),
     ).toBeNull();
     expect(screen.queryByText("技术详情")).toBeNull();
-    expect(screen.getAllByText("无当前工作").length).toBeGreaterThan(0);
   });
 
   it("renders total address count clearly in English without misleading plus sign", async () => {

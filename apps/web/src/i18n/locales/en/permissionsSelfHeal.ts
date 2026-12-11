@@ -8,7 +8,7 @@ export const permissionsSelfHealEn: PermissionsSelfHealMessages = {
       "Explore code and plan changes without editing files or running commands",
     askLabel: "Ask",
     askShortDesc:
-      "Routine edits and builds run automatically; sensitive or outbound actions ask first",
+      "Read-only checks run automatically; file writes, mutating commands, and workspace creation/merges ask for confirmation",
     bypassLabel: "Auto",
     bypassShortDesc:
       "Auto-approve routine tools and commands inside the workspace sandbox",
@@ -33,7 +33,7 @@ export const permissionsSelfHealEn: PermissionsSelfHealMessages = {
     rememberedGrantsSection: "Saved Permission Rules",
     profileReadWrite: "Workspace Read & Write",
     profileReadOnly: "Read-Only Planning",
-    networkEnabled: "Controlled Outbound Network Enabled",
+    networkEnabled: "Public internet allowed (private/LAN isolated)",
     networkRestricted: "Allowlisted HTTPS Outbound Only",
     networkDisabled: "External Network Disabled",
     originHuman: "Granted by you",
@@ -49,6 +49,15 @@ export const permissionsSelfHealEn: PermissionsSelfHealMessages = {
     targetLabel: "Scope",
     revokeWorkspaceAuth: "Revoke Workspace Authorization",
     revokeWorkspaceAuthAria: "Revoke workspace authorization: {workspaceName}",
+    revokeWorkspaceAuthConfirmTitle:
+      "Revoke sandbox authorization for {workspaceName}?",
+    revokeWorkspaceAuthConfirmDesc:
+      "This workspace will no longer edit files or run commands until you grant authorization again.",
+    revokeWorkspaceAuthConfirmButton: "Confirm Revoke",
+    revokeWorkspaceAuthCancelButton: "Cancel",
+    workspaceModeLabel: "Permission mode for {workspaceName}",
+    workspaceModeUpdating: "Updating mode…",
+    workspaceModeFailed: "Failed to update workspace permission mode.",
     revokeRule: "Revoke Rule",
     revokeRuleAria: "Revoke rule: {capability}",
   },

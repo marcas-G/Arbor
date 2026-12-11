@@ -20,6 +20,8 @@ import {
   inferProtocolPreset,
   isLoopbackEndpoint,
   isModelProtocolFamily,
+  isStandardOpenAiOrAnthropicModel,
+  isStandardOpenAiOrAnthropicModelName,
   MODEL_PROTOCOL_FAMILIES,
   type ModelProtocolFamily,
   PROTOCOL_DEFAULTS,
@@ -318,7 +320,10 @@ export function ModelServicesPanel({
                       <Badge tone="leaf">
                         {t("settings.modelServices.panel.activeBadge")}
                       </Badge>
-                      {modelsData.qualification === "Experimental" ? (
+                      {modelsData.qualification === "Experimental" &&
+                      !isStandardOpenAiOrAnthropicModelName(
+                        modelsData.activeModel,
+                      ) ? (
                         <Badge tone="attention">
                           {t(
                             "settings.modelServices.qualification.experimentalBadge",
@@ -484,7 +489,11 @@ export function ModelServicesPanel({
                                 )}
                               </span>
                             </>
-                          ) : dep.qualification === "Experimental" ? (
+                          ) : dep.qualification === "Experimental" &&
+                            !isStandardOpenAiOrAnthropicModel(
+                              dep.protocol,
+                              dep.model,
+                            ) ? (
                             <>
                               <span aria-hidden="true">·</span>
                               <span>

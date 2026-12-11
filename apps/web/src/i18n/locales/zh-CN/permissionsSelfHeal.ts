@@ -6,7 +6,8 @@ export const permissionsSelfHealZhCN: PermissionsSelfHealMessages = {
     planLabel: "仅规划",
     planShortDesc: "只读查看代码与资料并制定方案，不修改文件或执行命令",
     askLabel: "需确认",
-    askShortDesc: "常规编辑与构建自动执行，敏感或外部操作需你确认",
+    askShortDesc:
+      "只读检查自动放行，写文件、执行变更命令及创建/合并工作区需你确认",
     bypassLabel: "自动执行",
     bypassShortDesc: "在沙箱内自动执行常规工具与命令，无需逐次确认",
     ceilingLockedNote:
@@ -28,7 +29,7 @@ export const permissionsSelfHealZhCN: PermissionsSelfHealMessages = {
     rememberedGrantsSection: "已保存的权限规则",
     profileReadWrite: "工作区读写与构建",
     profileReadOnly: "只读规划",
-    networkEnabled: "允许受控出站网络",
+    networkEnabled: "允许公网访问（隔离内网）",
     networkRestricted: "仅允许白名单 HTTPS 出站",
     networkDisabled: "禁用外部网络",
     originHuman: "由你授权",
@@ -44,6 +45,14 @@ export const permissionsSelfHealZhCN: PermissionsSelfHealMessages = {
     targetLabel: "作用范围",
     revokeWorkspaceAuth: "撤销工作区授权",
     revokeWorkspaceAuthAria: "撤销工作区授权：{workspaceName}",
+    revokeWorkspaceAuthConfirmTitle: "确认撤销「{workspaceName}」的沙箱授权？",
+    revokeWorkspaceAuthConfirmDesc:
+      "撤销后该工作区将暂停写入文件与执行命令，直到你重新授权。",
+    revokeWorkspaceAuthConfirmButton: "确认撤销",
+    revokeWorkspaceAuthCancelButton: "取消",
+    workspaceModeLabel: "工作区权限档位：{workspaceName}",
+    workspaceModeUpdating: "正在切换档位…",
+    workspaceModeFailed: "切换工作区权限档位失败，请重试。",
     revokeRule: "撤销此条规则",
     revokeRuleAria: "撤销规则：{capability}",
   },

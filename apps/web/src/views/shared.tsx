@@ -57,6 +57,17 @@ export function workLifecycleLabel(
   return resolveEnumLabel(WORK_LIFECYCLE_MAP, lifecycle, t).label;
 }
 
+export function formatCompactTokens(tokens: number): string {
+  if (!Number.isFinite(tokens) || tokens < 0) return "0";
+  if (tokens >= 1_000_000) {
+    return `${(tokens / 1_000_000).toFixed(1)}M`;
+  }
+  if (tokens >= 1_000) {
+    return `${(tokens / 1_000).toFixed(1)}k`;
+  }
+  return String(Math.round(tokens));
+}
+
 /** P12 `04` TR-5: `UsageCost` ADT — `_tag` discriminant; Unknown renders
  * non-zero unavailable text, never 0. Known renders `amount currency`. */
 export function formatCost(

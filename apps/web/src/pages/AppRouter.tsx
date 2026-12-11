@@ -1,11 +1,16 @@
 /**
  * W-02 — route outlet wiring (W-03..W-07 own the page modules).
  */
-import { lazy, type ReactNode, Suspense } from "react";
-import type { Route } from "../api/router.js";
+import { useQuery } from "@tanstack/react-query";
+import { lazy, type ReactNode, Suspense, useEffect } from "react";
+import { navigate, type Route } from "../api/router.js";
+import { fetchProjectDirectory } from "../api/transport.js";
 import { Empty } from "../components/Empty.js";
 import { useI18n } from "../i18n/I18nProvider.js";
+import { usePath } from "../providers/AppProviders.js";
+import { useSession } from "../session/SessionContext.js";
 import { AppShell } from "../shell/AppShell.js";
+import { StudioSettingsModal } from "../studio/StudioSettingsModal.js";
 
 const AttentionPage = lazy(() =>
   import("./attention/AttentionPage.js").then((module) => ({
@@ -65,8 +70,82 @@ function ProjectPage({ route }: { readonly route: Route }): ReactNode {
   }
 }
 
+const isBareSettingsPath = (path: string): boolean => {
+  const clean = path.split(/[?#]/, 1)[0] ?? path;
+  return clean === "/settings" || clean === "/settings/";
+};
+
+const navigateToRoot = (): void => {
+  window.history.replaceState(null, "", "/");
+  window.dispatchEvent(new PopStateEvent("popstate"));
+};
+
+function BareSettingsRedirect(): ReactNode {
+  const { t } = useI18n();
+  const session = useSession();
+
+  const directoryQuery = useQuery({
+    queryKey: ["project-directory"],
+    queryFn: ({ signal }) =>
+      fetchProjectDirectory({
+        token: session.token,
+        signal,
+        onUnauthenticated: session.reportUnauthenticated,
+      }),
+    enabled: session.projectId === null && session.token !== null,
+    retry: false,
+  });
+
+  const resolvedProjectId =
+    session.projectId ??
+    (directoryQuery.data?.ok === true
+      ? (directoryQuery.data.dto.projects.find(
+          (project) => project.lifecycle === "Open",
+        )?.projectId ??
+        directoryQuery.data.dto.projects[0]?.projectId ??
+        null)
+      : null);
+
+  useEffect(() => {
+    if (resolvedProjectId !== null) {
+      navigate(
+        { name: "settings", projectId: resolvedProjectId },
+        { replace: true },
+      );
+    }
+  }, [resolvedProjectId]);
+
+  if (
+    resolvedProjectId !== null ||
+    (session.token !== null && directoryQuery.isPending)
+  ) {
+    return (
+      <div role="status" aria-busy="true" className="p-6">
+        <Empty>{t("shell.route.openingPage")}</Empty>
+      </div>
+    );
+  }
+
+  return (
+    <StudioSettingsModal
+      open
+      projectId={null}
+      initialSection="preferences"
+      onOpenChange={(next) => {
+        if (!next) {
+          navigateToRoot();
+        }
+      }}
+    />
+  );
+}
+
 export function AppRouter(): ReactNode {
   const { t } = useI18n();
+  const path = usePath();
+  if (isBareSettingsPath(path)) {
+    return <BareSettingsRedirect />;
+  }
   return (
     <AppShell
       pageFor={(route) => (

@@ -1,5 +1,10 @@
-import type { AttentionRow } from "@arbor/api-contracts";
-import { navigate } from "../../api/router.js";
+import type {
+  AttentionRow,
+  ToolProposalDetails,
+  TranscriptRes,
+} from "@arbor/api-contracts";
+import { navigate, navigateToStudio } from "../../api/router.js";
+import { useViewQuery } from "../../api/useViewQuery.js";
 import { AcceptWorkOutcomeForm } from "../../commands/forms/AcceptWorkOutcomeForm.js";
 import { RecordDecisionForm } from "../../commands/forms/RecordDecisionForm.js";
 import {
@@ -9,6 +14,11 @@ import {
 import { ResolveExecutableApprovalForm } from "../../commands/forms/ResolveExecutableApprovalForm.js";
 import { RetryVerificationForm } from "../../commands/forms/RetryVerificationForm.js";
 import type { CommandReceiptView } from "../../commands/submitCommand.js";
+import {
+  AttentionDiagnosticDetails,
+  DismissBlockerButton,
+  isWorkEpisodeBlockedRow,
+} from "../../components/AttentionBlockerActions.js";
 import { Badge } from "../../components/Badge.js";
 import { Button } from "../../components/Button.js";
 import { Empty } from "../../components/Empty.js";
@@ -31,6 +41,7 @@ import type {
   ExecutableApprovalTarget,
   GovernanceTarget,
 } from "../../queue/governance-target.js";
+import { formatAttentionRowSummary } from "../../studio/WorkspaceActivationActionBar.js";
 import { statusTone } from "../../tokens.js";
 import { EnumBadge, TimeText } from "../../views/shared.js";
 import styles from "./queue.styles.js";
@@ -44,6 +55,7 @@ export type DecisionItem = {
   readonly summary: string;
   readonly watermark: number;
   readonly target: GovernanceTarget;
+  readonly proposalDetails?: ToolProposalDetails | undefined;
 };
 
 export type AcceptanceItem = {
@@ -113,6 +125,48 @@ export const decisionSummary = (summary: string, t: TranslateFn): string => {
     : t("views.queuePage.decisionSummaryFormat", { name: match[1] });
 };
 
+const extractProposalNameFromSummary = (summary: string): string | null => {
+  const match =
+    /^formation proposal "(.+)" revision \d+ awaiting human decision$/.exec(
+      summary,
+    );
+  return match?.[1] ?? null;
+};
+
+const findProposalDetailsInTranscript = (
+  transcript: TranscriptRes | undefined,
+  proposalId: string,
+  summary: string,
+): ToolProposalDetails | undefined => {
+  const entries = transcript?.entries;
+  if (!Array.isArray(entries) || entries.length === 0) return undefined;
+  const fallbackName = extractProposalNameFromSummary(summary);
+  let nameMatch: ToolProposalDetails | undefined;
+  for (let i = entries.length - 1; i >= 0; i -= 1) {
+    const entry = entries[i];
+    if (entry === undefined || entry.kind !== "HumanConversationTurn") continue;
+    const tools = [
+      ...(entry.trace?.toolCalls ?? []),
+      ...(entry.toolEvents ?? []),
+    ];
+    for (let j = tools.length - 1; j >= 0; j -= 1) {
+      const details = tools[j]?.proposalDetails;
+      if (details === undefined) continue;
+      if (details.proposalId === proposalId) {
+        return details;
+      }
+      if (
+        nameMatch === undefined &&
+        fallbackName !== null &&
+        details.workspaceName === fallbackName
+      ) {
+        nameMatch = details;
+      }
+    }
+  }
+  return nameMatch;
+};
+
 export function QueueDetail({
   item,
   workspaceNames,
@@ -138,48 +192,30 @@ export function QueueDetail({
 }) {
   const { locale, t } = useI18n();
   const listSeparator = locale === "zh-CN" ? "、" : ", ";
+  const decisionTranscript = useViewQuery(
+    "transcript",
+    item?.type === "decision" && item.proposalDetails === undefined
+      ? { workspaceId: item.workspaceId as never, limit: 50 }
+      : null,
+  );
   if (item === null) {
     return <Empty>{t("views.queuePage.selectPrompt")}</Empty>;
   }
+  const proposalDetails =
+    item.type === "decision"
+      ? (item.proposalDetails ??
+        findProposalDetailsInTranscript(
+          decisionTranscript.data,
+          item.target.proposalId,
+          item.summary,
+        ))
+      : undefined;
   const openTarget = (): void => {
-    if (item.type === "attention-action") {
-      if (item.workId !== undefined) {
-        navigate({
-          name: "work",
-          projectId,
-          workspaceId: item.workspaceId,
-          workId: item.workId,
-        });
-      } else {
-        navigate({
-          name: "workspace",
-          projectId,
-          workspaceId: item.workspaceId,
-          tab: "overview",
-        });
-      }
-    } else if (item.type === "executable-approval") {
-      navigate({
-        name: "workspace",
-        projectId,
-        workspaceId: item.workspaceId,
-        tab: "overview",
-      });
-    } else if (item.type !== "acceptance") {
-      navigate({
-        name: "workspace",
-        projectId,
-        workspaceId: item.workspaceId,
-        tab: "inbox",
-      });
-    } else {
-      navigate({
-        name: "work",
-        projectId,
-        workspaceId: item.workspaceId,
-        workId: item.workId,
-      });
-    }
+    navigateToStudio(projectId, {
+      stream: item.workspaceId,
+      inspect: item.workspaceId,
+      inspector: true,
+    });
   };
   const sideEffectResolved =
     item.type === "executable-approval"
@@ -234,6 +270,53 @@ export function QueueDetail({
       {item.type === "decision" ? (
         <>
           <h2>{decisionSummary(item.summary, t)}</h2>
+          {proposalDetails !== undefined ? (
+            <dl
+              className={styles.targetList}
+              data-testid="proposal-structured-details"
+            >
+              {proposalDetails.purpose ? (
+                <div>
+                  <dt>{t("views.queuePage.proposalPurposeLabel")}</dt>
+                  <dd>{proposalDetails.purpose}</dd>
+                </div>
+              ) : null}
+              {proposalDetails.includes &&
+              proposalDetails.includes.length > 0 ? (
+                <div>
+                  <dt>{t("views.queuePage.proposalIncludesLabel")}</dt>
+                  <dd>
+                    <MonoText>
+                      {proposalDetails.includes.join(listSeparator)}
+                    </MonoText>
+                  </dd>
+                </div>
+              ) : null}
+              {proposalDetails.excludes &&
+              proposalDetails.excludes.length > 0 ? (
+                <div>
+                  <dt>{t("views.queuePage.proposalExcludesLabel")}</dt>
+                  <dd>
+                    <MonoText>
+                      {proposalDetails.excludes.join(listSeparator)}
+                    </MonoText>
+                  </dd>
+                </div>
+              ) : null}
+              {proposalDetails.initialPrompt ? (
+                <div>
+                  <dt>{t("views.queuePage.proposalInitialPromptLabel")}</dt>
+                  <dd>{proposalDetails.initialPrompt}</dd>
+                </div>
+              ) : null}
+              {proposalDetails.rationale ? (
+                <div>
+                  <dt>{t("views.queuePage.proposalRationaleLabel")}</dt>
+                  <dd>{proposalDetails.rationale}</dd>
+                </div>
+              ) : null}
+            </dl>
+          ) : null}
           <RecordDecisionForm
             actor={actor}
             projectId={projectId}
@@ -241,6 +324,7 @@ export function QueueDetail({
               proposalId: item.target.proposalId,
               proposalRevision: item.target.proposalRevision,
               summary: decisionSummary(item.summary, t),
+              ...(proposalDetails !== undefined ? { proposalDetails } : {}),
             }}
             token={token}
             onSubmitted={onSubmitted}
@@ -379,7 +463,11 @@ export function QueueDetail({
             </div>
             <div>
               <dt>{t("views.attentionPage.fields.summaryRef")}</dt>
-              <dd>{item.row.summaryRef}</dd>
+              <dd>
+                {formatAttentionRowSummary(item.row, t, {
+                  workspaceName: item.workspaceName,
+                })}
+              </dd>
             </div>
             <div>
               <dt>{t("views.attentionPage.fields.occurredAt")}</dt>
@@ -428,6 +516,16 @@ export function QueueDetail({
               </div>
             )}
           </dl>
+          {isWorkEpisodeBlockedRow(item.row) ? (
+            <div className="flex flex-col gap-2">
+              <AttentionDiagnosticDetails row={item.row} />
+              <DismissBlockerButton
+                row={item.row}
+                token={token}
+                onDismissed={() => onAbandonRefetch?.()}
+              />
+            </div>
+          ) : null}
           {attentionSelfHealScenario === null ? null : (
             <SelfHealingBlockCard
               scenario={attentionSelfHealScenario}
@@ -508,9 +606,7 @@ export function QueueDetail({
           {item.type === "acceptance"
             ? t("views.queuePage.openWorkVerification")
             : item.type === "attention-action"
-              ? item.workId !== undefined
-                ? t("views.queuePage.openWorkDetail")
-                : t("views.attentionPage.openTargetWorkspace")
+              ? t("views.queuePage.openWorkspace")
               : item.type === "executable-approval"
                 ? t("views.queuePage.openWorkspacePolicy")
                 : t("views.queuePage.openWorkspaceInbox")}

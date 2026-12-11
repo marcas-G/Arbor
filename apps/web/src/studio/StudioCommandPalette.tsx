@@ -10,7 +10,7 @@ import {
 } from "cmdk";
 import { useEffect, useState } from "react";
 import { queryGlobalSearchApi } from "../api/batch4Platform.js";
-import { navigate, type Route } from "../api/router.js";
+import { navigate, navigateToStudio, type Route } from "../api/router.js";
 import { Icon } from "../components/Icon.js";
 import {
   Dialog,
@@ -117,14 +117,7 @@ export function StudioCommandPalette({
 
   const openSearchHit = (hit: GlobalSearchHitDto): void => {
     runAndClose(() => {
-      if (hit.kind === "work" && hit.workspaceId !== undefined) {
-        navigate({
-          name: "work",
-          projectId: hit.projectId,
-          workspaceId: hit.workspaceId,
-          workId: hit.id,
-        });
-      } else if (hit.workspaceId !== undefined) {
+      if (hit.workspaceId !== undefined) {
         if (
           route?.name === "workbench" &&
           route.projectId === hit.projectId &&
@@ -132,11 +125,10 @@ export function StudioCommandPalette({
         ) {
           onDiveWorkspace(hit.workspaceId);
         } else {
-          navigate({
-            name: "workspace",
-            projectId: hit.projectId,
-            workspaceId: hit.workspaceId,
-            tab: "conversation",
+          navigateToStudio(hit.projectId, {
+            stream: hit.workspaceId,
+            inspect: hit.workspaceId,
+            inspector: true,
           });
         }
       } else {
@@ -239,7 +231,7 @@ export function StudioCommandPalette({
                         ) {
                           onSelectStudioMode("stream");
                         } else {
-                          navigate({ name: "workbench", projectId });
+                          navigateToStudio(projectId, { mode: "stream" });
                           onSelectStudioMode?.("stream");
                         }
                       })
@@ -265,7 +257,10 @@ export function StudioCommandPalette({
                         ) {
                           onSelectStudioMode("graph");
                         } else {
-                          navigate({ name: "workbench", projectId });
+                          navigateToStudio(projectId, {
+                            mode: "graph",
+                            inspector: true,
+                          });
                           onSelectStudioMode?.("graph");
                         }
                       })
@@ -287,7 +282,7 @@ export function StudioCommandPalette({
                         ) {
                           onSelectStudioMode("split");
                         } else {
-                          navigate({ name: "workbench", projectId });
+                          navigateToStudio(projectId, { mode: "split" });
                           onSelectStudioMode?.("split");
                         }
                       })
@@ -313,7 +308,7 @@ export function StudioCommandPalette({
                         ) {
                           onSelectStudioMode("inbox");
                         } else {
-                          navigate({ name: "workbench", projectId });
+                          navigateToStudio(projectId, { mode: "inbox" });
                           onSelectStudioMode?.("inbox");
                         }
                       })
@@ -359,11 +354,10 @@ export function StudioCommandPalette({
                               ) {
                                 onDiveWorkspace(ws.workspaceId);
                               } else {
-                                navigate({
-                                  name: "workspace",
-                                  projectId,
-                                  workspaceId: ws.workspaceId,
-                                  tab: "conversation",
+                                navigateToStudio(projectId, {
+                                  stream: ws.workspaceId,
+                                  inspect: ws.workspaceId,
+                                  inspector: true,
                                 });
                               }
                             })

@@ -35,11 +35,14 @@ export const fetchWorkspaceMentions = async (
   token?: string | null,
   signal?: AbortSignal,
 ): Promise<WorkspaceMentionsResponse | null> => {
-  const qs = new URLSearchParams({ workspaceId, q: query });
-  const response = await fetch(`/host-workspace/mentions?${qs.toString()}`, {
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
-    ...(signal !== undefined ? { signal } : {}),
-  });
+  const qs = new URLSearchParams({ q: query });
+  const response = await fetch(
+    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/mentions?${qs.toString()}`,
+    {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      ...(signal !== undefined ? { signal } : {}),
+    },
+  );
   return unwrap<WorkspaceMentionsResponse>(response);
 };
 
@@ -48,9 +51,8 @@ export const fetchWorkspaceCustomizations = async (
   token?: string | null,
   signal?: AbortSignal,
 ): Promise<WorkspaceCustomizationsResponse | null> => {
-  const qs = new URLSearchParams({ workspaceId });
   const response = await fetch(
-    `/host-workspace/customizations?${qs.toString()}`,
+    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/customizations`,
     {
       headers: token ? { Authorization: `Bearer ${token}` } : {},
       ...(signal !== undefined ? { signal } : {}),
@@ -64,11 +66,14 @@ export const resolveWorkspaceMentionsApi = async (
   mentions: ReadonlyArray<WorkspaceContextMention>,
   token?: string | null,
 ): Promise<ReadonlyArray<ResolvedContextMentionBlock>> => {
-  const response = await fetch("/host-workspace/resolve-mentions", {
-    method: "POST",
-    headers: authHeaders(token),
-    body: JSON.stringify({ workspaceId, mentions }),
-  });
+  const response = await fetch(
+    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/resolve-mentions`,
+    {
+      method: "POST",
+      headers: authHeaders(token),
+      body: JSON.stringify({ workspaceId, mentions }),
+    },
+  );
   const body = await unwrap<{
     readonly blocks: ReadonlyArray<ResolvedContextMentionBlock>;
   }>(response);
@@ -77,15 +82,38 @@ export const resolveWorkspaceMentionsApi = async (
 
 export const switchWorkspacePermissionModeApi = async (
   workspaceId: string,
-  permissionMode: "Plan" | "Ask",
+  permissionMode: "Plan" | "Ask" | "Bypass",
   token?: string | null,
+  reason?: string,
 ): Promise<boolean> => {
-  const response = await fetch("/host-workspace/permission-mode", {
-    method: "POST",
-    headers: authHeaders(token),
-    body: JSON.stringify({ workspaceId, permissionMode }),
-  });
-  return response.ok;
+  const response = await fetch(
+    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/permission-mode`,
+    {
+      method: "PUT",
+      headers: authHeaders(token),
+      body: JSON.stringify({
+        permissionMode,
+        ...(reason !== undefined && reason.trim().length > 0
+          ? { reason: reason.trim() }
+          : {}),
+      }),
+    },
+  );
+  if (!response.ok) return false;
+  const parsed = (await response.json().catch(() => null)) as {
+    readonly ok?: boolean;
+    readonly body?: { readonly resolution?: string };
+  } | null;
+  if (parsed !== null) {
+    if (parsed.ok === false) return false;
+    if (
+      parsed.body?.resolution !== undefined &&
+      parsed.body.resolution !== "Committed"
+    ) {
+      return false;
+    }
+  }
+  return true;
 };
 
 export const runWorkspaceSessionAction = async (
@@ -94,17 +122,20 @@ export const runWorkspaceSessionAction = async (
   focusHint?: string,
   token?: string | null,
 ): Promise<WorkspaceSessionActionResponse | null> => {
-  const response = await fetch("/host-workspace/session-action", {
-    method: "POST",
-    headers: authHeaders(token),
-    body: JSON.stringify({
-      workspaceId,
-      action,
-      ...(focusHint !== undefined && focusHint.trim().length > 0
-        ? { focusHint: focusHint.trim() }
-        : {}),
-    }),
-  });
+  const response = await fetch(
+    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/session-action`,
+    {
+      method: "POST",
+      headers: authHeaders(token),
+      body: JSON.stringify({
+        workspaceId,
+        action,
+        ...(focusHint !== undefined && focusHint.trim().length > 0
+          ? { focusHint: focusHint.trim() }
+          : {}),
+      }),
+    },
+  );
   return unwrap<WorkspaceSessionActionResponse>(response);
 };
 
@@ -113,9 +144,8 @@ export const fetchWorkspaceClarifications = async (
   token?: string | null,
   signal?: AbortSignal,
 ): Promise<ClarificationListResponse | null> => {
-  const qs = new URLSearchParams({ workspaceId });
   const response = await fetch(
-    `/host-workspace/clarifications?${qs.toString()}`,
+    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/clarifications`,
     {
       headers: token ? { Authorization: `Bearer ${token}` } : {},
       ...(signal !== undefined ? { signal } : {}),
@@ -130,11 +160,14 @@ export const answerWorkspaceClarification = async (
   answers: Readonly<Record<string, ReadonlyArray<string>>>,
   token?: string | null,
 ): Promise<ClarificationRequestDto | null> => {
-  const response = await fetch("/host-workspace/clarifications/answer", {
-    method: "POST",
-    headers: authHeaders(token),
-    body: JSON.stringify({ workspaceId, requestId, answers }),
-  });
+  const response = await fetch(
+    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/clarifications/${encodeURIComponent(requestId)}/answer`,
+    {
+      method: "POST",
+      headers: authHeaders(token),
+      body: JSON.stringify({ workspaceId, requestId, answers }),
+    },
+  );
   return unwrap<ClarificationRequestDto>(response);
 };
 
@@ -142,7 +175,7 @@ export const fetchNotificationSettings = async (
   token?: string | null,
   signal?: AbortSignal,
 ): Promise<NotificationSettingsDto | null> => {
-  const response = await fetch("/host-config/notifications", {
+  const response = await fetch("/api/v1/settings/notifications", {
     headers: token ? { Authorization: `Bearer ${token}` } : {},
     ...(signal !== undefined ? { signal } : {}),
   });
@@ -153,7 +186,7 @@ export const saveNotificationSettings = async (
   input: UpsertNotificationSettingsInput,
   token?: string | null,
 ): Promise<NotificationSettingsDto | null> => {
-  const response = await fetch("/host-config/notifications", {
+  const response = await fetch("/api/v1/settings/notifications", {
     method: "POST",
     headers: authHeaders(token),
     body: JSON.stringify(input),

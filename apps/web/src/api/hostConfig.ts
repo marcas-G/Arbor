@@ -1,13 +1,21 @@
 /**
  * Controlled local host configuration surface client (`TR-WPU-V1`, `P13 01` §2.2).
  *
- * Strictly scoped to host configuration endpoints (`/host-config/models`,
- * `/host-config/websearch`, `/host-config/external-services`) with graceful
+ * Strictly scoped to canonical v1 settings endpoints (`/api/v1/settings/models`,
+ * `/api/v1/settings/search`, `/api/v1/settings/external-services`) with graceful
  * 404 fallback to `GET /model-setup` on older daemon builds.
- * Never echoes or retains plaintext secrets from server payloads, and uses
- * only `POST` for host configuration updates (`I3/EC-6`).
+ * Never echoes or retains plaintext secrets from server payloads.
  */
 import type { Problem } from "@arbor/api-contracts";
+import {
+  BACKEND_MODEL_REF,
+  buildSetDefaultPutBody,
+  extractErrorCode,
+  type ParsedHostModelDeployment,
+  parseDeploymentRecord,
+  TO_BACKEND_PROTOCOL,
+  unwrapHostConfigBody,
+} from "./hostConfigParsing.js";
 import {
   classifyModelQualification,
   isModelProtocolFamily,
@@ -58,18 +66,7 @@ const isUnsupportedDaemonRoute = (
   );
 };
 
-export interface HostModelDeployment {
-  readonly deploymentId: string;
-  readonly label: string | null;
-  readonly protocol: ModelProtocolFamily;
-  readonly endpoint: string;
-  readonly model: string;
-  readonly isDefault: boolean;
-  readonly qualification: ModelQualificationTier;
-  readonly hasConfiguredKey: boolean;
-  readonly lastCheckStatus: "ok" | "failed" | "untested";
-  readonly contextWindow?: number | undefined;
-}
+export type HostModelDeployment = ParsedHostModelDeployment;
 
 export type HostModelsSnapshot =
   | {
@@ -133,20 +130,6 @@ export type HostMutationResult =
 const authHeaders = (token: string | null): Record<string, string> =>
   token === null ? {} : { Authorization: `Bearer ${token}` };
 
-const unwrapBody = (parsed: unknown): Record<string, unknown> | null => {
-  if (typeof parsed !== "object" || parsed === null) {
-    return null;
-  }
-  const record = parsed as Record<string, unknown>;
-  if (record.ok === false) {
-    return null;
-  }
-  if (typeof record.body === "object" && record.body !== null) {
-    return record.body as Record<string, unknown>;
-  }
-  return record;
-};
-
 const escalateIfNeeded = (
   status: number | undefined,
   parsed: unknown,
@@ -166,62 +149,6 @@ const escalateIfNeeded = (
       safeDetails: {},
     });
   }
-};
-
-const parseDeployment = (
-  raw: unknown,
-  activeDeploymentId: string | null,
-): HostModelDeployment | null => {
-  if (typeof raw !== "object" || raw === null) {
-    return null;
-  }
-  // Explicitly ignore any secret/apiKey/token fields from wire payloads.
-  const item = raw as Record<string, unknown>;
-  if (
-    typeof item.deploymentId !== "string" ||
-    typeof item.endpoint !== "string" ||
-    typeof item.model !== "string"
-  ) {
-    return null;
-  }
-  const protocol: ModelProtocolFamily = isModelProtocolFamily(item.protocol)
-    ? item.protocol
-    : "openai-responses";
-  const qualification: ModelQualificationTier =
-    item.qualification === "Verified" || item.qualification === "Experimental"
-      ? item.qualification
-      : (classifyModelQualification(protocol, item.endpoint, item.model) ??
-        "Experimental");
-  const isDefault =
-    typeof item.isDefault === "boolean"
-      ? item.isDefault
-      : item.deploymentId === activeDeploymentId;
-  const lastCheckStatus =
-    item.lastCheckStatus === "ok" || item.lastCheckStatus === "failed"
-      ? item.lastCheckStatus
-      : "untested";
-  const contextWindow =
-    typeof item.contextWindow === "number" &&
-    Number.isFinite(item.contextWindow) &&
-    item.contextWindow > 0
-      ? item.contextWindow
-      : undefined;
-
-  return {
-    deploymentId: item.deploymentId,
-    label:
-      typeof item.label === "string" && item.label.trim() !== ""
-        ? item.label.trim()
-        : null,
-    protocol,
-    endpoint: item.endpoint,
-    model: item.model,
-    isDefault,
-    qualification,
-    hasConfiguredKey: item.hasConfiguredKey !== false,
-    lastCheckStatus,
-    ...(contextWindow !== undefined ? { contextWindow } : {}),
-  };
 };
 
 const fetchLegacyModelSetup = async (
@@ -315,7 +242,7 @@ export const fetchHostModelsConfig = async (
 ): Promise<HostModelsSnapshot> => {
   let response: Response;
   try {
-    response = await fetchWithRestartRetry("/host-config/models", {
+    response = await fetchWithRestartRetry("/api/v1/settings/models", {
       headers: authHeaders(options.token),
       ...(options.signal === undefined ? {} : { signal: options.signal }),
     });
@@ -346,18 +273,20 @@ export const fetchHostModelsConfig = async (
     return { ok: false, code: "host-config/unavailable" };
   }
 
-  const body = unwrapBody(parsed);
+  const body = unwrapHostConfigBody(parsed);
   if (body === null || !Array.isArray(body.deployments)) {
     return { ok: false, code: "host-config/invalid-response" };
   }
 
   const activeDeploymentId =
-    typeof body.activeDeploymentId === "string"
-      ? body.activeDeploymentId
-      : null;
+    typeof body.defaultDeploymentId === "string"
+      ? body.defaultDeploymentId
+      : typeof body.activeDeploymentId === "string"
+        ? body.activeDeploymentId
+        : null;
   const deployments: HostModelDeployment[] = [];
   for (const candidate of body.deployments) {
-    const parsedItem = parseDeployment(candidate, activeDeploymentId);
+    const parsedItem = parseDeploymentRecord(candidate, activeDeploymentId);
     if (parsedItem !== null) {
       deployments.push(parsedItem);
     }
@@ -385,6 +314,9 @@ export type HostModelMutationAction =
   | {
       readonly action: "set-default";
       readonly deploymentId: string;
+      readonly deployment?:
+        | Pick<HostModelDeployment, "protocol" | "endpoint" | "model" | "label">
+        | undefined;
     }
   | {
       readonly action: "delete";
@@ -400,20 +332,101 @@ export const mutateHostModelsConfig = async (
   options: HostConfigRequestOptions,
 ): Promise<HostMutationResult> => {
   try {
-    const response = await fetch("/host-config/models", {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        ...authHeaders(options.token),
-      },
-      body: JSON.stringify(payload),
-      ...(options.signal === undefined ? {} : { signal: options.signal }),
-    });
+    let response: Response;
+    const jsonHeaders = {
+      "content-type": "application/json",
+      ...authHeaders(options.token),
+    };
+    const signalPart =
+      options.signal === undefined ? {} : { signal: options.signal };
+
+    if (payload.action === "upsert") {
+      const protocolFamily = TO_BACKEND_PROTOCOL[payload.protocol];
+      const bodyPayload = {
+        protocolFamily,
+        modelRef: BACKEND_MODEL_REF[protocolFamily],
+        endpoint: payload.endpoint,
+        wireModelName: payload.model,
+        ...(payload.label !== undefined ? { label: payload.label } : {}),
+        ...(payload.apiKey !== undefined && payload.apiKey.trim() !== ""
+          ? { apiKey: payload.apiKey }
+          : {}),
+        setAsDefault: payload.setAsDefault,
+      };
+      const hasId =
+        payload.deploymentId !== undefined &&
+        payload.deploymentId.trim() !== "";
+      response = await fetch(
+        hasId
+          ? `/api/v1/settings/models/${encodeURIComponent(payload.deploymentId as string)}`
+          : "/api/v1/settings/models",
+        {
+          method: hasId ? "PUT" : "POST",
+          headers: jsonHeaders,
+          body: JSON.stringify(bodyPayload),
+          ...signalPart,
+        },
+      );
+    } else if (payload.action === "set-default") {
+      const encodedId = encodeURIComponent(payload.deploymentId);
+      const getRes = await fetch(`/api/v1/settings/models/${encodedId}`, {
+        headers: authHeaders(options.token),
+        ...signalPart,
+      });
+      const getParsed: unknown = await getRes.json().catch(() => null);
+      escalateIfNeeded(getRes.status, getParsed, options.onUnauthenticated);
+      const existing = getRes.ok ? unwrapHostConfigBody(getParsed) : null;
+      const putBody = buildSetDefaultPutBody(existing, payload.deployment);
+      if (putBody === null) {
+        return {
+          ok: false,
+          code: extractErrorCode(getParsed) ?? "host-config/mutation-failed",
+        };
+      }
+      response = await fetch(`/api/v1/settings/models/${encodedId}`, {
+        method: "PUT",
+        headers: jsonHeaders,
+        body: JSON.stringify(putBody),
+        ...signalPart,
+      });
+    } else if (payload.action === "delete") {
+      response = await fetch(
+        `/api/v1/settings/models/${encodeURIComponent(payload.deploymentId)}`,
+        {
+          method: "DELETE",
+          headers: authHeaders(options.token),
+          ...signalPart,
+        },
+      );
+    } else {
+      response = await fetch(
+        `/api/v1/settings/models/${encodeURIComponent(payload.deploymentId)}/test`,
+        {
+          method: "POST",
+          headers: jsonHeaders,
+          body: JSON.stringify({}),
+          ...signalPart,
+        },
+      );
+    }
+
     const parsed: unknown = await response.json().catch(() => null);
     escalateIfNeeded(response.status, parsed, options.onUnauthenticated);
     if (typeof parsed === "object" && parsed !== null) {
       const record = parsed as Record<string, unknown>;
       if (response.ok !== false && record.ok === true) {
+        if (payload.action === "check") {
+          const probeBody = unwrapHostConfigBody(parsed);
+          if (probeBody !== null && probeBody.ok === false) {
+            const problemCode =
+              typeof probeBody.problemCode === "string" &&
+              probeBody.problemCode.length > 0
+                ? `model-setup/${probeBody.problemCode}`
+                : "model-setup/connection-failed";
+            return { ok: false, code: problemCode };
+          }
+          return { ok: true, hotSwitched: false };
+        }
         if (payload.action === "upsert" || payload.action === "set-default") {
           if (payload.action === "upsert" && payload.setAsDefault) {
             recordBootModelName(payload.model);
@@ -425,8 +438,9 @@ export const mutateHostModelsConfig = async (
           hotSwitched: record.hotSwitched !== false,
         };
       }
-      if (typeof record.code === "string") {
-        return { ok: false, code: record.code };
+      const errCode = extractErrorCode(parsed);
+      if (errCode !== null) {
+        return { ok: false, code: errCode };
       }
     }
     return { ok: false, code: "host-config/mutation-failed" };
@@ -442,7 +456,7 @@ export const fetchHostWebsearchConfig = async (
   options: HostConfigRequestOptions,
 ): Promise<HostWebsearchSnapshot> => {
   try {
-    const response = await fetch("/host-config/websearch", {
+    const response = await fetch("/api/v1/settings/search", {
       headers: authHeaders(options.token),
       ...(options.signal === undefined ? {} : { signal: options.signal }),
     });
@@ -466,12 +480,52 @@ export const fetchHostWebsearchConfig = async (
       };
     }
     escalateIfNeeded(response.status, parsed, options.onUnauthenticated);
-    const body = unwrapBody(parsed);
+    if (response.ok === false) {
+      return { ok: false, code: "host-config/websearch-unavailable" };
+    }
     if (
-      response.ok === false ||
-      body === null ||
-      typeof body.configured !== "boolean"
+      typeof parsed === "object" &&
+      parsed !== null &&
+      (parsed as Record<string, unknown>).ok === true &&
+      (parsed as Record<string, unknown>).body === null
     ) {
+      return {
+        ok: true,
+        supported: true,
+        configured: false,
+        provider: null,
+        endpoint: null,
+      };
+    }
+    const body = unwrapHostConfigBody(parsed);
+    if (body === null) {
+      return { ok: false, code: "host-config/websearch-unavailable" };
+    }
+    if (typeof body.providerKind === "string") {
+      const enabled = body.enabled === true;
+      const configured = Boolean(enabled && body.secretConfigured === true);
+      const provider: WebsearchProviderId | null = !enabled
+        ? null
+        : body.providerKind === "custom-json"
+          ? "custom"
+          : body.providerKind === "tavily" || body.providerKind === "brave"
+            ? body.providerKind
+            : null;
+      const endpoint =
+        enabled &&
+        typeof body.endpoint === "string" &&
+        body.endpoint.trim() !== ""
+          ? body.endpoint.trim()
+          : null;
+      return {
+        ok: true,
+        supported: true,
+        configured,
+        provider,
+        endpoint,
+      };
+    }
+    if (typeof body.configured !== "boolean") {
       return { ok: false, code: "host-config/websearch-unavailable" };
     }
     const provider: WebsearchProviderId | null =
@@ -515,15 +569,33 @@ export const mutateHostWebsearchConfig = async (
   options: HostConfigRequestOptions,
 ): Promise<HostMutationResult> => {
   try {
-    const response = await fetch("/host-config/websearch", {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        ...authHeaders(options.token),
-      },
-      body: JSON.stringify(payload),
-      ...(options.signal === undefined ? {} : { signal: options.signal }),
-    });
+    const response =
+      payload.action === "save"
+        ? await fetch("/api/v1/settings/search", {
+            method: "PUT",
+            headers: {
+              "content-type": "application/json",
+              ...authHeaders(options.token),
+            },
+            body: JSON.stringify({
+              providerKind:
+                payload.provider === "custom"
+                  ? "custom-json"
+                  : payload.provider,
+              ...(payload.endpoint !== undefined &&
+              payload.endpoint.trim() !== ""
+                ? { endpoint: payload.endpoint.trim() }
+                : {}),
+              apiKey: payload.apiKey,
+              enabled: true,
+            }),
+            ...(options.signal === undefined ? {} : { signal: options.signal }),
+          })
+        : await fetch("/api/v1/settings/search", {
+            method: "DELETE",
+            headers: authHeaders(options.token),
+            ...(options.signal === undefined ? {} : { signal: options.signal }),
+          });
     const parsed: unknown = await response.json().catch(() => null);
     escalateIfNeeded(response.status, parsed, options.onUnauthenticated);
     if (
@@ -535,11 +607,7 @@ export const mutateHostWebsearchConfig = async (
       return { ok: true, hotSwitched: true };
     }
     const code =
-      typeof parsed === "object" &&
-      parsed !== null &&
-      typeof (parsed as Record<string, unknown>).code === "string"
-        ? String((parsed as Record<string, unknown>).code)
-        : "host-config/websearch-mutation-failed";
+      extractErrorCode(parsed) ?? "host-config/websearch-mutation-failed";
     return { ok: false, code };
   } catch (error) {
     if (error instanceof DOMException && error.name === "AbortError") {
@@ -553,7 +621,7 @@ export const fetchHostExternalServices = async (
   options: HostConfigRequestOptions,
 ): Promise<HostExternalServicesSnapshot> => {
   try {
-    const response = await fetch("/host-config/external-services", {
+    const response = await fetch("/api/v1/settings/external-services", {
       headers: authHeaders(options.token),
       ...(options.signal === undefined ? {} : { signal: options.signal }),
     });
@@ -565,16 +633,30 @@ export const fetchHostExternalServices = async (
       return { ok: true, gitHttpsDomains: [] };
     }
     escalateIfNeeded(response.status, parsed, options.onUnauthenticated);
-    const body = unwrapBody(parsed);
+    const body = unwrapHostConfigBody(parsed);
     if (response.ok === false || body === null) {
       return { ok: false, gitHttpsDomains: [] };
     }
-    const domains = Array.isArray(body.gitHttpsDomains)
-      ? body.gitHttpsDomains.filter(
-          (entry): entry is string =>
-            typeof entry === "string" && entry.trim() !== "",
+    const domains = Array.isArray(body.gitCredentials)
+      ? Array.from(
+          new Set(
+            body.gitCredentials
+              .map((entry) =>
+                typeof entry === "object" &&
+                entry !== null &&
+                typeof (entry as Record<string, unknown>).host === "string"
+                  ? ((entry as Record<string, unknown>).host as string).trim()
+                  : "",
+              )
+              .filter((host) => host !== ""),
+          ),
         )
-      : [];
+      : Array.isArray(body.gitHttpsDomains)
+        ? body.gitHttpsDomains.filter(
+            (entry): entry is string =>
+              typeof entry === "string" && entry.trim() !== "",
+          )
+        : [];
     return { ok: true, gitHttpsDomains: domains };
   } catch (error) {
     if (error instanceof DOMException && error.name === "AbortError") {

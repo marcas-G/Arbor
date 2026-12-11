@@ -75,9 +75,12 @@ export interface ViewsMessages {
     readonly SandboxPolicyDecisionRequired: string;
     readonly ProcessExecutionUnavailable: string;
     readonly F18VerificationSignalReconciliation: string;
+    readonly VerificationSignalReconciliation: string;
+    readonly SubmittedDecisionBindingFailure: string;
     readonly TerminalProviderFailure: string;
     readonly TerminalProviderFailureIntegrity: string;
     readonly ConversationNeedsAttention: string;
+    readonly WorkEpisodeBlocked: string;
     readonly VerifierOrphan: string;
     readonly VacantProducer: string;
   };
@@ -445,10 +448,14 @@ export interface ViewsMessages {
     readonly usageLabel: string;
     readonly viewWorkspace: string;
     readonly usageSummary: string;
+    readonly usageSummaryNoCost: string;
     readonly attentionSummary: string;
   };
   readonly workspace: {
     readonly titleFallback: string;
+    readonly openInStudio: string;
+    readonly executionRootLabel: string;
+    readonly snapshotCopyLabel: string;
     readonly attentionBadge: string;
     readonly actionRequiredBadge: string;
     readonly noResourceAddress: string;
@@ -489,6 +496,12 @@ export interface ViewsMessages {
     readonly childActivationMissingDirBanner: string;
     readonly activationPendingSummaryRoot: string;
     readonly activationPendingSummaryChild: string;
+    readonly workEpisodeBlockedSummary: string;
+    readonly workEpisodeBlockedSummaryReason: string;
+    readonly diagnosticDetailsToggle: string;
+    readonly dismissBlockerButton: string;
+    readonly dismissingBlocker: string;
+    readonly dismissBlockerFailed: string;
     readonly createDirAndActivate: string;
     readonly activateWorkspaceNow: string;
     readonly activatingWorkspace: string;
@@ -587,11 +600,20 @@ export interface ViewsMessages {
     readonly acceptButton: string;
     readonly openWorkVerification: string;
     readonly openWorkDetail: string;
+    readonly openWorkspace: string;
     readonly openAttentionPage: string;
     readonly openWorkspacePolicy: string;
     readonly openWorkspaceInbox: string;
     readonly receiptCommitted: string;
     readonly receiptRejected: string;
+    readonly proposalNameLabel: string;
+    readonly proposalPurposeLabel: string;
+    readonly proposalIncludesLabel: string;
+    readonly proposalExcludesLabel: string;
+    readonly proposalInitialPromptLabel: string;
+    readonly proposalRationaleLabel: string;
+    readonly proposalListPlaceholder: string;
+    readonly decisionModify: string;
   };
   readonly markdown: {
     readonly copyCode: string;

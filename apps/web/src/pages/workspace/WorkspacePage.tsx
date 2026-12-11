@@ -16,6 +16,7 @@ import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import {
   navigate,
+  navigateToStudio,
   type Route,
   WORKSPACE_TABS,
   type WorkspaceTab,
@@ -23,7 +24,6 @@ import {
 import { fetchView } from "../../api/transport.js";
 import { useViewQuery } from "../../api/useViewQuery.js";
 import { DecideSandboxPolicyForm } from "../../commands/forms/DecideSandboxPolicyForm.js";
-import { SteerWorkForm } from "../../commands/forms/SteerWorkForm.js";
 import { StopExecutionForm } from "../../commands/forms/StopExecutionForm.js";
 import { WorkspaceSandboxAuthorizationForm } from "../../commands/forms/WorkspaceSandboxAuthorizationForm.js";
 import type { CommandReceiptView } from "../../commands/submitCommand.js";
@@ -31,10 +31,7 @@ import { Badge } from "../../components/Badge.js";
 import { Button } from "../../components/Button.js";
 import { Card } from "../../components/Card.js";
 import { Empty } from "../../components/Empty.js";
-import {
-  PermissionModeSwitch,
-  resolveWorkspacePermissionMode,
-} from "../../components/PermissionModeSwitch.js";
+import { PermissionModeSwitch } from "../../components/PermissionModeSwitch.js";
 import { Sheet } from "../../components/Sheet.js";
 import { Tabs } from "../../components/Tabs.js";
 import { TechnicalIdChip } from "../../components/TechnicalIdChip.js";
@@ -54,7 +51,6 @@ import {
 } from "../../problems/SelfHealingBlockCard.js";
 import { useSession } from "../../session/SessionContext.js";
 import { statusTone } from "../../tokens.js";
-import { CurrentWorkView } from "../../views/CurrentWorkView.js";
 import { DependencyView } from "../../views/DependencyView.js";
 import { InboxView } from "../../views/InboxView.js";
 import { LocalPreviewCard } from "../../views/LocalPreviewCard.js";
@@ -94,10 +90,15 @@ const addressText = (address: Address, t: TranslateFn): string => {
   switch (address._tag) {
     case "FileTree":
       return `${tagLabel} · ${address.path}`;
-    case "GitWorktree":
-      return `${tagLabel} · ${address.path}${
-        address.branch === undefined ? "" : ` @${address.branch}`
-      }`;
+    case "GitWorktree": {
+      const cleanPath = (address.path ?? "").trim();
+      const hasExplicitPath = cleanPath.length > 0 && cleanPath !== ".";
+      const branchSuffix =
+        address.branch === undefined ? "" : ` @${address.branch}`;
+      return hasExplicitPath
+        ? `${tagLabel} · ${cleanPath}${branchSuffix}`
+        : `${tagLabel}${branchSuffix}`;
+    }
     case "DatabaseNamespace":
       return `${tagLabel} · ${address.namespace}`;
     case "ExternalResource":
@@ -107,13 +108,27 @@ const addressText = (address: Address, t: TranslateFn): string => {
   }
 };
 
-const boundaryBrief = (boundary: Boundary, t: TranslateFn): string => {
-  const first = boundary.addresses[0];
+const executionRootBrief = (
+  detail: WorkspaceDetailRes,
+  t: TranslateFn,
+): string => {
+  const root = detail.isolationRoot;
+  if (root !== undefined) {
+    switch (root._tag) {
+      case "ProjectRootDirect":
+        return `${t("views.workspace.executionRootLabel")} · ${root.hostRealPath}`;
+      case "IsolatedGitWorktree":
+        return `${t("views.resourceAddress.GitWorktree")} · ${root.worktreePath} @${root.branchName}`;
+      case "IsolatedSnapshotCopy":
+        return `${t("views.workspace.snapshotCopyLabel")} · ${root.copyPath}`;
+    }
+  }
+  const first = detail.boundary.addresses[0];
   if (first === undefined) {
     return t("views.workspace.noResourceAddress");
   }
   const firstText = addressText(first, t);
-  const total = boundary.addresses.length;
+  const total = detail.boundary.addresses.length;
   return total > 1
     ? t("views.workspace.moreAddresses", { first: firstText, total })
     : firstText;
@@ -133,12 +148,10 @@ const candidateReadKey = (
 function WorkspaceHeader({
   projectId,
   workspaceId,
-  onOpenSteer,
   onOpenAuth,
 }: {
   readonly projectId: ProjectId;
   readonly workspaceId: WorkspaceId;
-  readonly onOpenSteer: () => void;
   readonly onOpenAuth?: (() => void) | undefined;
 }) {
   const { t } = useI18n();
@@ -190,7 +203,7 @@ function WorkspaceHeader({
                 treeNode?.isExecuting ? (
                   <Badge tone="leaf">{t("studio.railRunning")}</Badge>
                 ) : (
-                  <Badge tone="muted">{t("views.currentWork.empty")}</Badge>
+                  <Badge tone="muted">{t("views.workspaceStatus.idle")}</Badge>
                 )
               ) : (
                 <EnumBadge
@@ -223,16 +236,16 @@ function WorkspaceHeader({
                 "flex flex-wrap items-center gap-1.5",
               )}
             >
-              <span>{boundaryBrief(detail.data.boundary, t)}</span>
+              <span>{executionRootBrief(detail.data, t)}</span>
             </div>
           </>
         )}
       </div>
       <ContextualGovernance
         projectId={projectId}
+        workspaceId={workspaceId}
         workspaceName={treeNode?.name}
         currentWork={detail.data?.currentWork ?? null}
-        onOpenSteer={onOpenSteer}
         onOpenAuth={onOpenAuth}
       />
     </header>
@@ -250,7 +263,6 @@ function OverviewTab({
 }) {
   const { t } = useI18n();
   const detail = useViewQuery("workspace-detail", { workspaceId });
-  const currentWork = useViewQuery("current-work", { workspaceId });
   const tree = useViewQuery("responsibility-tree", {
     projectId: projectId as ProjectId,
   });
@@ -289,18 +301,6 @@ function OverviewTab({
           workspaceId={workspaceId}
         />
       )}
-      {currentWork.isPending ? (
-        <Empty>{t("views.loading")}</Empty>
-      ) : currentWork.isError ? (
-        <ProblemCard problem={asProblem(currentWork.error)} />
-      ) : (
-        <CurrentWorkView
-          work={currentWork.data ?? null}
-          projectId={projectId}
-          workspaceId={workspaceId}
-          permissionMode={resolveWorkspacePermissionMode(detail.data)}
-        />
-      )}
       {detail.isPending ? (
         <Empty>{t("views.loading")}</Empty>
       ) : detail.isError ? (
@@ -317,39 +317,6 @@ function OverviewTab({
             )}
             projectedSource={detail.data}
           />
-          <Card title={t("views.workspace.pendingWorks")}>
-            {detail.data.pendingWorks.length === 0 ? (
-              <Empty>{t("views.workspace.noPendingWorks")}</Empty>
-            ) : (
-              <ul className={styles.pendingList}>
-                {detail.data.pendingWorks.map((work) => (
-                  <li
-                    key={work.workId}
-                    className="flex flex-wrap items-center justify-between gap-2"
-                  >
-                    <button
-                      type="button"
-                      className={styles.pendingRow}
-                      onClick={() => {
-                        navigate({
-                          name: "work",
-                          projectId,
-                          workspaceId,
-                          workId: work.workId,
-                        });
-                      }}
-                    >
-                      <span>{work.objective}</span>
-                    </button>
-                    <TechnicalIdChip
-                      id={work.workId}
-                      label={t("views.technicalId.work")}
-                    />
-                  </li>
-                ))}
-              </ul>
-            )}
-          </Card>
           {detail.data.executionSummary == null ? null : (
             <Card title={t("views.workspace.executionSummary")}>
               <span className="flex flex-wrap items-center gap-2">
@@ -578,9 +545,7 @@ export function WorkspacePage({
   const detail = useViewQuery("workspace-detail", {
     workspaceId: workspaceIdTyped,
   });
-  const [sheetMode, setSheetMode] = useState<"steer" | "auth" | null>(null);
-  const currentWork = detail.data?.currentWork ?? null;
-  const canSteer = currentWork?.workId !== undefined;
+  const [authSheetOpen, setAuthSheetOpen] = useState(false);
   const workspaceAuth = detail.data?.workspaceSandboxAuthorization;
   const tabItems = WORKSPACE_TABS.map((key) => ({
     key,
@@ -597,9 +562,8 @@ export function WorkspacePage({
       <WorkspaceHeader
         projectId={projectId as ProjectId}
         workspaceId={workspaceIdTyped}
-        onOpenSteer={() => setSheetMode("steer")}
         onOpenAuth={
-          workspaceAuth !== undefined ? () => setSheetMode("auth") : undefined
+          workspaceAuth !== undefined ? () => setAuthSheetOpen(true) : undefined
         }
       />
       <Tabs
@@ -613,7 +577,7 @@ export function WorkspacePage({
             <OverviewTab
               projectId={projectId}
               workspaceId={workspaceIdTyped}
-              onOpenAuth={() => setSheetMode("auth")}
+              onOpenAuth={() => setAuthSheetOpen(true)}
             />
           ) : tab === "dependencies" ? (
             <DependencyTab workspaceId={workspaceIdTyped} />
@@ -629,37 +593,12 @@ export function WorkspacePage({
         </div>
       </Tabs>
       <Sheet
-        open={
-          (sheetMode === "steer" && canSteer) ||
-          (sheetMode === "auth" && workspaceAuth !== undefined)
-        }
-        title={
-          sheetMode === "auth"
-            ? t("views.sheets.workspaceGovernance")
-            : t("views.sheets.steerWork")
-        }
-        onClose={() => setSheetMode(null)}
+        open={authSheetOpen && workspaceAuth !== undefined}
+        title={t("views.sheets.workspaceGovernance")}
+        onClose={() => setAuthSheetOpen(false)}
         mobileFullscreen
       >
-        {sheetMode === "steer" && currentWork?.workId !== undefined ? (
-          <SteerWorkForm
-            actor={session.actor ?? ""}
-            projectId={projectId}
-            workId={currentWork.workId}
-            workspaceId={workspaceId}
-            objective={currentWork.objective}
-            expectedWorkRevision={currentWork.revision}
-            token={session.token ?? undefined}
-            onAbandonRefetch={() => {
-              void detail.refetch();
-            }}
-            onSubmitted={() => {
-              setSheetMode(null);
-              void queryClient.invalidateQueries({ queryKey: ["view"] });
-            }}
-          />
-        ) : null}
-        {sheetMode === "auth" && workspaceAuth !== undefined ? (
+        {authSheetOpen && workspaceAuth !== undefined ? (
           <WorkspaceSandboxAuthorizationForm
             projectId={projectId}
             workspaceId={workspaceId}
@@ -671,7 +610,7 @@ export function WorkspacePage({
               void detail.refetch();
             }}
             onSubmitted={() => {
-              setSheetMode(null);
+              setAuthSheetOpen(false);
               void queryClient.invalidateQueries({
                 queryKey: ["view", "workspace-detail", { workspaceId }],
               });
@@ -683,19 +622,18 @@ export function WorkspacePage({
   );
 }
 
-/** W-08 — contextual governance (frozen §5): SteerWork / StopExecution live
- * ONLY here and in Work/active-Execution contexts (never on the Tree). */
+/** Contextual governance controls for workspace page. */
 function ContextualGovernance({
   projectId,
+  workspaceId,
   workspaceName,
   currentWork,
-  onOpenSteer,
   onOpenAuth,
 }: {
   readonly projectId: string;
+  readonly workspaceId: string;
   readonly workspaceName?: string | undefined;
   readonly currentWork: CurrentWorkSummary | null;
-  readonly onOpenSteer: () => void;
   readonly onOpenAuth?: (() => void) | undefined;
 }) {
   const { t } = useI18n();
@@ -705,15 +643,23 @@ function ContextualGovernance({
     void queryClient.invalidateQueries({ queryKey: ["view"] });
   };
   const executionId = currentWork?.activeExecution?.executionId ?? null;
-  const canSteer = currentWork?.workId !== undefined;
   return (
     <div className={styles.governance}>
       <span className={styles.governanceCaption}>
         {t("views.workspace.contextGovernance")}
       </span>
       <div className={styles.governanceActions}>
-        <Button variant="quiet" disabled={!canSteer} onClick={onOpenSteer}>
-          {t("views.workspace.steer")}
+        <Button
+          variant="primary"
+          onClick={() =>
+            navigateToStudio(projectId, {
+              stream: workspaceId,
+              inspect: workspaceId,
+              inspector: true,
+            })
+          }
+        >
+          {t("views.workspace.openInStudio")}
         </Button>
         {onOpenAuth === undefined ? null : (
           <Button variant="quiet" onClick={onOpenAuth}>

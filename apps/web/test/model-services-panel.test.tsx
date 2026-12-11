@@ -49,39 +49,46 @@ const renderPanel = (
 
 describe("ModelServicesPanel — hot-switch models, websearch (Q-011) & outbound scope (Q-015)", () => {
   it("renders multi-model deployments, Verified vs Experimental badges, never echoes keys, and supports hot-switch rotation", async () => {
-    const postCalls: Array<{ readonly url: string; readonly body: unknown }> =
-      [];
+    const writeCalls: Array<{
+      readonly method: string;
+      readonly url: string;
+      readonly body: unknown;
+    }> = [];
     let activeId = "dep_openai";
     const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
-      if (init?.method === "POST") {
-        const parsed = JSON.parse(String(init.body)) as Record<string, unknown>;
-        postCalls.push({ url, body: parsed });
-        if (url === "/host-config/models") {
-          if (parsed.action === "set-default") {
-            activeId = String(parsed.deploymentId);
+      const method = init?.method ?? "GET";
+      if (method === "POST" || method === "PUT" || method === "DELETE") {
+        const parsed =
+          typeof init?.body === "string" && init.body.length > 0
+            ? (JSON.parse(init.body) as Record<string, unknown>)
+            : {};
+        writeCalls.push({ method, url, body: parsed });
+        if (url.startsWith("/api/v1/settings/models")) {
+          if (parsed.setAsDefault === true && url.includes("dep_custom")) {
+            activeId = "dep_custom";
           }
           return Promise.resolve(
-            json({ ok: true, hotSwitched: true, status: "ok" }),
+            json({ ok: true, body: { ok: true, status: "ok" } }),
           );
         }
       }
-      if (url === "/host-config/models") {
+      if (url === "/api/v1/settings/models") {
         return Promise.resolve(
           json({
             ok: true,
             body: {
-              activeDeploymentId: activeId,
+              defaultDeploymentId: activeId,
               deployments: [
                 {
                   deploymentId: "dep_openai",
                   label: "主力编码模型",
-                  protocol: "openai-responses",
+                  protocolFamily: "openai-responses",
                   endpoint: "https://api.openai.com/v1",
-                  model: "gpt-4.1",
+                  wireModelName: "gpt-4.1",
                   isDefault: activeId === "dep_openai",
-                  qualification: "Verified",
-                  hasConfiguredKey: true,
+                  qualificationBadge: "Verified",
+                  secretConfigured: true,
                   lastCheckStatus: "ok",
                   // Malicious/accidental key field must NEVER be echoed into DOM
                   apiKey: "sk-leaked-old-plaintext-key",
@@ -89,32 +96,38 @@ describe("ModelServicesPanel — hot-switch models, websearch (Q-011) & outbound
                 {
                   deploymentId: "dep_custom",
                   label: "本机实验推理",
-                  protocol: "openai-responses",
+                  protocolFamily: "openai-responses",
                   endpoint: "http://127.0.0.1:8000/v1",
-                  model: "qwen2.5-coder:32b",
+                  wireModelName: "qwen2.5-coder:32b",
                   isDefault: activeId === "dep_custom",
-                  qualification: "Experimental",
-                  hasConfiguredKey: true,
+                  qualificationBadge: "Experimental",
+                  secretConfigured: true,
                 },
               ],
             },
           }),
         );
       }
-      if (url === "/host-config/websearch") {
-        return Promise.resolve(
-          json({
-            ok: true,
-            body: { configured: false, provider: null, endpoint: null },
-          }),
-        );
+      if (url === "/api/v1/settings/search") {
+        return Promise.resolve(json({ ok: true, body: null }));
       }
-      if (url === "/host-config/external-services") {
+      if (url === "/api/v1/settings/external-services") {
         return Promise.resolve(
           json({
             ok: true,
             body: {
-              gitHttpsDomains: ["github.com", "gitlab.internal.example"],
+              gitCredentials: [
+                {
+                  projectId: "prj_alpha",
+                  host: "github.com",
+                  secretConfigured: true,
+                },
+                {
+                  projectId: "prj_alpha",
+                  host: "gitlab.internal.example",
+                  secretConfigured: true,
+                },
+              ],
             },
           }),
         );
@@ -178,19 +191,17 @@ describe("ModelServicesPanel — hot-switch models, websearch (Q-011) & outbound
     ).toBeTruthy();
     expect(document.body.textContent).not.toContain("sk-rotated-fresh-key");
 
-    const upsertCall = postCalls.find(
+    const upsertCall = writeCalls.find(
       (call) =>
-        call.url === "/host-config/models" &&
-        (call.body as Record<string, unknown>).action === "upsert",
+        call.method === "PUT" &&
+        call.url === "/api/v1/settings/models/dep_openai",
     );
     expect(upsertCall?.body).toMatchObject({
-      action: "upsert",
-      deploymentId: "dep_openai",
-      protocol: "openai-responses",
+      protocolFamily: "openai-responses",
       endpoint: "https://api.openai.com/v1",
-      model: "gpt-experimental-preview",
+      wireModelName: "gpt-experimental-preview",
       apiKey: "sk-rotated-fresh-key",
-      experimentalConfirmed: true,
+      setAsDefault: true,
     });
   });
 
@@ -245,56 +256,74 @@ describe("ModelServicesPanel — hot-switch models, websearch (Q-011) & outbound
   );
 
   it("configures and clears optional websearch credentials (Q-011) and renders outbound scope table (Q-015) in English", async () => {
-    const websearchPayloads: Array<Record<string, unknown>> = [];
+    const websearchCalls: Array<{
+      readonly method: string;
+      readonly body: Record<string, unknown> | null;
+    }> = [];
     let wsConfigured = false;
     const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
-      if (url === "/host-config/websearch" && init?.method === "POST") {
-        const parsed = JSON.parse(String(init.body)) as Record<string, unknown>;
-        websearchPayloads.push(parsed);
-        wsConfigured = parsed.action === "save";
+      if (
+        url === "/api/v1/settings/search" &&
+        (init?.method === "PUT" || init?.method === "DELETE")
+      ) {
+        const parsed =
+          typeof init.body === "string" && init.body.length > 0
+            ? (JSON.parse(init.body) as Record<string, unknown>)
+            : null;
+        websearchCalls.push({ method: init.method, body: parsed });
+        wsConfigured = init.method === "PUT";
         return Promise.resolve(json({ ok: true }));
       }
-      if (url === "/host-config/models") {
+      if (url === "/api/v1/settings/models") {
         return Promise.resolve(
           json({
             ok: true,
             body: {
-              activeDeploymentId: "dep_1",
+              defaultDeploymentId: "dep_1",
               deployments: [
                 {
                   deploymentId: "dep_1",
-                  protocol: "anthropic-messages",
+                  protocolFamily: "anthropic-messages",
                   endpoint: "https://api.anthropic.com/v1",
-                  model: "claude-sonnet-4-20250514",
+                  wireModelName: "claude-sonnet-4-20250514",
                   isDefault: true,
-                  qualification: "Verified",
-                  hasConfiguredKey: true,
+                  qualificationBadge: "Verified",
+                  secretConfigured: true,
                 },
               ],
             },
           }),
         );
       }
-      if (url === "/host-config/websearch") {
+      if (url === "/api/v1/settings/search") {
         return Promise.resolve(
           json({
             ok: true,
             body: wsConfigured
               ? {
-                  configured: true,
-                  provider: "custom",
+                  providerKind: "custom-json",
+                  enabled: true,
+                  secretConfigured: true,
                   endpoint: "https://search.corp.example/v1",
                 }
-              : { configured: false, provider: null, endpoint: null },
+              : null,
           }),
         );
       }
-      if (url === "/host-config/external-services") {
+      if (url === "/api/v1/settings/external-services") {
         return Promise.resolve(
           json({
             ok: true,
-            body: { gitHttpsDomains: ["github.com"] },
+            body: {
+              gitCredentials: [
+                {
+                  projectId: "prj_alpha",
+                  host: "github.com",
+                  secretConfigured: true,
+                },
+              ],
+            },
           }),
         );
       }
@@ -327,7 +356,7 @@ describe("ModelServicesPanel — hot-switch models, websearch (Q-011) & outbound
     });
     fireEvent.click(screen.getByRole("button", { name: "Save Search Key" }));
     expect(screen.getByText(/valid https:\/\/ URL/i)).toBeTruthy();
-    expect(websearchPayloads).toHaveLength(0);
+    expect(websearchCalls).toHaveLength(0);
 
     // Fix URL to valid https:// and save
     fireEvent.change(screen.getByLabelText("Custom HTTPS Endpoint URL"), {
@@ -343,11 +372,14 @@ describe("ModelServicesPanel — hot-switch models, websearch (Q-011) & outbound
       ),
     ).toBeTruthy();
     expect(document.body.textContent).not.toContain("tvly-secret-999");
-    expect(websearchPayloads[0]).toEqual({
-      action: "save",
-      provider: "custom",
-      endpoint: "https://search.corp.example/v1",
-      apiKey: "tvly-secret-999",
+    expect(websearchCalls[0]).toEqual({
+      method: "PUT",
+      body: {
+        providerKind: "custom-json",
+        enabled: true,
+        endpoint: "https://search.corp.example/v1",
+        apiKey: "tvly-secret-999",
+      },
     });
 
     // Verify Q-015 Outbound Data Scope disclosure expands to show Model Provider, Public fetch, websearch, and Git HTTPS domain
@@ -370,7 +402,7 @@ describe("ModelServicesPanel — hot-switch models, websearch (Q-011) & outbound
       await screen.findByRole("button", { name: "Clear Search Key" }),
     );
     await waitFor(() =>
-      expect(websearchPayloads[1]).toEqual({ action: "clear" }),
+      expect(websearchCalls[1]).toEqual({ method: "DELETE", body: null }),
     );
   });
 
@@ -380,7 +412,7 @@ describe("ModelServicesPanel — hot-switch models, websearch (Q-011) & outbound
       "fetch",
       vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
         const url = String(input);
-        if (url === "/host-config/models") {
+        if (url === "/api/v1/settings/models") {
           if (init?.method === "POST") {
             modelPosts.push(JSON.parse(String(init.body)));
             return Promise.resolve(json({ ok: true }));
@@ -389,23 +421,18 @@ describe("ModelServicesPanel — hot-switch models, websearch (Q-011) & outbound
             json({
               ok: true,
               body: {
-                activeDeploymentId: null,
+                defaultDeploymentId: null,
                 deployments: [],
               },
             }),
           );
         }
-        if (url === "/host-config/websearch") {
-          return Promise.resolve(
-            json({
-              ok: true,
-              body: { configured: false, provider: null, endpoint: null },
-            }),
-          );
+        if (url === "/api/v1/settings/search") {
+          return Promise.resolve(json({ ok: true, body: null }));
         }
-        if (url === "/host-config/external-services") {
+        if (url === "/api/v1/settings/external-services") {
           return Promise.resolve(
-            json({ ok: true, body: { gitHttpsDomains: [] } }),
+            json({ ok: true, body: { gitCredentials: [] } }),
           );
         }
         return Promise.resolve(new Response("", { status: 404 }));
@@ -433,9 +460,10 @@ describe("ModelServicesPanel — hot-switch models, websearch (Q-011) & outbound
 
     await waitFor(() => expect(modelPosts).toHaveLength(1));
     expect(modelPosts[0]).toMatchObject({
-      action: "upsert",
+      protocolFamily: "openai-responses",
       endpoint: "http://127.0.0.1:11434/v1",
-      model: "qwen2.5-coder",
+      wireModelName: "qwen2.5-coder",
+      setAsDefault: true,
     });
   });
 });

@@ -10,7 +10,9 @@ import {
   createHostBackupNow,
   fetchHostBackups,
   type HostBackupEntry,
+  type MissingBlobDiagnosticEntry,
   restoreMissingHostBlobs,
+  scanHostMissingBlobs,
 } from "../../api/hostDevtools.js";
 import { Badge } from "../../components/Badge.js";
 import { Button } from "../../components/Button.js";
@@ -52,6 +54,10 @@ export function BackupRestorePanel() {
   const [restoredBlobsCount, setRestoredBlobsCount] = useState<number | null>(
     null,
   );
+  const [scanningBlobs, setScanningBlobs] = useState(false);
+  const [scannedMissingBlobs, setScannedMissingBlobs] =
+    useState<ReadonlyArray<MissingBlobDiagnosticEntry> | null>(null);
+  const [scanCleanBanner, setScanCleanBanner] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
 
   const backupsQuery = useQuery({
@@ -68,7 +74,7 @@ export function BackupRestorePanel() {
   const outcome = backupsQuery.data;
   const dto = outcome?.ok === true ? outcome.dto : undefined;
   const backups = dto?.backups ?? [];
-  const missingBlobs = dto?.missingBlobs ?? [];
+  const missingBlobs = scannedMissingBlobs ?? dto?.missingBlobs ?? [];
   const endpointMounted = dto?.endpointMounted ?? true;
 
   const defaultCandidateBackupId =
@@ -106,6 +112,26 @@ export function BackupRestorePanel() {
     }
   };
 
+  const handleScanBlobs = async (): Promise<void> => {
+    setScanningBlobs(true);
+    setActionError(null);
+    setScanCleanBanner(false);
+    try {
+      const result = await scanHostMissingBlobs(backups, {
+        token: session.token,
+        onUnauthenticated: session.reportUnauthenticated,
+      });
+      if (!result.ok) {
+        setActionError(t("settings.maintenance.scanFailed"));
+        return;
+      }
+      setScannedMissingBlobs(result.dto);
+      setScanCleanBanner(result.dto.length === 0);
+    } finally {
+      setScanningBlobs(false);
+    }
+  };
+
   const handleRestoreMissingBlobs = async (): Promise<void> => {
     if (effectiveBackupId.length === 0 || missingBlobs.length === 0) {
       return;
@@ -123,6 +149,8 @@ export function BackupRestorePanel() {
         return;
       }
       setRestoredBlobsCount(result.dto.restoredCount);
+      setScannedMissingBlobs(null);
+      setScanCleanBanner(false);
       await queryClient.invalidateQueries({
         queryKey: ["host-maintenance", "backups"],
       });
@@ -155,6 +183,19 @@ export function BackupRestorePanel() {
         </div>
 
         <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+          <Button
+            variant="quiet"
+            disabled={
+              scanningBlobs || session.token === null || !endpointMounted
+            }
+            onClick={() => {
+              void handleScanBlobs();
+            }}
+          >
+            {scanningBlobs
+              ? t("settings.maintenance.scanningBlobs")
+              : t("settings.maintenance.scanBlobsButton")}
+          </Button>
           <Button
             variant="quiet"
             disabled={backupsQuery.isFetching || session.token === null}
@@ -201,6 +242,15 @@ export function BackupRestorePanel() {
             })}
           </p>
         )}
+
+        {scanCleanBanner ? (
+          <p
+            role="status"
+            className="m-0 rounded-sm border-l-[3px] border-solid border-primary bg-accent px-ui-3 py-ui-2 text-small text-foreground"
+          >
+            {t("settings.maintenance.scanCleanResult")}
+          </p>
+        ) : null}
 
         {actionError === null && outcome?.ok !== false ? null : (
           <p role="alert" className="m-0 text-small text-destructive">

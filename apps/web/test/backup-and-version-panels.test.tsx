@@ -200,8 +200,16 @@ describe("F3.3 BackupRestorePanel — SQLite + .blobs backups and Missing-Blob w
     ).toBeTruthy();
     expect(screen.getByText("手动备份")).toBeTruthy();
 
-    // Missing-Blob diagnostic & targeted restore wizard
-    expect(screen.getByText(/检测到缺失的 Blob 内容块/)).toBeTruthy();
+    // Zero automatic blobs/scan on mount
+    expect(
+      fetchMock.mock.calls.some(([u]) =>
+        String(u).includes("/maintenance/blobs/scan"),
+      ),
+    ).toBe(false);
+
+    // Explicit click runs Missing-Blob scan & targeted restore wizard
+    fireEvent.click(screen.getByRole("button", { name: "扫描孤立数据" }));
+    expect(await screen.findByText(/检测到缺失的 Blob 内容块/)).toBeTruthy();
     fireEvent.click(
       screen.getByRole("button", { name: /从所选备份定向恢复缺失 Blob/ }),
     );

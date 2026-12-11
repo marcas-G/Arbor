@@ -13,6 +13,8 @@ const styles = {
     "sticky top-[54px] flex flex-col gap-0.5 max-[64rem]:static max-[64rem]:flex-row max-[64rem]:flex-wrap max-[64rem]:border-b max-[64rem]:border-solid max-[64rem]:border-border max-[64rem]:pb-ui-2",
   categoryLink:
     "flex min-h-8 items-center rounded-sm px-2.5 py-1 text-small font-medium text-muted-foreground no-underline transition-colors hover:bg-surface-subtle hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring",
+  categoryLinkActive:
+    "flex min-h-8 items-center rounded-sm bg-accent px-2.5 py-1 text-small font-semibold text-accent-foreground no-underline transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring",
   primaryColumn: "flex min-w-0 max-w-[52rem] flex-col gap-ui-4",
   section: "flex flex-col gap-ui-3",
   sectionTitle: "m-0 font-sans text-title font-semibold text-foreground",

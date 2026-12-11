@@ -482,7 +482,7 @@ describe("D3 Root Workbench shell", () => {
             { status: 200 },
           );
         }
-        if (url.startsWith("/host-workspace/resources/activation-status")) {
+        if (url.includes("/resources/activation-status")) {
           return new Response(
             JSON.stringify({
               ok: true,
@@ -500,7 +500,7 @@ describe("D3 Root Workbench shell", () => {
             { status: 200 },
           );
         }
-        if (url === "/host-workspace/resources/activate") {
+        if (url.endsWith("/resources/activate")) {
           activateBody = init?.body ? JSON.parse(String(init.body)) : undefined;
           return new Response(
             JSON.stringify({

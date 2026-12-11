@@ -1,7 +1,6 @@
 import type {
   ConfigMigrationResultDto,
   CronScheduleRuleDto,
-  EvalBenchmarkScorecardDto,
   GlobalSearchResponseDto,
   ModelRoutingConfigDto,
   OllamaModelInfoDto,
@@ -19,7 +18,7 @@ export const queryGlobalSearchApi = async (
   token?: string | null,
 ): Promise<GlobalSearchResponseDto> => {
   try {
-    const res = await fetch("/host-workspace/global-search", {
+    const res = await fetch("/api/v1/global-search", {
       method: "POST",
       headers: postHeaders(token),
       body: JSON.stringify({
@@ -44,7 +43,7 @@ export const fetchProjectMemories = async (
   token?: string | null,
 ): Promise<ReadonlyArray<ProjectMemoryEntryDto>> => {
   try {
-    const res = await fetch("/host-config/memory", {
+    const res = await fetch("/api/v1/settings/memory", {
       headers: token ? { Authorization: `Bearer ${token}` } : {},
     });
     if (!res.ok) return [];
@@ -71,7 +70,7 @@ export const saveProjectMemory = async (
   token?: string | null,
 ): Promise<ReadonlyArray<ProjectMemoryEntryDto> | null> => {
   try {
-    const res = await fetch("/host-config/memory", {
+    const res = await fetch("/api/v1/settings/memory", {
       method: "POST",
       headers: postHeaders(token),
       body: JSON.stringify({ action: "upsert", ...entry }),
@@ -95,7 +94,7 @@ export const runExternalConfigMigration = async (
   token?: string | null,
 ): Promise<ConfigMigrationResultDto | null> => {
   try {
-    const res = await fetch("/host-config/migrate", {
+    const res = await fetch("/api/v1/settings/migrate", {
       method: "POST",
       headers: postHeaders(token),
       body: JSON.stringify({}),
@@ -115,7 +114,7 @@ export const fetchModelRouting = async (
   token?: string | null,
 ): Promise<ModelRoutingConfigDto | null> => {
   try {
-    const res = await fetch("/host-config/routing", {
+    const res = await fetch("/api/v1/settings/routing", {
       headers: token ? { Authorization: `Bearer ${token}` } : {},
     });
     if (!res.ok) return null;
@@ -123,7 +122,20 @@ export const fetchModelRouting = async (
       readonly ok?: boolean;
       readonly body?: ModelRoutingConfigDto;
     };
-    return json.ok === true && json.body !== undefined ? json.body : null;
+    if (json.ok !== true || json.body === undefined || json.body === null) {
+      return null;
+    }
+    const raw = json.body as Partial<ModelRoutingConfigDto>;
+    if (typeof raw.roleBindings !== "object" || raw.roleBindings === null) {
+      return null;
+    }
+    return {
+      roleBindings: raw.roleBindings,
+      ollamaBaseUrl:
+        typeof raw.ollamaBaseUrl === "string"
+          ? raw.ollamaBaseUrl
+          : "http://127.0.0.1:11434",
+    };
   } catch {
     return null;
   }
@@ -134,7 +146,7 @@ export const saveModelRouting = async (
   token?: string | null,
 ): Promise<ModelRoutingConfigDto | null> => {
   try {
-    const res = await fetch("/host-config/routing", {
+    const res = await fetch("/api/v1/settings/routing", {
       method: "POST",
       headers: postHeaders(token),
       body: JSON.stringify(config),
@@ -144,7 +156,20 @@ export const saveModelRouting = async (
       readonly ok?: boolean;
       readonly body?: ModelRoutingConfigDto;
     };
-    return json.ok === true && json.body !== undefined ? json.body : null;
+    if (json.ok !== true || json.body === undefined || json.body === null) {
+      return null;
+    }
+    const raw = json.body as Partial<ModelRoutingConfigDto>;
+    if (typeof raw.roleBindings !== "object" || raw.roleBindings === null) {
+      return null;
+    }
+    return {
+      roleBindings: raw.roleBindings,
+      ollamaBaseUrl:
+        typeof raw.ollamaBaseUrl === "string"
+          ? raw.ollamaBaseUrl
+          : "http://127.0.0.1:11434",
+    };
   } catch {
     return null;
   }
@@ -157,7 +182,7 @@ export const discoverLocalOllamaModels = async (
   readonly models: ReadonlyArray<OllamaModelInfoDto>;
 }> => {
   try {
-    const res = await fetch("/host-config/ollama", {
+    const res = await fetch("/api/v1/settings/ollama", {
       headers: token ? { Authorization: `Bearer ${token}` } : {},
     });
     if (!res.ok) return { reachable: false, models: [] };
@@ -169,7 +194,10 @@ export const discoverLocalOllamaModels = async (
       };
     };
     return json.ok === true && json.body !== undefined
-      ? json.body
+      ? {
+          reachable: json.body.reachable === true,
+          models: Array.isArray(json.body.models) ? json.body.models : [],
+        }
       : { reachable: false, models: [] };
   } catch {
     return { reachable: false, models: [] };
@@ -180,7 +208,7 @@ export const fetchCronSchedules = async (
   token?: string | null,
 ): Promise<ReadonlyArray<CronScheduleRuleDto>> => {
   try {
-    const res = await fetch("/host-config/schedules", {
+    const res = await fetch("/api/v1/settings/schedules", {
       headers: token ? { Authorization: `Bearer ${token}` } : {},
     });
     if (!res.ok) return [];
@@ -208,7 +236,7 @@ export const saveCronSchedule = async (
   token?: string | null,
 ): Promise<ReadonlyArray<CronScheduleRuleDto> | null> => {
   try {
-    const res = await fetch("/host-config/schedules", {
+    const res = await fetch("/api/v1/settings/schedules", {
       method: "POST",
       headers: postHeaders(token),
       body: JSON.stringify({ action: "upsert", ...rule }),
@@ -223,26 +251,6 @@ export const saveCronSchedule = async (
     return json.ok === true && Array.isArray(json.body?.schedules)
       ? json.body.schedules
       : null;
-  } catch {
-    return null;
-  }
-};
-
-export const runEvalBenchmarksApi = async (
-  token?: string | null,
-): Promise<EvalBenchmarkScorecardDto | null> => {
-  try {
-    const res = await fetch("/host-workspace/evals", {
-      method: "POST",
-      headers: postHeaders(token),
-      body: JSON.stringify({}),
-    });
-    if (!res.ok) return null;
-    const json = (await res.json()) as {
-      readonly ok?: boolean;
-      readonly body?: EvalBenchmarkScorecardDto;
-    };
-    return json.ok === true && json.body !== undefined ? json.body : null;
   } catch {
     return null;
   }

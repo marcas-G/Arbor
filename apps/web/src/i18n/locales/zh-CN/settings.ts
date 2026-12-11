@@ -31,6 +31,7 @@ export const settingsZhCN: SettingsMessages = {
     archiveButton: "归档项目",
   },
   preferences: {
+    title: "通用",
     cardTitle: "调整界面外观、语言与工作台布局。",
     themeLegend: "外观主题",
     themeSystem: "跟随系统",
@@ -49,6 +50,12 @@ export const settingsZhCN: SettingsMessages = {
     orderConversationFirst: "对话优先",
     workspaceWidthLabel: "工作区面板宽度",
     resetLayout: "恢复默认布局",
+  },
+  maintenance: {
+    scanBlobsButton: "扫描孤立数据",
+    scanningBlobs: "正在扫描…",
+    scanCleanResult: "扫描完成，未发现缺失或孤立的数据块。",
+    scanFailed: "扫描孤立数据失败，请稍后重试。",
   },
   session: {
     disconnectedTitle: "连接状态",

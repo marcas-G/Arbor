@@ -66,7 +66,7 @@ describe("Batch 4 (Issues 217, 218) Web UI: Cmd+K Command Palette & Platform Ops
       .spyOn(globalThis, "fetch")
       .mockImplementation(async (input, init) => {
         const url = String(input);
-        if (url === "/host-config/ollama") {
+        if (url === "/api/v1/settings/ollama") {
           return new Response(
             JSON.stringify({
               ok: true,
@@ -80,7 +80,7 @@ describe("Batch 4 (Issues 217, 218) Web UI: Cmd+K Command Palette & Platform Ops
             { status: 200 },
           );
         }
-        if (url === "/host-config/schedules" && init?.method === "POST") {
+        if (url === "/api/v1/settings/schedules" && init?.method === "POST") {
           savedSchedules = [
             {
               id: "cron_1",

@@ -1,6 +1,6 @@
 /** Frozen Settings capabilities: project/session commands and local layout only. */
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { Route } from "../../api/router.js";
 import { fetchProjectDirectory } from "../../api/transport.js";
 import { FormFeedback } from "../../commands/forms/FormFeedback.js";
@@ -250,96 +250,107 @@ function WorkbenchPreferences() {
     setLayout((previous) => ({ ...previous, order }));
   };
   return (
-    <Card title={t("settings.preferences.cardTitle")}>
-      <div className={styles.preferences}>
-        <fieldset className={styles.preferenceGroup}>
-          <legend>{t("settings.preferences.languageLegend")}</legend>
-          <RadioOption<Locale>
-            name="arbor-locale"
-            value="zh-CN"
-            checked={locale === "zh-CN"}
-            label={t("settings.preferences.languageZhCN")}
-            description={t("settings.preferences.languageZhCNDesc")}
-            onSelect={setLocale}
-          />
-          <RadioOption<Locale>
-            name="arbor-locale"
-            value="en"
-            checked={locale === "en"}
-            label={t("settings.preferences.languageEn")}
-            description={t("settings.preferences.languageEnDesc")}
-            onSelect={setLocale}
-          />
-        </fieldset>
-        <fieldset className={styles.preferenceGroup}>
-          <legend>{t("settings.preferences.themeLegend")}</legend>
-          <RadioOption<ThemePreference>
-            name="arbor-theme"
-            value="system"
-            checked={preference === "system"}
-            label={t("settings.preferences.themeSystem")}
-            description={t("settings.preferences.themeSystemDesc")}
-            onSelect={setPreference}
-          />
-          <RadioOption<ThemePreference>
-            name="arbor-theme"
-            value="light"
-            checked={preference === "light"}
-            label={t("settings.preferences.themeLight")}
-            description={t("settings.preferences.themeLightDesc")}
-            onSelect={setPreference}
-          />
-          <RadioOption<ThemePreference>
-            name="arbor-theme"
-            value="dark"
-            checked={preference === "dark"}
-            label={t("settings.preferences.themeDark")}
-            description={t("settings.preferences.themeDarkDesc")}
-            onSelect={setPreference}
-          />
-        </fieldset>
-        <fieldset className={styles.preferenceGroup}>
-          <legend>{t("settings.preferences.orderLegend")}</legend>
-          <RadioOption
-            name="workbench-order"
-            value="tree-first"
-            checked={layout.order === "tree-first"}
-            label={t("settings.preferences.orderWorkspaceFirst")}
-            onSelect={setOrder}
-          />
-          <RadioOption
-            name="workbench-order"
-            value="conversation-first"
-            checked={layout.order === "conversation-first"}
-            label={t("settings.preferences.orderConversationFirst")}
-            onSelect={setOrder}
-          />
-        </fieldset>
-        <label className={styles.rangePreference}>
-          {t("settings.preferences.workspaceWidthLabel")}
-          <input
-            type="range"
-            min="30"
-            max="70"
-            step="1"
-            className="min-h-6 cursor-pointer accent-[var(--arbor-leaf)]"
-            value={layout.treeBasis}
-            aria-valuetext={`${layout.treeBasis}%`}
-            onChange={(event) => {
-              const treeBasis = Number(event.target.value);
-              setLayout((previous) => ({ ...previous, treeBasis }));
-            }}
-          />
-          <span className="font-mono tabular-nums">{layout.treeBasis}%</span>
-        </label>
-        <Button
-          variant="quiet"
-          onClick={() => setLayout(DEFAULT_WORKBENCH_LAYOUT)}
-        >
-          {t("settings.preferences.resetLayout")}
-        </Button>
+    <section
+      className={styles.section}
+      aria-label={t("settings.preferences.title")}
+    >
+      <div>
+        <h2 className={styles.sectionTitle}>
+          {t("settings.preferences.title")}
+        </h2>
+        <p className={styles.note}>{t("settings.preferences.cardTitle")}</p>
       </div>
-    </Card>
+      <Card>
+        <div className={styles.preferences}>
+          <fieldset className={styles.preferenceGroup}>
+            <legend>{t("settings.preferences.languageLegend")}</legend>
+            <RadioOption<Locale>
+              name="arbor-locale"
+              value="zh-CN"
+              checked={locale === "zh-CN"}
+              label={t("settings.preferences.languageZhCN")}
+              description={t("settings.preferences.languageZhCNDesc")}
+              onSelect={setLocale}
+            />
+            <RadioOption<Locale>
+              name="arbor-locale"
+              value="en"
+              checked={locale === "en"}
+              label={t("settings.preferences.languageEn")}
+              description={t("settings.preferences.languageEnDesc")}
+              onSelect={setLocale}
+            />
+          </fieldset>
+          <fieldset className={styles.preferenceGroup}>
+            <legend>{t("settings.preferences.themeLegend")}</legend>
+            <RadioOption<ThemePreference>
+              name="arbor-theme"
+              value="system"
+              checked={preference === "system"}
+              label={t("settings.preferences.themeSystem")}
+              description={t("settings.preferences.themeSystemDesc")}
+              onSelect={setPreference}
+            />
+            <RadioOption<ThemePreference>
+              name="arbor-theme"
+              value="light"
+              checked={preference === "light"}
+              label={t("settings.preferences.themeLight")}
+              description={t("settings.preferences.themeLightDesc")}
+              onSelect={setPreference}
+            />
+            <RadioOption<ThemePreference>
+              name="arbor-theme"
+              value="dark"
+              checked={preference === "dark"}
+              label={t("settings.preferences.themeDark")}
+              description={t("settings.preferences.themeDarkDesc")}
+              onSelect={setPreference}
+            />
+          </fieldset>
+          <fieldset className={styles.preferenceGroup}>
+            <legend>{t("settings.preferences.orderLegend")}</legend>
+            <RadioOption
+              name="workbench-order"
+              value="tree-first"
+              checked={layout.order === "tree-first"}
+              label={t("settings.preferences.orderWorkspaceFirst")}
+              onSelect={setOrder}
+            />
+            <RadioOption
+              name="workbench-order"
+              value="conversation-first"
+              checked={layout.order === "conversation-first"}
+              label={t("settings.preferences.orderConversationFirst")}
+              onSelect={setOrder}
+            />
+          </fieldset>
+          <label className={styles.rangePreference}>
+            {t("settings.preferences.workspaceWidthLabel")}
+            <input
+              type="range"
+              min="30"
+              max="70"
+              step="1"
+              className="min-h-6 cursor-pointer accent-[var(--arbor-leaf)]"
+              value={layout.treeBasis}
+              aria-valuetext={`${layout.treeBasis}%`}
+              onChange={(event) => {
+                const treeBasis = Number(event.target.value);
+                setLayout((previous) => ({ ...previous, treeBasis }));
+              }}
+            />
+            <span className="font-mono tabular-nums">{layout.treeBasis}%</span>
+          </label>
+          <Button
+            variant="quiet"
+            onClick={() => setLayout(DEFAULT_WORKBENCH_LAYOUT)}
+          >
+            {t("settings.preferences.resetLayout")}
+          </Button>
+        </div>
+      </Card>
+    </section>
   );
 }
 
@@ -366,6 +377,21 @@ function SessionSection() {
   );
 }
 
+const SETTINGS_SECTION_IDS = [
+  "settings-preferences",
+  "settings-models",
+  "settings-permissions",
+  "settings-project",
+  "settings-extensions",
+  "settings-automation",
+  "settings-maintenance",
+] as const;
+
+type SettingsSectionId = (typeof SETTINGS_SECTION_IDS)[number];
+
+const isSettingsSectionId = (value: string): value is SettingsSectionId =>
+  (SETTINGS_SECTION_IDS as ReadonlyArray<string>).includes(value);
+
 export function SettingsPage({
   route,
 }: {
@@ -373,6 +399,74 @@ export function SettingsPage({
 }) {
   const { t } = useI18n();
   const { actor, token } = useSession();
+  const [activeSection, setActiveSection] = useState<SettingsSectionId>(() => {
+    const hash = window.location.hash.replace(/^#/, "");
+    return isSettingsSectionId(hash) ? hash : "settings-preferences";
+  });
+
+  useEffect(() => {
+    const syncFromHash = (): void => {
+      const hash = window.location.hash.replace(/^#/, "");
+      if (isSettingsSectionId(hash)) {
+        setActiveSection(hash);
+      }
+    };
+    window.addEventListener("hashchange", syncFromHash);
+
+    const elements = SETTINGS_SECTION_IDS.map((id) =>
+      document.getElementById(id),
+    ).filter((el): el is HTMLElement => el !== null);
+
+    let observer: IntersectionObserver | undefined;
+    if (typeof IntersectionObserver !== "undefined" && elements.length > 0) {
+      const visible = new Set<SettingsSectionId>();
+      observer = new IntersectionObserver(
+        (entries) => {
+          for (const entry of entries) {
+            const id = entry.target.id;
+            if (!isSettingsSectionId(id)) continue;
+            if (entry.isIntersecting) {
+              visible.add(id);
+            } else {
+              visible.delete(id);
+            }
+          }
+          const firstVisible = SETTINGS_SECTION_IDS.find((id) =>
+            visible.has(id),
+          );
+          if (firstVisible !== undefined) {
+            setActiveSection(firstVisible);
+          }
+        },
+        { rootMargin: "-12% 0px -65% 0px", threshold: 0 },
+      );
+      for (const el of elements) {
+        observer.observe(el);
+      }
+    }
+
+    return () => {
+      window.removeEventListener("hashchange", syncFromHash);
+      observer?.disconnect();
+    };
+  }, []);
+
+  const navItems: ReadonlyArray<{
+    readonly id: SettingsSectionId;
+    readonly label: string;
+  }> = [
+    { id: "settings-preferences", label: t("settings.preferences.title") },
+    { id: "settings-models", label: t("settings.modelServices.panel.title") },
+    { id: "settings-permissions", label: t("settings.permissions.title") },
+    { id: "settings-project", label: t("settings.project.title") },
+    { id: "settings-extensions", label: t("studio.settingsNavExtensions") },
+    { id: "settings-automation", label: t("studio.settingsNavAutomation") },
+    {
+      id: "settings-maintenance",
+      label: t("devtoolsOps.versionCheck.cardTitle"),
+    },
+  ];
+
   return (
     <div className={styles.page}>
       <header className={styles.pageHeader}>
@@ -383,27 +477,22 @@ export function SettingsPage({
       </header>
       <div className={styles.settingsGrid}>
         <nav aria-label={t("settings.title")} className={styles.categoryNav}>
-          <a href="#settings-preferences" className={styles.categoryLink}>
-            {t("settings.preferences.cardTitle")}
-          </a>
-          <a href="#settings-models" className={styles.categoryLink}>
-            {t("settings.modelServices.panel.title")}
-          </a>
-          <a href="#settings-permissions" className={styles.categoryLink}>
-            {t("settings.permissions.title")}
-          </a>
-          <a href="#settings-project" className={styles.categoryLink}>
-            {t("settings.project.title")}
-          </a>
-          <a href="#settings-extensions" className={styles.categoryLink}>
-            {t("studio.settingsNavExtensions")}
-          </a>
-          <a href="#settings-automation" className={styles.categoryLink}>
-            {t("studio.settingsNavAutomation")}
-          </a>
-          <a href="#settings-maintenance" className={styles.categoryLink}>
-            {t("devtoolsOps.versionCheck.cardTitle")}
-          </a>
+          {navItems.map((item) => {
+            const active = activeSection === item.id;
+            return (
+              <a
+                key={item.id}
+                href={`#${item.id}`}
+                aria-current={active ? "location" : undefined}
+                onClick={() => setActiveSection(item.id)}
+                className={
+                  active ? styles.categoryLinkActive : styles.categoryLink
+                }
+              >
+                {item.label}
+              </a>
+            );
+          })}
         </nav>
         <div className={styles.primaryColumn}>
           <div

@@ -514,17 +514,14 @@ describe("PR-4B WorkspaceSandboxAuthorizationForm & RememberedRulesPanel", () =>
       },
     });
 
-    const revokeAuthBtn = await screen.findByRole("button", {
-      name: "撤销工作区授权：渲染工作区",
-    });
-    fireEvent.click(revokeAuthBtn);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "撤销工作区授权：渲染工作区" }),
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "确认撤销" }));
     await waitFor(() => expect(commandCalls).toHaveLength(2));
     expect(commandCalls[1]).toMatchObject({
       commandType: "RevokeWorkspaceSandboxAuthorization",
-      payload: {
-        workspaceId: "ws_1",
-        expectedAuthorizationRevision: 3,
-      },
+      payload: { workspaceId: "ws_1", expectedAuthorizationRevision: 3 },
     });
     unmount();
 

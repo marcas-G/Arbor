@@ -7,7 +7,7 @@ import type {
 import { useQueries, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import type { Route } from "../../api/router.js";
-import { navigate } from "../../api/router.js";
+import { navigateToStudio } from "../../api/router.js";
 import { fetchView } from "../../api/transport.js";
 import { useViewQuery } from "../../api/useViewQuery.js";
 import { approvalTitle } from "../../commands/forms/ResolveControlApprovalForm.js";
@@ -32,6 +32,8 @@ import {
   parseGovernanceEntryKey,
 } from "../../queue/governance-target.js";
 import { useSession } from "../../session/SessionContext.js";
+import { formatAttentionRowSummary } from "../../studio/WorkspaceActivationActionBar.js";
+import { TimeText } from "../../views/shared.js";
 import {
   type ApprovedExecutableApprovalReceipt,
   decisionSummary,
@@ -440,11 +442,10 @@ export function QueuePage({
             <Button
               variant="quiet"
               onClick={() =>
-                navigate({
-                  name: "workspace",
-                  projectId: projectApprovedExecutableApproval.projectId,
-                  workspaceId: projectApprovedExecutableApproval.workspaceId,
-                  tab: "overview",
+                navigateToStudio(projectApprovedExecutableApproval.projectId, {
+                  stream: projectApprovedExecutableApproval.workspaceId,
+                  inspect: projectApprovedExecutableApproval.workspaceId,
+                  inspector: true,
                 })
               }
             >
@@ -539,6 +540,13 @@ export function QueuePage({
                                 : t("views.queuePage.badgeAcceptance")}
                       </Badge>
                       <span>{item.workspaceName}</span>
+                      {item.type === "attention-action" &&
+                      item.row.occurredAt.trim().length > 0 ? (
+                        <TimeText
+                          at={item.row.occurredAt}
+                          className="ml-auto font-mono text-caption text-subtle tabular-nums"
+                        />
+                      ) : null}
                     </span>
                     <span className={styles.itemSummary}>
                       {item.type === "acceptance"
@@ -548,7 +556,7 @@ export function QueuePage({
                           : item.type === "control-approval"
                             ? approvalTitle(item.summary, t)
                             : item.type === "attention-action"
-                              ? `${resolveEnumLabel(ATTENTION_SOURCE_MAP, item.row.source, t).label} · ${item.row.summaryRef}`
+                              ? `${resolveEnumLabel(ATTENTION_SOURCE_MAP, item.row.source, t).label} · ${formatAttentionRowSummary(item.row, t, { workspaceName: item.workspaceName })}`
                               : item.summary}
                     </span>
                     {item.type === "executable-approval" ? (

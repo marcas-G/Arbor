@@ -486,6 +486,9 @@ describe("Slice D — Web Workbench UX, IME, WS 1008, ProblemCard & CLI hints", 
       </I18nProvider>,
     );
 
+    fireEvent.click(
+      await screen.findByRole("button", { name: "扫描孤立数据" }),
+    );
     expect(
       await screen.findByText(
         'arbor backup restore "<backup-dir>" --data-dir "<new-dir>"',

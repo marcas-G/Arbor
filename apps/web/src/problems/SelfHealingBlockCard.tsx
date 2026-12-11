@@ -2,7 +2,7 @@ import type { Problem } from "@arbor/api-contracts";
 import { QueryClientContext } from "@tanstack/react-query";
 import { useContext, useRef, useState } from "react";
 import { requestModelSetupDialog } from "../api/modelConfigurationEvents.js";
-import { navigate } from "../api/router.js";
+import { navigate, navigateToStudio } from "../api/router.js";
 import { newCommandId } from "../commands/envelope.js";
 import { CreateProjectForm } from "../commands/forms/CreateProjectForm.js";
 import { FormFeedback } from "../commands/forms/FormFeedback.js";
@@ -490,11 +490,10 @@ export function SelfHealingBlockCard({
                 type="button"
                 variant="quiet"
                 onClick={() =>
-                  navigate({
-                    name: "workspace",
-                    projectId,
-                    workspaceId,
-                    tab: "overview",
+                  navigateToStudio(projectId, {
+                    stream: workspaceId,
+                    inspect: workspaceId,
+                    inspector: true,
                   })
                 }
               >
@@ -577,11 +576,10 @@ export function SelfHealingBlockCard({
                 type="button"
                 variant="quiet"
                 onClick={() =>
-                  navigate({
-                    name: "work",
-                    projectId,
-                    workspaceId,
-                    workId: scenario.targetWorkId as string,
+                  navigateToStudio(projectId, {
+                    stream: workspaceId,
+                    inspect: workspaceId,
+                    inspector: true,
                   })
                 }
               >

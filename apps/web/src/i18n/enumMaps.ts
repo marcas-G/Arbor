@@ -3,6 +3,7 @@ import type {
   AttentionSource,
   BlockedActionDenialCategory,
   BlockedWorkEpisode,
+  CanonicalAttentionCode,
   ConversationResponseStatus,
   CriterionResult,
   DependencyRow,
@@ -148,17 +149,28 @@ export const ATTENTION_SOURCE_MAP = {
     "views.attentionSource.ProcessExecutionUnavailable",
   F18VerificationSignalReconciliation:
     "views.attentionSource.F18VerificationSignalReconciliation",
+  VerificationSignalReconciliation:
+    "views.attentionSource.VerificationSignalReconciliation",
+  SubmittedDecisionBindingFailure:
+    "views.attentionSource.SubmittedDecisionBindingFailure",
   TerminalProviderFailure: "views.attentionSource.TerminalProviderFailure",
   TerminalProviderFailureIntegrity:
     "views.attentionSource.TerminalProviderFailureIntegrity",
   ConversationNeedsAttention:
     "views.attentionSource.ConversationNeedsAttention",
+  WorkEpisodeBlocked: "views.attentionSource.WorkEpisodeBlocked",
   VerifierOrphan: "views.attentionSource.VerifierOrphan",
   VacantProducer: "views.attentionSource.VacantProducer",
-} as const satisfies Record<AttentionSource, MessageKey>;
+} as const satisfies Record<
+  AttentionSource | CanonicalAttentionCode,
+  MessageKey
+>;
 
-export const ATTENTION_SOURCES_LIST: ReadonlyArray<AttentionSource> =
-  Object.keys(ATTENTION_SOURCE_MAP) as ReadonlyArray<AttentionSource>;
+export const ATTENTION_SOURCES_LIST: ReadonlyArray<
+  AttentionSource | CanonicalAttentionCode
+> = Object.keys(ATTENTION_SOURCE_MAP) as ReadonlyArray<
+  AttentionSource | CanonicalAttentionCode
+>;
 
 export const TERMINAL_PROVIDER_FAILURE_MAP = {
   AuthenticationFailed: "views.providerFailure.AuthenticationFailed",
