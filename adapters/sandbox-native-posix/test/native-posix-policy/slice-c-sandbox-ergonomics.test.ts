@@ -50,4 +50,80 @@ describe("Slice C native-posix sandbox ergonomics", () => {
       "Finished with result: signal\nMain processes terminated with: code=killed/status=24/XCPU",
     );
   });
+
+  it("strips normal code=exited statuses (0..127) while preserving signal-derived exit statuses (>=128)", () => {
+    const normalExits = [
+      "Running as unit: arbor-sandbox-9001-1.service; invocation ID: deadbeef",
+      "Finished with result: success",
+      "Main processes terminated with: code=exited/status=0",
+      "Main processes terminated with: code=exited/status=1",
+      "Main processes terminated with: code=exited, status=0/SUCCESS",
+      "Main processes terminated with: code=exited, status=1/FAILURE",
+      "Main processes terminated with: code=exited, status=127/n/a",
+      "Finished with result: exit-code",
+      "Service runtime: 12ms",
+      "CPU time consumed: 8ms",
+      "Memory peak: 4.0M",
+    ].join("\n");
+    expect(stripSystemdSupervisorStderr(normalExits)).toBe("");
+
+    const resourceCpuPattern =
+      /status=(?:9\/KILL|24\/XCPU|137\/n\/a|152\/n\/a)/u;
+
+    const bwrapSigkillRaw = [
+      "Running as unit: arbor-sandbox-3029039-1796835020001.service; invocation ID: sigkill1",
+      "Finished with result: exit-code",
+      "Main processes terminated with: code=exited, status=137/n/a",
+      "Service runtime: 2min 10ms",
+      "CPU time consumed: 2min",
+    ].join("\n");
+    const bwrapSigkill = stripSystemdSupervisorStderr(bwrapSigkillRaw);
+    expect(bwrapSigkill).toBe(
+      "Main processes terminated with: code=exited, status=137/n/a",
+    );
+    expect(bwrapSigkill).toMatch(resourceCpuPattern);
+
+    const bwrapSigxcpuRaw = [
+      "Running as unit: arbor-sandbox-3029039-1796835020002.service; invocation ID: sigxcpu1",
+      "Finished with result: exit-code",
+      "Main processes terminated with: code=exited, status=152/n/a",
+      "CPU time consumed: 2min",
+    ].join("\n");
+    const bwrapSigxcpu = stripSystemdSupervisorStderr(bwrapSigxcpuRaw);
+    expect(bwrapSigxcpu).toBe(
+      "Main processes terminated with: code=exited, status=152/n/a",
+    );
+    expect(bwrapSigxcpu).toMatch(resourceCpuPattern);
+
+    const bwrapSlashSigkillRaw = [
+      "Running as unit: arbor-sandbox-3029039-1796835020003.service",
+      "Finished with result: exit-code",
+      "Main processes terminated with: code=exited/status=137/n/a",
+      "Service runtime: 2min",
+    ].join("\n");
+    const bwrapSlashSigkill =
+      stripSystemdSupervisorStderr(bwrapSlashSigkillRaw);
+    expect(bwrapSlashSigkill).toBe(
+      "Main processes terminated with: code=exited/status=137/n/a",
+    );
+    expect(bwrapSlashSigkill).toMatch(resourceCpuPattern);
+
+    const bwrapSigtermRaw = [
+      "Running as unit: arbor-sandbox-3029039-1796835020004.service",
+      "Finished with result: exit-code",
+      "Main processes terminated with: code=exited, status=143/n/a",
+    ].join("\n");
+    expect(stripSystemdSupervisorStderr(bwrapSigtermRaw)).toBe(
+      "Main processes terminated with: code=exited, status=143/n/a",
+    );
+
+    const boundaryRaw = [
+      "Running as unit: arbor-sandbox-3029039-1796835020005.service",
+      "Finished with result: exit-code",
+      "Main processes terminated with: code=exited, status=128/n/a",
+    ].join("\n");
+    expect(stripSystemdSupervisorStderr(boundaryRaw)).toBe(
+      "Main processes terminated with: code=exited, status=128/n/a",
+    );
+  });
 });
