@@ -14,9 +14,13 @@ import { MergeStagingPanel } from "../views/MergeStagingPanel.js";
 
 export function WorkspaceMergeToParentCard({
   workspaceId,
+  parentWorkspaceName,
+  changedFileCount,
   disabled = false,
 }: {
   readonly workspaceId: string;
+  readonly parentWorkspaceName?: string | undefined;
+  readonly changedFileCount?: number | undefined;
   readonly disabled?: boolean | undefined;
 }) {
   const { t } = useI18n();
@@ -53,6 +57,39 @@ export function WorkspaceMergeToParentCard({
     }
   };
 
+  const isConfirmedClean =
+    changedFileCount === 0 && result === null && error === null;
+
+  if (isConfirmedClean) {
+    return (
+      <div
+        data-testid="workspace-merge-to-parent-card"
+        className="flex flex-col gap-2"
+      >
+        <div className="flex items-center gap-1.5 rounded-md border border-solid border-border/55 bg-surface-subtle/50 px-2.5 py-1.5 text-caption text-muted-foreground">
+          <Icon name="check" size={12} className="shrink-0 text-subtle" />
+          <span>{t("studio.mergeToParentNoChanges")}</span>
+        </div>
+        <MergeStagingPanel
+          key={`${workspaceId}:${String(stagingNonce)}`}
+          workspaceId={workspaceId}
+        />
+      </div>
+    );
+  }
+
+  const summaryLine =
+    typeof changedFileCount === "number" && changedFileCount > 0
+      ? parentWorkspaceName !== undefined && parentWorkspaceName.length > 0
+        ? t("studio.mergeToParentTargetSummary", {
+            count: changedFileCount,
+            parent: parentWorkspaceName,
+          })
+        : t("studio.mergeToParentTargetSummaryGeneric", {
+            count: changedFileCount,
+          })
+      : t("studio.mergeToParentHint");
+
   return (
     <section
       aria-label={t("studio.mergeToParentHeading")}
@@ -60,14 +97,9 @@ export function WorkspaceMergeToParentCard({
       className="flex flex-col gap-2.5 rounded-md border border-solid border-border/65 bg-card p-3 text-caption shadow-card"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex min-w-0 flex-col gap-0.5">
-          <strong className="font-sans text-small font-semibold text-foreground">
-            {t("studio.mergeToParentHeading")}
-          </strong>
-          <span className="text-caption text-muted-foreground">
-            {t("studio.mergeToParentHint")}
-          </span>
-        </div>
+        <span className="min-w-0 flex-1 font-sans text-caption text-muted-foreground">
+          {summaryLine}
+        </span>
         <Button
           type="button"
           variant="primary"

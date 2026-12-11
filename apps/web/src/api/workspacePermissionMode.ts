@@ -68,3 +68,23 @@ export async function fetchWorkspacePermissionMode(
     return null;
   }
 }
+
+export async function switchWorkspacePermissionMode(
+  workspaceId: string,
+  permissionMode: WorkspacePermissionModeTier,
+  token?: string | null,
+): Promise<boolean> {
+  try {
+    const response = await fetch("/host-workspace/permission-mode", {
+      method: "POST",
+      headers: {
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ workspaceId, permissionMode }),
+    });
+    return response.ok;
+  } catch {
+    return false;
+  }
+}

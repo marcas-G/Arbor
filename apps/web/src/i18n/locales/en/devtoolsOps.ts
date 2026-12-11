@@ -33,8 +33,7 @@ export const devtoolsOpsEn: DevtoolsOpsMessages = {
     changedFilesNavAria: "Changed Files",
     changedFilesHeading: "Changed Files",
     filesSummary: "{count} files (+{added} / -{removed})",
-    noProjectedDiff:
-      "No projected file diff snapshot is attached to this work revision yet; review the Independent Verifier summary alongside the work criteria.",
+    noProjectedDiff: "No code changes in this workspace yet.",
     modeUnified: "Unified",
     modeSplit: "Split",
     modeGroupAria: "Diff view mode",

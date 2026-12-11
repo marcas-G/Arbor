@@ -121,9 +121,7 @@ describe("existing project directory", () => {
     expect(project.getByRole("button", { name: "已有工程" })).toBeTruthy();
     fireEvent.click(project.getByRole("button", { name: "继续对话" }));
 
-    expect(location.pathname).toBe(
-      "/p/prj_first/workspace/ws_first/conversation",
-    );
+    expect(location.pathname).toBe("/p/prj_first");
     expect(setProjectId).toHaveBeenCalledWith("prj_first");
   });
 

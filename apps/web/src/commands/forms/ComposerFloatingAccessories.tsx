@@ -4,14 +4,14 @@ import type {
   WorkspaceMentionCandidate,
 } from "@arbor/api-contracts";
 import type { KeyboardEvent, ReactNode } from "react";
+import { useEffect, useRef } from "react";
 import { requestModelSetupDialog } from "../../api/modelConfigurationEvents.js";
-import {
-  runWorkspaceSessionAction,
-  switchWorkspacePermissionModeApi,
-} from "../../api/workspaceInteractions.js";
+import { runWorkspaceSessionAction } from "../../api/workspaceInteractions.js";
+import { switchWorkspacePermissionMode } from "../../api/workspacePermissionMode.js";
 import { Button } from "../../components/Button.js";
 import { Icon } from "../../components/Icon.js";
 import { useI18n } from "../../i18n/I18nProvider.js";
+import type { TranslateFn } from "../../i18n/types.js";
 import { cn } from "../../lib/utils.js";
 import type { useCommandSubmission } from "../useCommandSubmission.js";
 import { FormFeedback } from "./FormFeedback.js";
@@ -87,7 +87,7 @@ export async function resolveSlashCommandDispatch(input: {
     };
   }
   if (intent.kind === "permission-mode") {
-    const ok = await switchWorkspacePermissionModeApi(
+    const ok = await switchWorkspacePermissionMode(
       input.targetWorkspaceId,
       intent.mode,
       input.token,
@@ -329,6 +329,24 @@ export function ComposerActionButtons({
   );
 }
 
+function formatMentionKindLabel(
+  kind: WorkspaceMentionCandidate["kind"],
+  t: TranslateFn,
+): string {
+  switch (kind) {
+    case "folder":
+      return t("studio.mentionKindFolder");
+    case "file":
+      return t("studio.mentionKindFile");
+    case "git_diff":
+      return t("studio.mentionKindGitDiff");
+    case "git_status":
+      return t("studio.mentionKindGitStatus");
+    default:
+      return kind;
+  }
+}
+
 export function ComposerFloatingPopups({
   isDragOver,
   slashItems,
@@ -345,6 +363,17 @@ export function ComposerFloatingPopups({
   readonly onSelectMention: (candidate: WorkspaceMentionCandidate) => void;
 }) {
   const { t } = useI18n();
+  const activeOptionRef = useRef<HTMLButtonElement | null>(null);
+  const visibleCount = slashItems.length + mentionCandidates.length;
+
+  useEffect(() => {
+    if (visibleCount === 0 || activeIndex < 0) return;
+    const el = activeOptionRef.current;
+    if (el !== null && typeof el.scrollIntoView === "function") {
+      el.scrollIntoView({ block: "nearest" });
+    }
+  }, [activeIndex, visibleCount]);
+
   return (
     <>
       {isDragOver ? (
@@ -361,11 +390,12 @@ export function ComposerFloatingPopups({
         <div
           role="listbox"
           aria-label="Slash Commands"
-          className="absolute right-0 bottom-full left-0 z-20 mb-1 max-h-56 overflow-y-auto rounded-md border border-solid border-border bg-card p-1 shadow-float"
+          className="arbor-thin-scroll absolute right-0 bottom-full left-0 z-30 mb-2 max-h-[min(15rem,45vh)] overflow-y-auto rounded-md border border-solid border-border bg-card p-1.5 shadow-float"
         >
           {slashItems.map((item, idx) => (
             <button
               key={`${item.kind}-${item.name}`}
+              ref={idx === activeIndex ? activeOptionRef : null}
               type="button"
               role="option"
               aria-selected={idx === activeIndex}
@@ -377,7 +407,7 @@ export function ComposerFloatingPopups({
                   : "bg-transparent text-muted-foreground hover:bg-surface-subtle",
               )}
             >
-              <span className="font-mono font-semibold text-foreground">
+              <span className="shrink-0 font-mono font-semibold text-foreground">
                 /{item.name}
               </span>
               <span className="truncate text-subtle">{item.description}</span>
@@ -390,11 +420,12 @@ export function ComposerFloatingPopups({
         <div
           role="listbox"
           aria-label="Workspace Mentions"
-          className="absolute right-0 bottom-full left-0 z-20 mb-1 max-h-56 overflow-y-auto rounded-md border border-solid border-border bg-card p-1 shadow-float"
+          className="arbor-thin-scroll absolute right-0 bottom-full left-0 z-30 mb-2 max-h-[min(15rem,45vh)] overflow-y-auto rounded-md border border-solid border-border bg-card p-1.5 shadow-float"
         >
           {mentionCandidates.map((candidate, idx) => (
             <button
               key={candidate.label}
+              ref={idx === activeIndex ? activeOptionRef : null}
               type="button"
               role="option"
               aria-selected={idx === activeIndex}
@@ -406,10 +437,12 @@ export function ComposerFloatingPopups({
                   : "bg-transparent text-muted-foreground hover:bg-surface-subtle",
               )}
             >
-              <span className="font-mono text-foreground">
+              <span className="truncate font-mono text-foreground">
                 {candidate.label}
               </span>
-              <span className="font-mono text-subtle">{candidate.kind}</span>
+              <span className="shrink-0 rounded-xs bg-surface-subtle px-1.5 py-0 font-sans text-caption text-subtle">
+                {formatMentionKindLabel(candidate.kind, t)}
+              </span>
             </button>
           ))}
         </div>

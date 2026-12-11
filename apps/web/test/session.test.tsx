@@ -413,7 +413,7 @@ describe("Web v1 shell integration smoke (W-02)", () => {
     expect(within(dialog).queryByText("← 返回项目列表")).toBeNull();
   });
 
-  it("uses the same project center from the compact topbar", async () => {
+  it("uses the same project center from the topbar on project routes without duplicating Arbor switcher on home", async () => {
     stubFetch((url) =>
       Promise.resolve(
         url === "/projects"
@@ -426,6 +426,12 @@ describe("Web v1 shell integration smoke (W-02)", () => {
       ),
     );
     history.replaceState(null, "", "/");
+    const { unmount } = render(<App />);
+    await waitFor(() => expect(screen.getByText("选择项目")).toBeTruthy());
+    expect(screen.queryByRole("button", { name: "切换项目" })).toBeNull();
+    unmount();
+
+    history.replaceState(null, "", "/p/prj_demo");
     render(<App />);
     fireEvent.click(
       await screen.findByRole(

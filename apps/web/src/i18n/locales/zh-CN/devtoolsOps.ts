@@ -32,8 +32,7 @@ export const devtoolsOpsZhCN: DevtoolsOpsMessages = {
     changedFilesNavAria: "改动文件树",
     changedFilesHeading: "改动文件",
     filesSummary: "共 {count} 个文件（+{added} / -{removed}）",
-    noProjectedDiff:
-      "当前工作修订暂无投影代码变更快照；请结合右侧独立验证结论核对目标完成情况。",
+    noProjectedDiff: "当前工作区暂无代码改动。",
     modeUnified: "统一视图",
     modeSplit: "分栏对比",
     modeGroupAria: "Diff 展示模式",

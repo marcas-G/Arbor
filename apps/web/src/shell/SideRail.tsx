@@ -1,7 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
 import type { CSSProperties } from "react";
 import { navigate, type Route } from "../api/router.js";
-import { fetchProjectDirectory } from "../api/transport.js";
+import {
+  fetchProjectDirectory,
+  type ProjectDirectoryEntry,
+} from "../api/transport.js";
 import { Icon } from "../components/Icon.js";
 import { useI18n } from "../i18n/I18nProvider.js";
 import { cn } from "../lib/utils.js";
@@ -12,32 +15,22 @@ import {
   deriveWorkspaceDotState,
   StudioStatusDot,
 } from "../studio/StudioStatusDot.js";
+import {
+  computeDirectAttentionMap,
+  formatCompactTokens,
+} from "../studio/workspaceAttention.js";
+import { useTheme } from "../theme/ThemeProvider.js";
 import styles from "./shell.styles.js";
 import { usePassiveCachedView } from "./usePassiveCachedView.js";
 
 function ProjectSwitcher({
-  route,
+  current,
   onOpen,
 }: {
-  readonly route: Route | null;
+  readonly current: ProjectDirectoryEntry | undefined;
   readonly onOpen: () => void;
 }) {
   const { t } = useI18n();
-  const session = useSession();
-  const directory = useQuery({
-    queryKey: ["project-directory"],
-    queryFn: () =>
-      fetchProjectDirectory({
-        token: session.token,
-        onUnauthenticated: session.reportUnauthenticated,
-      }),
-    enabled: session.token !== null,
-  });
-  const allProjects =
-    directory.data?.ok === true ? directory.data.dto.projects : [];
-  const current = allProjects.find(
-    (project) => project.projectId === route?.projectId,
-  );
   return (
     <button
       type="button"
@@ -62,16 +55,6 @@ function ProjectSwitcher({
   );
 }
 
-function formatCompactTokens(tokens: number): string {
-  if (tokens >= 1_000_000) {
-    return `${(tokens / 1_000_000).toFixed(1)}M`;
-  }
-  if (tokens >= 1_000) {
-    return `${(tokens / 1_000).toFixed(1)}k`;
-  }
-  return String(tokens);
-}
-
 export function SideRail({
   route,
   onOpenProjects,
@@ -80,10 +63,12 @@ export function SideRail({
   readonly onOpenProjects: () => void;
 }) {
   const { locale, setLocale, t } = useI18n();
+  const { resolvedTheme, setPreference: setThemePreference } = useTheme();
   const session = useSession();
   const studio = useStudio();
   const directory = useQuery({
     queryKey: ["project-directory"],
+    staleTime: 30_000,
     queryFn: () =>
       fetchProjectDirectory({
         token: session.token,
@@ -91,12 +76,14 @@ export function SideRail({
       }),
     enabled: session.token !== null,
   });
-  const currentProjectName =
-    directory.data?.ok === true
-      ? directory.data.dto.projects.find(
-          (p) => p.projectId === route?.projectId,
-        )?.name
-      : undefined;
+  const allProjects =
+    directory.data?.ok === true && Array.isArray(directory.data.dto?.projects)
+      ? directory.data.dto.projects
+      : [];
+  const currentProject = allProjects.find(
+    (p) => p.projectId === route?.projectId,
+  );
+  const currentProjectName = currentProject?.name;
   const attentionData = usePassiveCachedView(
     "attention",
     route?.projectId ?? null,
@@ -108,30 +95,32 @@ export function SideRail({
   if (session.token === null) {
     return null;
   }
-  const rootNode = treeData?.nodes.find(
-    (node) => node.parentWorkspaceId === null,
-  );
+  const treeNodes = Array.isArray(treeData?.nodes) ? treeData.nodes : [];
+  const attentionRows = Array.isArray(attentionData?.rows)
+    ? attentionData.rows
+    : undefined;
+  const rootNode = treeNodes.find((node) => node.parentWorkspaceId === null);
   const rootSubtreeAttention = rootNode?.subtreeAttention;
   const nonActionAttentionCount =
-    attentionData !== undefined
-      ? attentionData.rows.filter((row) => row.severity !== "ActionRequired")
-          .length
+    attentionRows !== undefined
+      ? attentionRows.filter((row) => row.severity !== "ActionRequired").length
       : (rootSubtreeAttention?.attention ?? 0);
   const actionRequiredCount = rootSubtreeAttention?.actionRequired ?? 0;
   const inboxCount = actionRequiredCount + nonActionAttentionCount;
-  const totalTokens =
-    treeData?.nodes.reduce(
-      (sum, node) => sum + (node.usageSummary?.tokens ?? 0),
-      0,
-    ) ?? 0;
+  const totalTokens = treeNodes.reduce(
+    (sum, node) => sum + (node.usageSummary?.tokens ?? 0),
+    0,
+  );
 
-  const showSidebarWorkspaceTree =
-    route !== null && treeData !== undefined && treeData.nodes.length > 0;
+  const showSidebarWorkspaceTree = route !== null && treeNodes.length > 0;
 
-  const treePresented =
-    showSidebarWorkspaceTree && treeData !== undefined
-      ? presentResponsibilityTree(treeData.nodes)
-      : null;
+  const treePresented = showSidebarWorkspaceTree
+    ? presentResponsibilityTree(treeNodes)
+    : null;
+
+  const directAttentionMap = showSidebarWorkspaceTree
+    ? computeDirectAttentionMap(treeNodes, attentionRows)
+    : null;
 
   const isInboxActive =
     route?.name === "workbench" && studio.studioMode === "inbox";
@@ -156,44 +145,49 @@ export function SideRail({
             </span>
           </span>
         </div>
-        <button
-          type="button"
-          title={t("studio.commandPaletteButton")}
-          aria-label={t("studio.commandPaletteButton")}
-          onClick={() => studio.setCommandPaletteOpen(true)}
-          className="arbor-ui-ease grid size-7 shrink-0 cursor-pointer place-items-center rounded-md border border-solid border-rail-line/65 bg-transparent text-rail-muted hover:border-border-strong/65 hover:bg-rail-raised hover:text-rail-ink"
-        >
-          <Icon name="command" size={13} />
-        </button>
+        {route !== null ? (
+          <button
+            type="button"
+            title={t("studio.commandPaletteButton")}
+            aria-label={t("studio.commandPaletteButton")}
+            onClick={() => studio.setCommandPaletteOpen(true)}
+            className="arbor-ui-ease grid size-7 shrink-0 cursor-pointer place-items-center rounded-md border border-solid border-rail-line/65 bg-transparent text-rail-muted hover:border-border-strong/65 hover:bg-rail-raised hover:text-rail-ink"
+          >
+            <Icon name="command" size={13} />
+          </button>
+        ) : null}
       </div>
 
-      <ProjectSwitcher route={route} onOpen={onOpenProjects} />
+      <ProjectSwitcher current={currentProject} onOpen={onOpenProjects} />
 
-      <div className={styles.navSection}>
-        <button
-          type="button"
-          disabled={route === null}
-          aria-current={isInboxActive ? "page" : undefined}
-          className={cn(styles.navItem, isInboxActive && styles.navItemActive)}
-          onClick={() => {
-            if (route === null) return;
-            if (route.name !== "workbench") {
-              navigate({ name: "workbench", projectId: route.projectId });
-            }
-            studio.setStudioMode("inbox");
-          }}
-        >
-          <Icon name="inbox" size={14} className="shrink-0" />
-          <span className={styles.navItemCopy}>
-            <span>{t("studio.modeInbox")}</span>
-          </span>
-          {inboxCount > 0 ? (
-            <span className="ml-auto rounded-xs bg-[color-mix(in_srgb,var(--arbor-attention)_14%,transparent)] px-1.5 py-0 font-mono text-caption font-medium text-attention tabular-nums">
-              {inboxCount}
+      {route !== null ? (
+        <div className={styles.navSection}>
+          <button
+            type="button"
+            aria-current={isInboxActive ? "page" : undefined}
+            className={cn(
+              styles.navItem,
+              isInboxActive && styles.navItemActive,
+            )}
+            onClick={() => {
+              if (route.name !== "workbench") {
+                navigate({ name: "workbench", projectId: route.projectId });
+              }
+              studio.setStudioMode("inbox");
+            }}
+          >
+            <Icon name="inbox" size={14} className="shrink-0" />
+            <span className={styles.navItemCopy}>
+              <span>{t("studio.modeInbox")}</span>
             </span>
-          ) : null}
-        </button>
-      </div>
+            {inboxCount > 0 ? (
+              <span className="ml-auto rounded-xs bg-[color-mix(in_srgb,var(--arbor-attention)_14%,transparent)] px-1.5 py-0 font-mono text-caption font-medium text-attention tabular-nums">
+                {inboxCount}
+              </span>
+            ) : null}
+          </button>
+        </div>
+      ) : null}
 
       {showSidebarWorkspaceTree && treeData !== undefined && route !== null ? (
         <section
@@ -227,12 +221,24 @@ export function SideRail({
               const isExecuting = Boolean(
                 node.isExecuting || node.currentWork?.activeExecution != null,
               );
+              const directAttn = directAttentionMap?.get(
+                String(node.workspaceId),
+              );
+              const directActionRequired =
+                directAttn?.directActionRequired ??
+                node.subtreeAttention.actionRequired;
+              const directAttention =
+                directAttn?.directAttention ?? node.subtreeAttention.attention;
+              const childOnlyActionRequired =
+                directActionRequired === 0
+                  ? (directAttn?.childActionRequired ?? 0)
+                  : 0;
               const dotState = deriveWorkspaceDotState({
                 status: node.status,
                 currentWorkStatus: node.currentWork?.status,
                 activeExecutionPresent: isExecuting,
-                actionRequired: node.subtreeAttention.actionRequired,
-                attention: node.subtreeAttention.attention,
+                actionRequired: directActionRequired,
+                attention: directAttention,
               });
               const guideOffsets = Array.from(
                 { length: depth },
@@ -290,10 +296,21 @@ export function SideRail({
                           : node.name}
                       </span>
                     </span>
-                    {node.subtreeAttention.actionRequired > 0 ? (
+                    {directActionRequired > 0 ? (
                       <span className="rounded-xs bg-[color-mix(in_srgb,var(--arbor-attention)_14%,transparent)] px-1 font-mono text-caption text-attention tabular-nums">
-                        {node.subtreeAttention.actionRequired}
+                        {directActionRequired}
                       </span>
+                    ) : childOnlyActionRequired > 0 ? (
+                      <span
+                        role="img"
+                        title={t("studio.railChildAttentionHint", {
+                          count: childOnlyActionRequired,
+                        })}
+                        aria-label={t("studio.railChildAttentionHint", {
+                          count: childOnlyActionRequired,
+                        })}
+                        className="size-1.5 shrink-0 rounded-full bg-attention"
+                      />
                     ) : isExecuting ? (
                       <span className="shrink-0 font-sans text-caption font-normal text-accent-foreground">
                         {t("studio.railRunning")}
@@ -328,6 +345,25 @@ export function SideRail({
               })}
             </span>
           ) : null}
+        </button>
+        <button
+          type="button"
+          className={styles.disconnect}
+          onClick={() =>
+            setThemePreference(resolvedTheme === "dark" ? "light" : "dark")
+          }
+          title={
+            resolvedTheme === "dark"
+              ? t("studio.toggleThemeToLight")
+              : t("studio.toggleThemeToDark")
+          }
+          aria-label={
+            resolvedTheme === "dark"
+              ? t("studio.toggleThemeToLight")
+              : t("studio.toggleThemeToDark")
+          }
+        >
+          <Icon name={resolvedTheme === "dark" ? "sun" : "moon"} size={13} />
         </button>
         <button
           type="button"

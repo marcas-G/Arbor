@@ -1,48 +1,29 @@
-import type {
-  Problem,
-  TreeViewNode,
-  WorkspaceDetailRes,
-} from "@arbor/api-contracts";
+import type { TreeViewNode } from "@arbor/api-contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { extractProjectedPreviewPorts } from "../api/hostDevtools.js";
 import { problemFromUnknown } from "../api/transport.js";
 import { useViewQuery } from "../api/useViewQuery.js";
-import { fetchWorkspacePermissionMode } from "../api/workspacePermissionMode.js";
+import { fetchWorkspaceDiff } from "../api/workspaceDiffVerify.js";
 import { AcceptWorkOutcomeForm } from "../commands/forms/AcceptWorkOutcomeForm.js";
 import { FormFeedback } from "../commands/forms/FormFeedback.js";
 import { useCommandSubmission } from "../commands/useCommandSubmission.js";
 import { uuidv7 } from "../commands/uuid7.js";
-import { Badge } from "../components/Badge.js";
 import { Button } from "../components/Button.js";
 import { Empty } from "../components/Empty.js";
 import { Icon } from "../components/Icon.js";
-import {
-  type PermissionMode,
-  PermissionModeSwitch,
-  resolveWorkspacePermissionMode,
-} from "../components/PermissionModeSwitch.js";
 import { SegmentedControl } from "../components/SegmentedControl.js";
-import {
-  resolveEnumLabel,
-  WORKSPACE_STATUS_MAP,
-  WORKSPACE_TAB_MAP,
-} from "../i18n/enumMaps.js";
+import { resolveEnumLabel, WORKSPACE_STATUS_MAP } from "../i18n/enumMaps.js";
 import { useI18n } from "../i18n/I18nProvider.js";
 import { cn } from "../lib/utils.js";
-import { ProblemCard } from "../problems/ProblemCard.js";
-import {
-  deriveWorkspaceSelfHealingScenario,
-  SelfHealingBlockCard,
-} from "../problems/SelfHealingBlockCard.js";
 import { useSession } from "../session/SessionContext.js";
-import { DependencyView } from "../views/DependencyView.js";
+import type { ProjectedChangedFile } from "../views/diffModel.js";
 import { LocalPreviewCard } from "../views/LocalPreviewCard.js";
 import { VerificationView } from "../views/VerificationView.js";
 import { WorkDiffReviewPanel } from "../views/WorkDiffReviewPanel.js";
-import { WorkPlanCard } from "../views/WorkPlanCard.js";
 import { WorkspaceFileBrowser } from "../views/WorkspaceFileBrowser.js";
 import { WorkspaceTerminalPanel } from "../views/WorkspaceTerminalPanel.js";
+import { StudioOverviewTab } from "./StudioOverviewTab.js";
 import { deriveWorkspaceDotState, StudioStatusDot } from "./StudioStatusDot.js";
 import { WorkspaceMergeToParentCard } from "./WorkspaceMergeToParentCard.js";
 import { WorkspaceVerifyPanel } from "./WorkspaceVerifyPanel.js";
@@ -55,116 +36,21 @@ export type StudioInspectorTab =
   | "responsibility"
   | "preview";
 
-function DualAxisAuthoritySummary({
-  detail,
-  permissionMode,
-}: {
-  readonly detail: WorkspaceDetailRes;
-  readonly permissionMode: PermissionMode;
-}) {
-  const { t } = useI18n();
-  const authCurrent = detail.workspaceSandboxAuthorization?.current;
-  const rawSandboxCeiling = Reflect.get(detail, "sandboxCeiling");
-  const rawPermissionCeiling = Reflect.get(detail, "permissionCeiling");
-  const rawIsolationRoot = Reflect.get(detail, "isolationRoot");
-
-  const sandboxLabel =
-    typeof rawSandboxCeiling === "string"
-      ? rawSandboxCeiling
-      : authCurrent?.state === "Granted"
-        ? authCurrent.profile
-        : authCurrent?.state === "Revoked"
-          ? "Revoked"
-          : "—";
-
-  const networkEnabled =
-    authCurrent?.state === "Granted"
-      ? authCurrent.networkPolicy.mode === "Enabled"
-      : undefined;
-
-  const permissionCeiling =
-    typeof rawPermissionCeiling === "string" ? rawPermissionCeiling : undefined;
-
-  const executionRootLabel =
-    typeof rawIsolationRoot === "string"
-      ? rawIsolationRoot
-      : Array.isArray(detail.boundary?.addresses) &&
-          detail.boundary.addresses.length > 0
-        ? detail.boundary.addresses
-            .slice(0, 2)
-            .map((a) => `${a.resourceSpaceId}:${a.region}`)
-            .join(", ")
-        : "—";
-
-  return (
-    <section
-      aria-label={t("studio.inspectorAuthorityHeading")}
-      data-testid="inspector-dual-axis-authority"
-      className="flex flex-col gap-1.5 rounded-md border border-solid border-border/60 bg-card/80 p-2.5 text-caption"
-    >
-      <strong className="font-sans text-caption font-semibold text-foreground">
-        {t("studio.inspectorAuthorityHeading")}
-      </strong>
-      <div className="grid grid-cols-2 gap-2">
-        <div className="flex flex-col gap-0.5">
-          <span className="text-subtle">
-            {t("studio.inspectorSandboxAxis")}
-          </span>
-          <div className="flex flex-wrap items-center gap-1">
-            <Badge tone={sandboxLabel === "Revoked" ? "danger" : "sky"}>
-              {sandboxLabel}
-            </Badge>
-            {networkEnabled !== undefined ? (
-              <Badge tone={networkEnabled ? "attention" : "muted"}>
-                {networkEnabled
-                  ? t("studio.inspectorNetworkEnabled")
-                  : t("studio.inspectorNetworkDisabled")}
-              </Badge>
-            ) : null}
-          </div>
-        </div>
-        <div className="flex flex-col gap-0.5">
-          <span className="text-subtle">{t("studio.inspectorModeAxis")}</span>
-          <div className="flex flex-wrap items-center gap-1">
-            <Badge tone={permissionMode === "Plan" ? "muted" : "leaf"}>
-              {permissionMode}
-            </Badge>
-            {permissionCeiling !== undefined ? (
-              <span className="font-mono text-subtle">
-                / {permissionCeiling}
-              </span>
-            ) : null}
-          </div>
-        </div>
-      </div>
-      <div className="flex items-center justify-between gap-2 border-0 border-t border-solid border-border/50 pt-1.5">
-        <span className="shrink-0 text-subtle">
-          {t("studio.inspectorRootAxis")}
-        </span>
-        <span
-          className="truncate font-mono text-muted-foreground"
-          title={executionRootLabel}
-        >
-          {executionRootLabel}
-        </span>
-      </div>
-    </section>
-  );
-}
-
 export function StudioInspector({
   projectId,
   node,
+  nodes,
   onClose,
   inSheet = false,
 }: {
   readonly projectId: string;
   readonly node: TreeViewNode | undefined;
+  readonly nodes?: ReadonlyArray<TreeViewNode> | undefined;
   readonly onClose: () => void;
   readonly inSheet?: boolean | undefined;
 }) {
   const { t } = useI18n();
-  const { actor, token } = useSession();
+  const { actor, token, reportUnauthenticated } = useSession();
   const queryClient = useQueryClient();
   const [tab, setTab] = useState<StudioInspectorTab>("diff");
   const [acceptOpenForKey, setAcceptOpenForKey] = useState<string | null>(null);
@@ -180,6 +66,12 @@ export function StudioInspector({
   const isExecuting = Boolean(
     node?.isExecuting || node?.currentWork?.activeExecution != null,
   );
+  const parentWorkspaceName =
+    node?.parentWorkspaceId != null && nodes !== undefined
+      ? nodes.find(
+          (candidate) => candidate.workspaceId === node.parentWorkspaceId,
+        )?.name
+      : undefined;
 
   const diffSendToChat = useCommandSubmission({
     actor: actor ?? "",
@@ -204,6 +96,32 @@ export function StudioInspector({
   const activeTab: StudioInspectorTab =
     tab === "preview" && !hasPreviewPorts ? "diff" : tab;
 
+  const childDiffQuery = useQuery<ReadonlyArray<ProjectedChangedFile>>({
+    queryKey: ["workspace-diff", workspaceId ?? ""],
+    enabled:
+      token !== null &&
+      workspaceId !== null &&
+      node?.parentWorkspaceId !== null &&
+      activeTab === "diff",
+    staleTime: 0,
+    queryFn: ({ signal }) =>
+      fetchWorkspaceDiff(
+        workspaceId ?? "",
+        token,
+        signal,
+        reportUnauthenticated,
+      ).then((res) =>
+        res.files.map((entry) => ({
+          path: entry.path,
+          ...(entry.previousPath !== undefined
+            ? { oldPath: entry.previousPath }
+            : {}),
+          status: entry.status,
+          ...(entry.unifiedDiff.length > 0 ? { patch: entry.unifiedDiff } : {}),
+        })),
+      ),
+  });
+
   const detail = useViewQuery(
     "workspace-detail",
     workspaceId !== null && activeTab === "responsibility"
@@ -211,18 +129,26 @@ export function StudioInspector({
       : null,
   );
 
-  const dependencies = useViewQuery(
-    "dependency-view",
-    workspaceId !== null && activeTab === "responsibility"
-      ? { workspaceId: workspaceId as never }
+  const verification = useViewQuery(
+    "verification",
+    currentWorkId !== null && activeTab === "verify"
+      ? { workId: currentWorkId as never }
       : null,
   );
+
+  const canAccept =
+    node?.currentWork?.workId !== undefined &&
+    verification.data?.verificationId !== undefined &&
+    verification.data.targetWorkRevision === node.currentWork.revision &&
+    verification.data.verdict === "Pass" &&
+    verification.data.acceptance === undefined;
 
   const workDetail = useViewQuery(
     "work-detail",
     workspaceId !== null &&
       currentWorkId !== null &&
-      (activeTab === "diff" || activeTab === "verify")
+      activeTab === "verify" &&
+      canAccept
       ? {
           projectId: projectId as never,
           workspaceId: workspaceId as never,
@@ -231,32 +157,10 @@ export function StudioInspector({
       : null,
   );
 
-  const verification = useViewQuery(
-    "verification",
-    currentWorkId !== null && (activeTab === "diff" || activeTab === "verify")
-      ? { workId: currentWorkId as never }
-      : null,
-  );
-
-  const inspectorWorkPlan = workDetail.data?.plan;
-  const hasInspectorPlan =
-    inspectorWorkPlan !== undefined &&
-    Array.isArray(inspectorWorkPlan.items) &&
-    inspectorWorkPlan.items.length > 0;
-  const modeQuery = useQuery({
-    queryKey: ["workspace-permission-mode", workspaceId],
-    staleTime: 0,
-    enabled:
-      token !== null &&
-      workspaceId !== null &&
-      (hasInspectorPlan || activeTab === "responsibility"),
-    queryFn: ({ signal }) =>
-      fetchWorkspacePermissionMode(workspaceId ?? "", token, signal),
-  });
-  const inspectorPermissionMode: PermissionMode =
-    modeQuery.data?.effectiveMode ??
-    modeQuery.data?.permissionMode ??
-    resolveWorkspacePermissionMode(detail.data);
+  const hasConcludedLegacyVerification =
+    verification.data !== undefined &&
+    (verification.data.verdict !== undefined ||
+      verification.data.criteriaResults.length > 0);
 
   const canSendDiffToChat =
     node !== undefined &&
@@ -279,14 +183,7 @@ export function StudioInspector({
       }
     : undefined;
 
-  const canAccept =
-    node?.currentWork?.workId !== undefined &&
-    verification.data?.verificationId !== undefined &&
-    verification.data.targetWorkRevision === node.currentWork.revision &&
-    verification.data.verdict === "Pass" &&
-    verification.data.acceptance === undefined;
-
-  const selfHealScenario = deriveWorkspaceSelfHealingScenario(detail.data);
+  const fillHeightTab = activeTab === "files" || activeTab === "terminal";
 
   return (
     <aside
@@ -347,9 +244,13 @@ export function StudioInspector({
           <Empty>{t("views.workbench.selectWorkspaceHint")}</Empty>
         </div>
       ) : (
-        <div className="arbor-thin-scroll flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3.5">
-          {/* Compact Selected Workspace Strip */}
-          <div className="flex flex-wrap items-center justify-between gap-2 border-0 border-b border-solid border-border/60 pb-2.5">
+        <div
+          className={cn(
+            "arbor-thin-scroll flex min-h-0 flex-1 flex-col gap-3 p-3.5",
+            fillHeightTab ? "overflow-hidden" : "overflow-y-auto",
+          )}
+        >
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-0 border-b border-solid border-border/60 pb-2.5">
             <div className="flex min-w-0 items-center gap-1.5">
               <StudioStatusDot
                 state={deriveWorkspaceDotState({
@@ -369,8 +270,9 @@ export function StudioInspector({
               <span className="shrink-0 font-sans text-caption text-muted-foreground">
                 {isExecuting
                   ? t("studio.railRunning")
-                  : resolveEnumLabel(WORKSPACE_STATUS_MAP, node.status, t)
-                      .label}
+                  : node.status === "retired"
+                    ? resolveEnumLabel(WORKSPACE_STATUS_MAP, "retired", t).label
+                    : t("studio.workspaceReadyStatus")}
               </span>
             </div>
           </div>
@@ -381,40 +283,14 @@ export function StudioInspector({
                 <WorkspaceMergeToParentCard
                   key={node.workspaceId}
                   workspaceId={node.workspaceId}
+                  parentWorkspaceName={parentWorkspaceName}
+                  changedFileCount={childDiffQuery.data?.length}
                   disabled={node.status === "retired"}
-                />
-              ) : null}
-              {hasInspectorPlan &&
-              inspectorWorkPlan !== undefined &&
-              workspaceId !== null ? (
-                <WorkPlanCard
-                  plan={inspectorWorkPlan}
-                  projectId={projectId}
-                  workspaceId={workspaceId}
-                  permissionMode={inspectorPermissionMode}
-                  workLifecycle={workDetail.data?.lifecycle}
-                  workRevision={workDetail.data?.revision}
-                  hasActiveExecution={isExecuting}
                 />
               ) : null}
               <WorkDiffReviewPanel
                 workspaceId={node.workspaceId}
-                work={workDetail.data}
-                verification={verification.data}
-                verificationPending={
-                  currentWorkId !== null ? verification.isPending : false
-                }
-                verificationError={
-                  currentWorkId !== null && verification.isError
-                    ? (problemFromUnknown(verification.error) as Problem)
-                    : null
-                }
-                onRetryVerification={
-                  currentWorkId !== null
-                    ? () => void verification.refetch()
-                    : undefined
-                }
-                hideVerifierColumn={currentWorkId === null}
+                hideVerifierColumn
                 onSendToChat={handleSendDiffToChat}
                 sendingToChat={diffSendToChat.state.phase === "submitting"}
                 sentNotice={
@@ -440,6 +316,14 @@ export function StudioInspector({
                   ) : undefined
                 }
                 compact
+              />
+            </div>
+          ) : activeTab === "verify" ? (
+            <div className="flex flex-col gap-3">
+              <WorkspaceVerifyPanel
+                key={node.workspaceId}
+                workspaceId={node.workspaceId}
+                disabled={node.status === "retired"}
               />
               {canAccept &&
               node.currentWork?.workId !== undefined &&
@@ -484,30 +368,16 @@ export function StudioInspector({
                   )}
                 </div>
               ) : null}
-            </div>
-          ) : activeTab === "verify" ? (
-            <div className="flex flex-col gap-3">
-              <WorkspaceVerifyPanel
-                key={node.workspaceId}
-                workspaceId={node.workspaceId}
-                disabled={node.status === "retired"}
-              />
-              {currentWorkId !== null ? (
-                <div className="flex flex-col gap-2 border-0 border-t border-solid border-border/60 pt-3">
-                  <strong className="font-sans text-caption font-semibold text-subtle">
+              {hasConcludedLegacyVerification &&
+              verification.data !== undefined ? (
+                <details className="rounded-md border border-solid border-border/60 bg-card/70 p-2.5">
+                  <summary className="cursor-pointer select-none font-sans text-caption font-semibold text-subtle hover:text-foreground">
                     {t("studio.workspaceVerifyLegacyHeading")}
-                  </strong>
-                  {verification.isPending ? (
-                    <Empty>{t("views.loading")}</Empty>
-                  ) : verification.isError ? (
-                    <ProblemCard
-                      problem={problemFromUnknown(verification.error)}
-                      onRetry={() => void verification.refetch()}
-                    />
-                  ) : verification.data === undefined ? null : (
+                  </summary>
+                  <div className="pt-2.5">
                     <VerificationView view={verification.data} />
-                  )}
-                </div>
+                  </div>
+                </details>
               ) : null}
             </div>
           ) : activeTab === "files" ? (
@@ -515,6 +385,8 @@ export function StudioInspector({
               key={node.workspaceId}
               workspaceId={node.workspaceId}
               token={token}
+              disabled={node.status === "retired"}
+              isChildWorkspace={node.parentWorkspaceId !== null}
               compact
             />
           ) : activeTab === "terminal" ? (
@@ -525,58 +397,16 @@ export function StudioInspector({
               compact
             />
           ) : activeTab === "responsibility" ? (
-            <div className="flex flex-col divide-y divide-border/60">
-              {selfHealScenario === null ? null : (
-                <div className="pb-3">
-                  <SelfHealingBlockCard
-                    scenario={selfHealScenario}
-                    projectId={projectId}
-                    workspaceId={node.workspaceId}
-                  />
-                </div>
-              )}
-              <div className="flex flex-col gap-2.5 py-3 first:pt-0">
-                <PermissionModeSwitch
-                  projectId={projectId}
-                  workspaceId={node.workspaceId}
-                  detail={detail.data}
-                />
-                {detail.isPending ? (
-                  <Empty>{t("views.loading")}</Empty>
-                ) : detail.isError ? (
-                  <ProblemCard
-                    problem={problemFromUnknown(detail.error)}
-                    onRetry={() => void detail.refetch()}
-                  />
-                ) : detail.data !== undefined ? (
-                  <>
-                    <DualAxisAuthoritySummary
-                      detail={detail.data}
-                      permissionMode={inspectorPermissionMode}
-                    />
-                    <p className="m-0 text-small leading-relaxed text-muted-foreground">
-                      {detail.data.responsibility.purpose}
-                    </p>
-                  </>
-                ) : null}
-              </div>
-
-              <div className="flex flex-col gap-2 pt-3">
-                <strong className="font-sans text-caption font-semibold text-subtle">
-                  {t(WORKSPACE_TAB_MAP.dependencies)}
-                </strong>
-                {dependencies.isPending ? (
-                  <Empty>{t("views.loading")}</Empty>
-                ) : dependencies.isError ? (
-                  <ProblemCard
-                    problem={problemFromUnknown(dependencies.error)}
-                    onRetry={() => void dependencies.refetch()}
-                  />
-                ) : dependencies.data !== undefined ? (
-                  <DependencyView res={dependencies.data} />
-                ) : null}
-              </div>
-            </div>
+            <StudioOverviewTab
+              projectId={projectId}
+              workspaceId={node.workspaceId}
+              detail={detail.data}
+              detailPending={detail.isPending}
+              detailError={
+                detail.isError ? problemFromUnknown(detail.error) : null
+              }
+              onRetryDetail={() => void detail.refetch()}
+            />
           ) : (
             <LocalPreviewCard
               projectId={projectId}

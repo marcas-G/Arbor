@@ -7,7 +7,8 @@
  * "New Project" expands inline in place (never opening a separate page).
  */
 import { useQuery } from "@tanstack/react-query";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import { navigate } from "../../api/router.js";
 import { fetchProjectDirectory } from "../../api/transport.js";
 import { CreateProjectForm } from "../../commands/forms/CreateProjectForm.js";
 import type { CommandReceiptView } from "../../commands/submitCommand.js";
@@ -17,6 +18,12 @@ import { Icon } from "../../components/Icon.js";
 import { ProjectDirectoryList } from "../../components/ProjectDirectoryList.js";
 import { useI18n } from "../../i18n/I18nProvider.js";
 import { useSession } from "../../session/SessionContext.js";
+import {
+  clearLastProjectId,
+  hasVisitedProjectInSession,
+  markProjectVisitedInSession,
+  readLastProjectId,
+} from "./lastProjectPreference.js";
 
 export function BootstrapPage({
   onSubmitted,
@@ -27,9 +34,14 @@ export function BootstrapPage({
   const session = useSession();
   const actor = session.actor?.trim() ?? "";
   const [createExpanded, setCreateExpanded] = useState(false);
+  const autoRestoredRef = useRef(false);
+  const [autoRestoreCandidate] = useState<string | null>(() =>
+    hasVisitedProjectInSession() ? null : readLastProjectId(),
+  );
 
   const directory = useQuery({
     queryKey: ["project-directory"],
+    staleTime: 30_000,
     queryFn: ({ signal }) =>
       fetchProjectDirectory({
         token: session.token,
@@ -42,15 +54,45 @@ export function BootstrapPage({
     enabled: session.token !== null,
   });
 
+  const fetchedProjects =
+    directory.isSuccess && directory.data.ok === true
+      ? directory.data.dto.projects
+      : null;
+
+  const restorableProject =
+    fetchedProjects !== null && autoRestoreCandidate !== null
+      ? fetchedProjects.find(
+          (project) =>
+            project.projectId === autoRestoreCandidate &&
+            project.lifecycle === "Open",
+        )
+      : undefined;
+
+  useEffect(() => {
+    if (fetchedProjects === null || autoRestoreCandidate === null) {
+      return;
+    }
+    if (restorableProject !== undefined) {
+      if (autoRestoredRef.current) return;
+      autoRestoredRef.current = true;
+      markProjectVisitedInSession();
+      session.setProjectId(restorableProject.projectId);
+      navigate(
+        { name: "workbench", projectId: restorableProject.projectId },
+        { replace: true },
+      );
+      return;
+    }
+    clearLastProjectId();
+  }, [autoRestoreCandidate, fetchedProjects, restorableProject, session]);
+
   const confirmedEmpty =
-    directory.isSuccess &&
-    directory.data.ok === true &&
-    directory.data.dto.projects.length === 0;
+    fetchedProjects !== null && fetchedProjects.length === 0;
   const hasExistingProjects =
-    directory.isSuccess &&
-    directory.data.ok === true &&
-    directory.data.dto.projects.length > 0;
-  const showInlineCreate = !hasExistingProjects || createExpanded;
+    fetchedProjects !== null && fetchedProjects.length > 0;
+  const isAutoRestoring = restorableProject !== undefined;
+  const showInlineCreate =
+    !isAutoRestoring && (confirmedEmpty || directory.isError || createExpanded);
 
   return (
     <div
@@ -73,7 +115,7 @@ export function BootstrapPage({
             <span className="text-caption text-subtle">
               {t("shell.projectDirectory.emptyAll")}
             </span>
-          ) : hasExistingProjects ? (
+          ) : hasExistingProjects && !isAutoRestoring ? (
             <Button
               type="button"
               variant={createExpanded ? "quiet" : "primary"}
@@ -92,30 +134,40 @@ export function BootstrapPage({
           ) : null}
         </div>
 
-        {showInlineCreate ? (
-          <div
-            key="inline-create"
-            className={
-              hasExistingProjects
-                ? "border-b border-solid border-border/60 pb-ui-4"
-                : undefined
-            }
-          >
-            {actor !== "" ? (
-              <CreateProjectForm
-                actor={actor}
-                token={session.token ?? undefined}
-                onSubmitted={onSubmitted}
-                embedded
-                quickStart={!hasExistingProjects}
-              />
-            ) : (
-              <Empty>{t("shell.bootstrap.missingActor")}</Empty>
-            )}
+        {isAutoRestoring ? (
+          <div role="status" aria-busy="true">
+            <Empty>{t("shell.route.confirmingProject")}</Empty>
           </div>
-        ) : null}
+        ) : (
+          <>
+            {showInlineCreate ? (
+              <div
+                key="inline-create"
+                className={
+                  hasExistingProjects
+                    ? "border-b border-solid border-border/60 pb-ui-4"
+                    : undefined
+                }
+              >
+                {actor !== "" ? (
+                  <CreateProjectForm
+                    actor={actor}
+                    token={session.token ?? undefined}
+                    onSubmitted={onSubmitted}
+                    embedded
+                    quickStart={!hasExistingProjects}
+                  />
+                ) : (
+                  <Empty>{t("shell.bootstrap.missingActor")}</Empty>
+                )}
+              </div>
+            ) : null}
 
-        {confirmedEmpty || directory.isError ? null : <ProjectDirectoryList />}
+            {confirmedEmpty || directory.isError ? null : (
+              <ProjectDirectoryList />
+            )}
+          </>
+        )}
       </section>
     </div>
   );

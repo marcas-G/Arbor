@@ -1,4 +1,5 @@
 import type {
+  AttentionRow,
   DependencyRes,
   Problem,
   TreeViewNode,
@@ -22,15 +23,16 @@ import {
 import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import { fetchView } from "../api/transport.js";
 import { Icon } from "../components/Icon.js";
-import {
-  resolveEnumLabel,
-  WORK_LIFECYCLE_MAP,
-  WORKSPACE_STATUS_MAP,
-} from "../i18n/enumMaps.js";
+import { resolveEnumLabel, WORKSPACE_STATUS_MAP } from "../i18n/enumMaps.js";
 import { useI18n } from "../i18n/I18nProvider.js";
 import { cn } from "../lib/utils.js";
 import { useSession } from "../session/SessionContext.js";
 import { deriveWorkspaceDotState, StudioStatusDot } from "./StudioStatusDot.js";
+import {
+  computeDirectAttentionMap,
+  type DirectWorkspaceAttention,
+  sumRootSubtreeActionRequired,
+} from "./workspaceAttention.js";
 
 const FULL_NODE_WIDTH = 252;
 const FULL_NODE_HEIGHT = 108;
@@ -41,6 +43,7 @@ export interface WorkspaceNodeData extends Record<string, unknown> {
   readonly node: TreeViewNode;
   readonly isRoot: boolean;
   readonly selected: boolean;
+  readonly directAttention: DirectWorkspaceAttention;
   readonly rankdir: "LR" | "TB";
   readonly nodeWidth: number;
   readonly nodeHeight: number;
@@ -52,6 +55,7 @@ type WorkspaceFlowNode = Node<WorkspaceNodeData, "workspaceNode">;
 
 export function computeTopologyLayout(input: {
   readonly nodes: ReadonlyArray<TreeViewNode>;
+  readonly attentionRows?: ReadonlyArray<AttentionRow> | undefined;
   readonly dependenciesByWorkspace: ReadonlyMap<
     string,
     ReadonlyArray<DependencyRes["rows"][number]>
@@ -71,6 +75,10 @@ export function computeTopologyLayout(input: {
   const compact = input.compact ?? false;
   const nodeWidth = compact ? COMPACT_NODE_WIDTH : FULL_NODE_WIDTH;
   const nodeHeight = compact ? COMPACT_NODE_HEIGHT : FULL_NODE_HEIGHT;
+  const directAttentionMap = computeDirectAttentionMap(
+    input.nodes,
+    input.attentionRows,
+  );
   const g = new graphlib.Graph();
   g.setGraph({
     rankdir,
@@ -175,6 +183,12 @@ export function computeTopologyLayout(input: {
         node,
         isRoot: node.parentWorkspaceId === null,
         selected: node.workspaceId === input.selectedWorkspaceId,
+        directAttention: directAttentionMap.get(String(node.workspaceId)) ?? {
+          directActionRequired: node.subtreeAttention.actionRequired,
+          directAttention: node.subtreeAttention.attention,
+          childActionRequired: 0,
+          childAttention: 0,
+        },
         rankdir,
         nodeWidth,
         nodeHeight,
@@ -193,6 +207,7 @@ function WorkspaceTopologyNode({ data }: NodeProps<WorkspaceFlowNode>) {
     node,
     isRoot,
     selected,
+    directAttention,
     rankdir,
     nodeWidth,
     nodeHeight,
@@ -202,22 +217,32 @@ function WorkspaceTopologyNode({ data }: NodeProps<WorkspaceFlowNode>) {
   const isExecuting = Boolean(
     node.isExecuting || node.currentWork?.activeExecution != null,
   );
+  const directActionCount = directAttention.directActionRequired;
+  const directAttnCount = directAttention.directAttention;
+  const childOnlyActionCount =
+    directActionCount === 0 ? directAttention.childActionRequired : 0;
   const dotState = deriveWorkspaceDotState({
     status: node.status,
     currentWorkStatus: node.currentWork?.status,
     activeExecutionPresent: isExecuting,
-    actionRequired: node.subtreeAttention.actionRequired,
-    attention: node.subtreeAttention.attention,
+    actionRequired: directActionCount,
+    attention: directAttnCount,
   });
   const statusLabel = isExecuting
     ? t("studio.railRunning")
-    : node.currentWork?.status === "Completed"
-      ? resolveEnumLabel(WORK_LIFECYCLE_MAP, "Completed", t).label
-      : resolveEnumLabel(WORKSPACE_STATUS_MAP, node.status, t).label;
-  const needsAction = node.subtreeAttention.actionRequired > 0;
-  const hasAttention = node.subtreeAttention.attention > 0;
+    : node.status === "retired"
+      ? resolveEnumLabel(WORKSPACE_STATUS_MAP, "retired", t).label
+      : t("studio.workspaceReadyStatus");
+  const needsAction = directActionCount > 0;
+  const hasAttention = directAttnCount > 0;
   const targetPos = rankdir === "TB" ? Position.Top : Position.Left;
   const sourcePos = rankdir === "TB" ? Position.Bottom : Position.Right;
+  const descriptionText =
+    node.responsibilitySummary ??
+    node.currentWork?.objective ??
+    (isExecuting
+      ? t("studio.workspaceExecutingHint")
+      : t("studio.graphNoObjective"));
 
   return (
     <div
@@ -263,10 +288,7 @@ function WorkspaceTopologyNode({ data }: NodeProps<WorkspaceFlowNode>) {
         </span>
 
         <span className="line-clamp-2 text-caption leading-[1.38] text-muted-foreground">
-          {node.currentWork?.objective ??
-            (isExecuting
-              ? t("studio.workspaceExecutingHint")
-              : t("studio.graphNoObjective"))}
+          {descriptionText}
         </span>
       </button>
 
@@ -275,24 +297,37 @@ function WorkspaceTopologyNode({ data }: NodeProps<WorkspaceFlowNode>) {
           {needsAction ? (
             <span className="font-medium text-attention">
               {t("views.workspace.actionRequiredBadge", {
-                count: node.subtreeAttention.actionRequired,
+                count: directActionCount,
               })}
             </span>
           ) : hasAttention ? (
             <span className="font-medium text-attention">
               {t("views.workspace.attentionBadge", {
-                count: node.subtreeAttention.attention,
+                count: directAttnCount,
               })}
             </span>
           ) : (
             <span
               className={cn(
+                "inline-flex items-center gap-1.5",
                 dotState === "running" || dotState === "completed"
                   ? "text-accent-foreground"
                   : "text-subtle",
               )}
             >
-              {statusLabel}
+              <span>{statusLabel}</span>
+              {childOnlyActionCount > 0 ? (
+                <span
+                  role="img"
+                  title={t("studio.railChildAttentionHint", {
+                    count: childOnlyActionCount,
+                  })}
+                  aria-label={t("studio.railChildAttentionHint", {
+                    count: childOnlyActionCount,
+                  })}
+                  className="size-1.5 shrink-0 rounded-full bg-attention"
+                />
+              ) : null}
             </span>
           )}
         </div>
@@ -430,6 +465,7 @@ const fetchWorkspaceDependencies = async (
 
 export function StudioTopologyCanvas({
   nodes,
+  attentionRows,
   selectedWorkspaceId,
   onSelectWorkspace,
   onDiveWorkspace,
@@ -437,6 +473,7 @@ export function StudioTopologyCanvas({
   className,
 }: {
   readonly nodes: ReadonlyArray<TreeViewNode>;
+  readonly attentionRows?: ReadonlyArray<AttentionRow> | undefined;
   readonly selectedWorkspaceId: string | null;
   readonly onSelectWorkspace: (workspaceId: string) => void;
   readonly onDiveWorkspace?: ((workspaceId: string) => void) | undefined;
@@ -478,6 +515,7 @@ export function StudioTopologyCanvas({
     () =>
       computeTopologyLayout({
         nodes,
+        attentionRows,
         dependenciesByWorkspace,
         selectedWorkspaceId,
         showDependencies: showDeps,
@@ -487,6 +525,7 @@ export function StudioTopologyCanvas({
         onDive: onDiveWorkspace,
       }),
     [
+      attentionRows,
       compactToolbar,
       dependenciesByWorkspace,
       nodes,
@@ -503,67 +542,70 @@ export function StudioTopologyCanvas({
       Boolean(node.isExecuting || node.currentWork?.activeExecution != null) ||
       node.status === "executing",
   ).length;
-  const totalActionRequired = nodes.reduce(
-    (sum, node) => sum + node.subtreeAttention.actionRequired,
-    0,
-  );
+  const totalActionRequired = sumRootSubtreeActionRequired(nodes);
 
   return (
     <div
       className={cn(
-        "flex min-h-[20rem] min-w-0 flex-1 flex-col overflow-hidden bg-background",
+        "flex h-full min-h-[240px] w-full min-w-0 flex-1 flex-col overflow-hidden bg-background",
         className,
       )}
       data-testid="studio-topology-canvas"
     >
-      <div ref={canvasContainerRef} className="relative min-h-[18rem] flex-1">
-        {nodes.length > 1 ? (
-          <>
-            <div className="pointer-events-auto absolute top-3 left-3 z-10 flex flex-wrap items-center gap-1.5">
-              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-solid border-border/65 bg-card/90 px-2.5 py-1 text-caption text-muted-foreground shadow-card backdrop-blur-xs hover:text-foreground focus-within:ring-2 focus-within:ring-ring/30">
-                <input
-                  type="checkbox"
-                  checked={showDeps}
-                  onChange={(event) => setShowDeps(event.target.checked)}
-                  className="accent-[var(--arbor-leaf)]"
-                />
-                <span>{t("studio.graphShowDeps")}</span>
-              </label>
-              <button
-                type="button"
-                onClick={() =>
-                  setRankdir((prev) => (prev === "LR" ? "TB" : "LR"))
-                }
-                aria-label={
-                  rankdir === "LR"
-                    ? t("studio.graphLayoutVertical")
-                    : t("studio.graphLayoutHorizontal")
-                }
-                className="arbor-ui-ease inline-flex cursor-pointer items-center gap-1 rounded-md border border-solid border-border/65 bg-card/90 px-2.5 py-1 font-sans text-caption text-muted-foreground shadow-card backdrop-blur-xs hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
-              >
-                <Icon name="swap" size={11} />
-                <span>
-                  {rankdir === "LR"
-                    ? t("studio.graphLayoutHorizontal")
-                    : t("studio.graphLayoutVertical")}
-                </span>
-              </button>
-            </div>
-            <div className="pointer-events-none absolute top-3 right-3 z-10 inline-flex items-center gap-2 rounded-md border border-solid border-border/65 bg-card/90 px-2.5 py-1 font-mono text-caption text-muted-foreground shadow-card backdrop-blur-xs tabular-nums">
+      {nodes.length > 1 ? (
+        <div
+          data-testid="topology-toolbar"
+          className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-0 border-b border-solid border-border/55 bg-background/95 px-3 py-1.5"
+        >
+          <div className="flex flex-wrap items-center gap-1.5">
+            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-solid border-border/65 bg-card/90 px-2.5 py-1 text-caption text-muted-foreground shadow-card hover:text-foreground focus-within:ring-2 focus-within:ring-ring/30">
+              <input
+                type="checkbox"
+                checked={showDeps}
+                onChange={(event) => setShowDeps(event.target.checked)}
+                className="accent-[var(--arbor-leaf)]"
+              />
+              <span>{t("studio.graphShowDeps")}</span>
+            </label>
+            <button
+              type="button"
+              onClick={() =>
+                setRankdir((prev) => (prev === "LR" ? "TB" : "LR"))
+              }
+              aria-label={
+                rankdir === "LR"
+                  ? t("studio.graphLayoutVertical")
+                  : t("studio.graphLayoutHorizontal")
+              }
+              className="arbor-ui-ease inline-flex cursor-pointer items-center gap-1 rounded-md border border-solid border-border/65 bg-card/90 px-2.5 py-1 font-sans text-caption text-muted-foreground shadow-card hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+            >
+              <Icon name="swap" size={11} />
               <span>
-                {t("studio.graphRunningCount", {
-                  running: runningCount,
-                  total: nodes.length,
-                })}
+                {rankdir === "LR"
+                  ? t("studio.graphLayoutHorizontal")
+                  : t("studio.graphLayoutVertical")}
               </span>
-              {totalActionRequired > 0 ? (
-                <span className="font-semibold text-attention">
-                  · {totalActionRequired} {t("studio.graphNeedsAction")}
-                </span>
-              ) : null}
-            </div>
-          </>
-        ) : null}
+            </button>
+          </div>
+          <div className="inline-flex items-center gap-2 rounded-md border border-solid border-border/65 bg-card/90 px-2.5 py-1 font-mono text-caption text-muted-foreground shadow-card tabular-nums">
+            <span>
+              {t("studio.graphRunningCount", {
+                running: runningCount,
+                total: nodes.length,
+              })}
+            </span>
+            {totalActionRequired > 0 ? (
+              <span className="font-semibold text-attention">
+                · {totalActionRequired} {t("studio.graphNeedsAction")}
+              </span>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+      <div
+        ref={canvasContainerRef}
+        className="relative h-full min-h-[240px] w-full flex-1"
+      >
         <ReactFlowProvider>
           <ReactFlow
             nodes={flowNodes}
@@ -578,7 +620,7 @@ export function StudioTopologyCanvas({
             fitViewOptions={{ padding: 0.16, maxZoom: 1.0 }}
             minZoom={0.2}
             maxZoom={1.5}
-            proOptions={{ hideAttribution: true }}
+            proOptions={{ hideAttribution: false }}
             className="arbor-studio-flow"
           >
             <Background

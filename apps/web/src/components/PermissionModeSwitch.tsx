@@ -52,22 +52,11 @@ const isPermissionMode = (value: unknown): value is PermissionMode =>
 export function resolveWorkspacePermissionMode(
   detail?: WorkspaceDetailRes | null,
 ): PermissionMode {
-  if (detail != null && typeof detail === "object") {
-    const projected: unknown = Reflect.get(detail, "permissionMode");
-    if (isPermissionMode(projected)) {
-      return projected;
-    }
+  if (detail != null && isPermissionMode(detail.permissionMode)) {
+    return detail.permissionMode;
   }
   const current = detail?.workspaceSandboxAuthorization?.current;
-  if (
-    current !== null &&
-    current !== undefined &&
-    typeof current === "object"
-  ) {
-    const authMode: unknown = Reflect.get(current, "permissionMode");
-    if (isPermissionMode(authMode)) {
-      return authMode;
-    }
+  if (current !== null && current !== undefined) {
     if (current.state === "Revoked") {
       return "Plan";
     }
@@ -85,15 +74,8 @@ function resolveProjectedCeiling(
   if (explicitCeiling !== undefined) {
     return explicitCeiling;
   }
-  if (detail != null && typeof detail === "object") {
-    const permissionCeiling: unknown = Reflect.get(detail, "permissionCeiling");
-    if (isPermissionMode(permissionCeiling)) {
-      return permissionCeiling;
-    }
-    const ceiling: unknown = Reflect.get(detail, "ceilingMode");
-    if (isPermissionMode(ceiling)) {
-      return ceiling;
-    }
+  if (detail != null && isPermissionMode(detail.permissionCeiling)) {
+    return detail.permissionCeiling;
   }
   return undefined;
 }
@@ -143,7 +125,7 @@ export function PermissionModeSwitch({
   const detail = providedDetail ?? detailQuery.data;
   const modeQuery = useQuery({
     queryKey: ["workspace-permission-mode", workspaceId],
-    staleTime: 0,
+    staleTime: 15_000,
     enabled:
       session !== null && session.token !== null && queryClient !== undefined,
     queryFn: ({ signal }: { readonly signal: AbortSignal }) =>
@@ -361,7 +343,7 @@ export function PermissionModeSwitch({
           aria-label={t(
             "governance.permissionsSelfHeal.permissionMode.groupAriaLabel",
           )}
-          className="arbor-segmented m-0 inline-flex flex-wrap items-center gap-0.5 rounded-md border-0 bg-transparent p-0.5 transition-colors hover:bg-surface-subtle/60"
+          className="arbor-segmented m-0 inline-flex flex-wrap items-center gap-0.5 rounded-lg border border-solid border-border/75 bg-surface-subtle/75 p-0.5"
         >
           {PERMISSION_MODES.map((mode) => {
             const checked = activeMode === mode;
@@ -389,12 +371,12 @@ export function PermissionModeSwitch({
                 onClick={() => requestModeSelect(mode)}
                 onKeyDown={(event) => handleKeyDown(event, mode)}
                 className={cn(
-                  "arbor-ui-ease inline-flex min-h-6 min-w-11 cursor-pointer items-center justify-center gap-1 rounded-sm border border-solid px-2 py-0.5 font-sans text-caption transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-40",
+                  "arbor-ui-ease inline-flex min-h-6 min-w-12 cursor-pointer items-center justify-center gap-1 rounded-md border border-solid px-2.5 py-0.5 font-sans text-caption transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-40",
                   checked
                     ? mode === "Bypass"
-                      ? "border-attention/25 bg-[color-mix(in_srgb,var(--arbor-attention)_12%,transparent)] font-medium text-attention"
-                      : "border-transparent bg-surface-subtle font-medium text-foreground"
-                    : "border-transparent bg-transparent font-normal text-subtle hover:bg-surface-subtle/60 hover:text-foreground",
+                      ? "border-attention/35 bg-[color-mix(in_srgb,var(--arbor-attention)_14%,var(--arbor-surface))] font-medium text-attention shadow-card"
+                      : "border-border/75 bg-card font-medium text-foreground shadow-card"
+                    : "border-transparent bg-transparent font-normal text-muted-foreground hover:bg-card/60 hover:text-foreground",
                 )}
               >
                 <span>{modeLabel(mode, t)}</span>

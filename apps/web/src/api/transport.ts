@@ -152,6 +152,9 @@ export interface ProjectDirectoryEntry {
   readonly rootWorkspaceId: string;
   readonly revision: number;
   readonly updatedAt: string;
+  readonly lastActivityAt?: string | null;
+  readonly activeWorkspaceCount?: number;
+  readonly pendingAttentionCount?: number;
   readonly resourceSource:
     | {
         readonly _tag: "Profile";

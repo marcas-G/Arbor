@@ -22,6 +22,7 @@ export function ProjectRouteContent({
   const session = useSession();
   const directory = useQuery({
     queryKey: ["project-directory"],
+    staleTime: 30_000,
     queryFn: ({ signal }) =>
       fetchProjectDirectory({
         token: session.token,
@@ -32,8 +33,6 @@ export function ProjectRouteContent({
         return outcome;
       }),
     enabled: session.token !== null,
-    staleTime: 0,
-    refetchOnMount: "always",
   });
 
   const projectExists =

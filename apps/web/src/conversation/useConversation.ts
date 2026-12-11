@@ -81,32 +81,55 @@ const toMessage = (
 
 export const MAX_CONVERSATION_PAGES = 10;
 
+export const conversationTranscriptQueryKey = (workspaceId: string) =>
+  ["view", "transcript", "conversation", workspaceId] as const;
+
+export const buildConversationTranscriptQueryOptions = (
+  workspaceId: string,
+  token: string | null,
+  onUnauthenticated?:
+    | ((problem: import("@arbor/api-contracts").Problem) => void)
+    | undefined,
+) => ({
+  queryKey: conversationTranscriptQueryKey(workspaceId),
+  initialPageParam: undefined as string | undefined,
+  maxPages: MAX_CONVERSATION_PAGES,
+  queryFn: ({
+    pageParam,
+    signal,
+  }: {
+    readonly pageParam: string | undefined;
+    readonly signal: AbortSignal;
+  }) =>
+    fetchView(
+      "transcript",
+      {
+        workspaceId: workspaceId as never,
+        limit: 50,
+        conversationOnly: true,
+        ...(pageParam === undefined ? {} : { cursor: pageParam }),
+      },
+      { token, signal, onUnauthenticated },
+    ).then((outcome) => {
+      if (!outcome.ok) {
+        throw outcome.problem;
+      }
+      return outcome.dto as TranscriptRes;
+    }),
+  getNextPageParam: (page: TranscriptRes) => page.nextCursor,
+});
+
 /** Root-first pages return newest history. Reversing the loaded page sequence
  * produces one chronological list without locally changing any entry. */
 export const useConversation = (workspaceId: string) => {
   const { token, reportUnauthenticated } = useSession();
   const transcript = useInfiniteQuery({
-    queryKey: ["view", "transcript", "conversation", workspaceId],
+    ...buildConversationTranscriptQueryOptions(
+      workspaceId,
+      token,
+      reportUnauthenticated,
+    ),
     enabled: token !== null,
-    initialPageParam: undefined as string | undefined,
-    maxPages: MAX_CONVERSATION_PAGES,
-    queryFn: ({ pageParam, signal }) =>
-      fetchView(
-        "transcript",
-        {
-          workspaceId: workspaceId as never,
-          limit: 50,
-          conversationOnly: true,
-          ...(pageParam === undefined ? {} : { cursor: pageParam }),
-        },
-        { token, signal, onUnauthenticated: reportUnauthenticated },
-      ).then((outcome) => {
-        if (!outcome.ok) {
-          throw outcome.problem;
-        }
-        return outcome.dto as TranscriptRes;
-      }),
-    getNextPageParam: (page) => page.nextCursor,
   });
 
   const messages = useMemo(() => {

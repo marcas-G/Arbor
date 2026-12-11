@@ -4,14 +4,46 @@ import { requestModelSetupDialog } from "../api/modelConfigurationEvents.js";
 import { navigate, type Route } from "../api/router.js";
 import { fetchProjectDirectory } from "../api/transport.js";
 import { useI18n } from "../i18n/I18nProvider.js";
+import type { TranslateFn } from "../i18n/types.js";
 import { cn } from "../lib/utils.js";
+import { writeLastProjectId } from "../pages/bootstrap/lastProjectPreference.js";
 import { useSession } from "../session/SessionContext.js";
 import { Button } from "./Button.js";
 import { Empty } from "./Empty.js";
 import { Icon } from "./Icon.js";
-import { TimeText } from "./TimeText.js";
 import { Checkbox } from "./ui/checkbox.js";
 import { Input } from "./ui/input.js";
+
+function formatRelativeActivity(
+  iso: string,
+  locale: string,
+  t: TranslateFn,
+): string {
+  const millis = Date.parse(iso);
+  if (!Number.isFinite(millis)) return iso;
+  const diffSec = Math.floor((Date.now() - millis) / 1000);
+  if (diffSec >= 0 && diffSec < 60) {
+    return t("studio.timeJustNow");
+  }
+  if (diffSec >= 60 && diffSec < 3600) {
+    return t("studio.timeMinutesAgo", { count: Math.floor(diffSec / 60) });
+  }
+  if (diffSec >= 3600 && diffSec < 86_400) {
+    return t("studio.timeHoursAgo", { count: Math.floor(diffSec / 3600) });
+  }
+  if (diffSec >= 86_400 && diffSec < 86_400 * 7) {
+    return t("studio.timeDaysAgo", { count: Math.floor(diffSec / 86_400) });
+  }
+  const intlLocale = locale === "zh-CN" ? "zh-CN" : "en-US";
+  return new Date(millis).toLocaleDateString(intlLocale, {
+    month: "short",
+    day: "numeric",
+    year:
+      new Date(millis).getFullYear() === new Date().getFullYear()
+        ? undefined
+        : "numeric",
+  });
+}
 
 export function ProjectDirectoryList({
   currentProjectId,
@@ -20,7 +52,7 @@ export function ProjectDirectoryList({
   readonly currentProjectId?: string | undefined;
   readonly onNavigate?: (() => void) | undefined;
 }) {
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
   const session = useSession();
   const filterInputId = useId();
   const [filterText, setFilterText] = useState("");
@@ -48,6 +80,7 @@ export function ProjectDirectoryList({
   };
   const directory = useQuery({
     queryKey: ["project-directory"],
+    staleTime: 30_000,
     queryFn: ({ signal }) =>
       fetchProjectDirectory({
         token: session.token,
@@ -71,6 +104,7 @@ export function ProjectDirectoryList({
         .includes(filterText.trim().toLocaleLowerCase()),
   );
   const openRoute = (route: Route): void => {
+    writeLastProjectId(route.projectId);
     session.setProjectId(route.projectId);
     onNavigate?.();
     navigate(route);
@@ -198,11 +232,40 @@ export function ProjectDirectoryList({
                             {t("shell.projectDirectory.lifecycleArchived")}
                           </span>
                         ) : null}
+                        {typeof project.activeWorkspaceCount === "number" ? (
+                          <span className="shrink-0 rounded-sm bg-surface-subtle px-1.5 py-0 font-mono text-caption text-muted-foreground tabular-nums">
+                            {t("studio.projectWorkspaceCount", {
+                              count: project.activeWorkspaceCount,
+                            })}
+                          </span>
+                        ) : null}
+                        {typeof project.pendingAttentionCount === "number" &&
+                        project.pendingAttentionCount > 0 ? (
+                          <span
+                            data-testid="project-pending-attention-badge"
+                            className="shrink-0 rounded-sm bg-[color-mix(in_srgb,var(--arbor-attention)_14%,transparent)] px-1.5 py-0 font-mono text-caption font-medium text-attention tabular-nums"
+                          >
+                            {t("studio.projectPendingAttention", {
+                              count: project.pendingAttentionCount,
+                            })}
+                          </span>
+                        ) : null}
                       </span>
-                      {project.updatedAt ? (
+                      {project.lastActivityAt || project.updatedAt ? (
                         <span className="shrink-0 text-caption text-subtle">
-                          {t("shell.projectDirectory.updatedAt")}{" "}
-                          <TimeText iso={project.updatedAt} />
+                          <time
+                            dateTime={
+                              project.lastActivityAt ?? project.updatedAt
+                            }
+                            title={project.lastActivityAt ?? project.updatedAt}
+                            className="font-mono tabular-nums"
+                          >
+                            {formatRelativeActivity(
+                              project.lastActivityAt ?? project.updatedAt,
+                              locale,
+                              t,
+                            )}
+                          </time>
                         </span>
                       ) : null}
                     </span>
@@ -231,10 +294,8 @@ export function ProjectDirectoryList({
                       className="arbor-ui-ease grid h-7 w-7 cursor-pointer place-items-center rounded-md border-0 bg-transparent text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:outline-2 focus-visible:outline-ring"
                       onClick={() =>
                         openRoute({
-                          name: "workspace",
+                          name: "workbench",
                           projectId: project.projectId,
-                          workspaceId: project.rootWorkspaceId,
-                          tab: "conversation",
                         })
                       }
                     >

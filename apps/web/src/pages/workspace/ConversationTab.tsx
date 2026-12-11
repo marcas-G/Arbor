@@ -1,4 +1,7 @@
-import type { ClarificationRequestDto } from "@arbor/api-contracts";
+import type {
+  ClarificationRequestDto,
+  ToolProposalDetails,
+} from "@arbor/api-contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { VirtuosoHandle } from "react-virtuoso";
@@ -12,10 +15,10 @@ import {
 } from "../../commands/forms/SubmitHumanMessageForm.js";
 import { useCommandSubmission } from "../../commands/useCommandSubmission.js";
 import { Button } from "../../components/Button.js";
-import { Empty } from "../../components/Empty.js";
 import { Icon } from "../../components/Icon.js";
 import { ClarificationCard } from "../../conversation/ClarificationCard.js";
 import { InlineApprovalCard } from "../../conversation/InlineApprovalCard.js";
+import { resolveProposalDetailsFromTool } from "../../conversation/ToolCallDetailView.js";
 import {
   type ConversationMessage,
   useConversation,
@@ -50,7 +53,7 @@ function ConversationListHeader({
 }
 
 function ConversationListFooter() {
-  return <div className="pb-2" aria-hidden="true" />;
+  return <div className="pb-12" aria-hidden="true" />;
 }
 
 function usePrefersReducedMotion(): boolean {
@@ -120,7 +123,6 @@ export function ConversationTab({
   const canInteract = activeWorkspaceNode !== undefined && !isRetired;
   const virtuosoRef = useRef<VirtuosoHandle>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
-  const pinnedWorkspaceRef = useRef<string | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [atBottomByWorkspace, setAtBottomByWorkspace] = useState<{
@@ -133,6 +135,40 @@ export function ConversationTab({
       : true;
   const prefersReducedMotion = usePrefersReducedMotion();
   const conversation = useConversation(workspaceId);
+
+  const childWelcomeDetail = useViewQuery(
+    "workspace-detail",
+    !isRoot &&
+      activeWorkspaceNode !== undefined &&
+      !conversation.loadingHistory &&
+      conversation.messages.length === 0
+      ? { workspaceId: workspaceId as never }
+      : null,
+  );
+  const childWelcomePurpose =
+    activeWorkspaceNode?.responsibilitySummary ??
+    childWelcomeDetail.data?.responsibility?.purpose;
+  const childAllowedWriteGlobs =
+    childWelcomeDetail.data?.responsibilityScope?.allowedWriteGlobs ??
+    childWelcomeDetail.data?.responsibility?.includes ??
+    [];
+
+  const proposalDetailsByKey = useMemo(() => {
+    const map = new Map<string, ToolProposalDetails>();
+    for (const msg of conversation.messages) {
+      for (const tool of msg.trace?.toolCalls ?? []) {
+        const details = resolveProposalDetailsFromTool(tool);
+        if (details === undefined) continue;
+        if (details.proposalId) {
+          map.set(details.proposalId, details);
+        }
+        if (details.workspaceName) {
+          map.set(`name:${details.workspaceName}`, details);
+        }
+      }
+    }
+    return map;
+  }, [conversation.messages]);
 
   const normalizedSearch = searchQuery.trim().toLowerCase();
   const displayedMessages = useMemo(() => {
@@ -159,23 +195,6 @@ export function ConversationTab({
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
-
-  useEffect(() => {
-    if (
-      conversation.messages.length === 0 ||
-      pinnedWorkspaceRef.current === workspaceId
-    ) {
-      return;
-    }
-    pinnedWorkspaceRef.current = workspaceId;
-    queueMicrotask(() => {
-      virtuosoRef.current?.scrollToIndex({
-        index: conversation.messages.length - 1,
-        align: "end",
-        behavior: "auto",
-      });
-    });
-  }, [conversation.messages.length, workspaceId]);
 
   const virtuosoComponents = useMemo(
     () => ({
@@ -324,9 +343,7 @@ export function ConversationTab({
     <div
       className={cn(
         "flex min-h-0 min-w-0 flex-1 flex-col",
-        flush
-          ? ""
-          : "rounded-md border border-solid border-border bg-card overflow-hidden",
+        flush ? "" : "rounded-md border border-solid border-border bg-card",
       )}
     >
       {isRoot ? (
@@ -379,8 +396,20 @@ export function ConversationTab({
         </div>
       ) : null}
       {conversation.loadingHistory && conversation.messages.length === 0 ? (
-        <div className="flex-1 p-ui-4">
-          <Empty>{t("views.loading")}</Empty>
+        <div
+          className="flex flex-1 flex-col justify-end px-ui-4 py-6"
+          role="status"
+          aria-busy="true"
+          data-testid="conversation-loading-skeleton"
+        >
+          <div className="mx-auto flex w-full max-w-[43.75rem] flex-col gap-4">
+            <div className="h-10 w-2/5 rounded-xl bg-surface-subtle/80 motion-safe:animate-pulse" />
+            <div className="flex flex-col gap-2">
+              <div className="h-4 w-24 rounded bg-surface-subtle/80 motion-safe:animate-pulse" />
+              <div className="h-16 w-4/5 rounded-xl bg-surface-subtle/70 motion-safe:animate-pulse" />
+            </div>
+            <span className="sr-only">{t("views.loading")}</span>
+          </div>
         </div>
       ) : conversation.historyError !== null &&
         (conversation.historyError as { readonly code?: string }).code !==
@@ -409,8 +438,30 @@ export function ConversationTab({
               ) : null}
             </div>
             <p className="m-0 max-w-[54ch] text-body leading-relaxed text-muted-foreground">
-              {t("studio.streamEmptyHint")}
+              {!isRoot && childWelcomePurpose
+                ? childWelcomePurpose
+                : t("studio.streamEmptyHint")}
             </p>
+            {!isRoot && childAllowedWriteGlobs.length > 0 ? (
+              <div
+                data-testid="child-welcome-write-scope"
+                className="flex flex-col gap-1.5 rounded-lg border border-solid border-border/65 bg-card/80 px-3 py-2 text-caption"
+              >
+                <span className="font-medium text-subtle">
+                  {t("studio.childWelcomeScopeLabel")}
+                </span>
+                <div className="flex flex-wrap gap-1">
+                  {childAllowedWriteGlobs.map((glob) => (
+                    <code
+                      key={glob}
+                      className="rounded-xs border border-solid border-border/70 bg-surface-subtle px-1.5 py-0.5 font-mono text-caption text-foreground"
+                    >
+                      {glob}
+                    </code>
+                  ))}
+                </div>
+              </div>
+            ) : null}
             {canInteract ? (
               <div className="flex flex-wrap items-center gap-2 pt-1">
                 {(isRoot
@@ -447,6 +498,7 @@ export function ConversationTab({
       ) : (
         <div className="relative flex min-h-24 flex-1 flex-col">
           <Virtuoso
+            key={workspaceId}
             ref={virtuosoRef}
             className="min-h-0 flex-1 overflow-x-hidden overscroll-contain"
             style={{ overflowX: "hidden" }}
@@ -454,6 +506,7 @@ export function ConversationTab({
             context={virtuosoContext}
             computeItemKey={(_, message) => message.key}
             initialTopMostItemIndex={Math.max(0, displayedMessages.length - 1)}
+            alignToBottom
             followOutput={prefersReducedMotion ? "auto" : "smooth"}
             atBottomStateChange={(next) =>
               setAtBottomByWorkspace({ workspaceId, atBottom: next })
@@ -490,27 +543,33 @@ export function ConversationTab({
             )}
           />
           {!atBottom ? (
-            <Button
-              variant="quiet"
-              type="button"
-              className="absolute right-4 bottom-3 z-10 min-h-8 min-w-8 rounded-full border border-solid border-border/70 bg-card/95 p-0 text-foreground shadow-float backdrop-blur-xs hover:bg-accent"
-              aria-label={t("views.conversationTab.scrollToBottom")}
-              title={t("views.conversationTab.scrollToBottom")}
-              onClick={() => {
-                virtuosoRef.current?.scrollToIndex({
-                  index: Math.max(0, displayedMessages.length - 1),
-                  align: "end",
-                  behavior: prefersReducedMotion ? "auto" : "smooth",
-                });
-              }}
-            >
-              <Icon name="arrow-down" size={15} />
-            </Button>
+            <div className="pointer-events-none absolute right-0 bottom-2 left-0 z-10 flex justify-center">
+              <Button
+                variant="quiet"
+                type="button"
+                className="pointer-events-auto min-h-8 min-w-8 rounded-full border border-solid border-border/75 bg-card/95 p-0 text-foreground shadow-float backdrop-blur-xs hover:bg-accent"
+                aria-label={t("views.conversationTab.scrollToBottom")}
+                title={t("views.conversationTab.scrollToBottom")}
+                onClick={() => {
+                  virtuosoRef.current?.scrollToIndex({
+                    index: Math.max(0, displayedMessages.length - 1),
+                    align: "end",
+                    behavior: prefersReducedMotion ? "auto" : "smooth",
+                  });
+                }}
+              >
+                <Icon name="arrow-down" size={15} />
+              </Button>
+            </div>
           ) : null}
         </div>
       )}
       <div className="arbor-thin-scroll mx-auto max-h-[42vh] w-full max-w-[43.75rem] shrink-0 overflow-y-auto px-ui-4 empty:hidden">
-        <InlineApprovalCard projectId={projectId} workspaceId={workspaceId} />
+        <InlineApprovalCard
+          projectId={projectId}
+          workspaceId={workspaceId}
+          proposalDetailsByKey={proposalDetailsByKey}
+        />
         {clarifications.map((req) => (
           <ClarificationCard
             key={req.requestId}

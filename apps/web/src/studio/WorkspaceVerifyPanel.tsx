@@ -11,15 +11,23 @@ import { Button } from "../components/Button.js";
 import { Empty } from "../components/Empty.js";
 import { Icon } from "../components/Icon.js";
 import { MonoText } from "../components/MonoText.js";
+import { SegmentedControl } from "../components/SegmentedControl.js";
 import {
   resolveEnumLabel,
   VERIFICATION_VERDICT_MAP,
 } from "../i18n/enumMaps.js";
 import { useI18n } from "../i18n/I18nProvider.js";
+import type { TranslateFn } from "../i18n/types.js";
 import { ProblemCard } from "../problems/ProblemCard.js";
 import { useSession } from "../session/SessionContext.js";
 import type { Tone } from "../tokens.js";
 import { TimeText } from "../views/shared.js";
+
+const QUICK_VERIFY_COMMANDS = [
+  "pnpm typecheck",
+  "pnpm lint",
+  "pnpm test",
+] as const;
 
 const verdictTone = (status: WorkspaceVerifyRes["status"]): Tone => {
   switch (status) {
@@ -32,6 +40,97 @@ const verdictTone = (status: WorkspaceVerifyRes["status"]): Tone => {
   }
 };
 
+function localizeVerifySummary(
+  report: WorkspaceVerifyRes,
+  t: TranslateFn,
+): string {
+  const changedCount = Array.isArray(report.changedPaths)
+    ? report.changedPaths.length
+    : 0;
+  const code =
+    typeof report.summaryCode === "string"
+      ? report.summaryCode.toLowerCase()
+      : undefined;
+  if (code) {
+    if (code === "verify.none" || code === "verify.not_run") {
+      return t("studio.workspaceVerifySummaryNone");
+    }
+    if (code === "verify.pass" || code === "verify.snapshot_pass") {
+      return report.command !== null && report.command !== undefined
+        ? t("studio.workspaceVerifySummaryCommandPass", {
+            count: changedCount,
+          })
+        : changedCount === 0
+          ? t("studio.workspaceVerifySummarySnapshotPassClean")
+          : t("studio.workspaceVerifySummarySnapshotPassChanged", {
+              count: changedCount,
+            });
+    }
+    if (code === "verify.fail" || code === "verify.command_failed") {
+      return t("studio.workspaceVerifySummaryCommandFail", {
+        code: report.exitCode ?? -1,
+      });
+    }
+    if (code === "verify.timeout") {
+      return t("studio.workspaceVerifySummaryCommandTimeout");
+    }
+    if (code === "verify.sandbox_unavailable") {
+      return t("studio.workspaceVerifySummarySandboxUnavailable");
+    }
+    if (code === "verify.concurrent_change") {
+      return t("studio.workspaceVerifySummarySnapshotConcurrent");
+    }
+    if (code === "verify.prep_failed") {
+      return t("studio.workspaceVerifySummaryPrepFailed");
+    }
+  }
+
+  const raw = typeof report.summary === "string" ? report.summary.trim() : "";
+  if (
+    raw === "" ||
+    raw === "No verification has been run for this workspace yet."
+  ) {
+    return t("studio.workspaceVerifySummaryNone");
+  }
+  if (raw.startsWith("Isolated temporary-copy snapshot check passed (clean")) {
+    return t("studio.workspaceVerifySummarySnapshotPassClean");
+  }
+  if (raw.startsWith("Isolated temporary-copy snapshot check passed")) {
+    return t("studio.workspaceVerifySummarySnapshotPassChanged", {
+      count: changedCount,
+    });
+  }
+  if (raw.startsWith("Workspace files changed concurrently")) {
+    return t("studio.workspaceVerifySummarySnapshotConcurrent");
+  }
+  if (
+    raw.includes("sandbox tuple unavailable") ||
+    raw.includes("sandbox command runner is unavailable") ||
+    raw.includes("sandbox verification runner unavailable")
+  ) {
+    return t("studio.workspaceVerifySummarySandboxUnavailable");
+  }
+  if (raw.startsWith("Verification command timed out")) {
+    return t("studio.workspaceVerifySummaryCommandTimeout");
+  }
+  if (
+    raw.startsWith("Verification command passed in isolated temporary copy")
+  ) {
+    return t("studio.workspaceVerifySummaryCommandPass", {
+      count: changedCount,
+    });
+  }
+  if (raw.startsWith("Verification command failed with exit code")) {
+    return t("studio.workspaceVerifySummaryCommandFail", {
+      code: report.exitCode ?? -1,
+    });
+  }
+  if (raw.startsWith("Isolated temporary-copy preparation failed")) {
+    return t("studio.workspaceVerifySummaryPrepFailed");
+  }
+  return raw;
+}
+
 export function WorkspaceVerifyPanel({
   workspaceId,
   disabled = false,
@@ -42,6 +141,7 @@ export function WorkspaceVerifyPanel({
   const { t } = useI18n();
   const { token, reportUnauthenticated } = useSession();
   const queryClient = useQueryClient();
+  const [mode, setMode] = useState<"agent" | "command">("agent");
   const [command, setCommand] = useState("");
   const [running, setRunning] = useState(false);
   const [lastRunResult, setLastRunResult] = useState<WorkspaceVerifyRes | null>(
@@ -63,15 +163,19 @@ export function WorkspaceVerifyPanel({
       ),
   });
 
-  const executeVerify = async (): Promise<void> => {
+  const executeVerify = async (commandOverride?: string): Promise<void> => {
     if (running || disabled || token === null) return;
     setRunning(true);
     setRunError(null);
     try {
-      const trimmed = command.trim();
+      const trimmed = (commandOverride ?? command).trim();
+      const effectiveMode: "agent" | "command" =
+        mode === "command" || trimmed.length > 0 ? "command" : "agent";
       const result = await runWorkspaceVerification(
         workspaceId,
-        trimmed.length > 0 ? { command: trimmed } : {},
+        effectiveMode === "command" && trimmed.length > 0
+          ? { mode: "command", command: trimmed }
+          : { mode: "agent" },
         token,
         reportUnauthenticated,
       );
@@ -92,10 +196,26 @@ export function WorkspaceVerifyPanel({
   };
 
   const report = lastRunResult ?? verifyQuery.data;
+  const reportChangedPaths = Array.isArray(report?.changedPaths)
+    ? report.changedPaths
+    : [];
+  const reportOutput = typeof report?.output === "string" ? report.output : "";
   const verdictLabel =
     report === undefined
       ? null
-      : resolveEnumLabel(VERIFICATION_VERDICT_MAP, report.status, t).label;
+      : resolveEnumLabel(
+          VERIFICATION_VERDICT_MAP,
+          report.status ?? "Unknown",
+          t,
+        ).label;
+  const localizedSummary =
+    report === undefined ? null : localizeVerifySummary(report, t);
+
+  const canRun =
+    !disabled &&
+    !running &&
+    token !== null &&
+    (mode === "agent" || command.trim().length > 0);
 
   return (
     <section
@@ -103,42 +223,80 @@ export function WorkspaceVerifyPanel({
       data-testid="workspace-verify-panel"
       className="flex flex-col gap-3 rounded-md border border-solid border-border/65 bg-card p-3 text-caption shadow-card"
     >
-      <div className="flex flex-col gap-0.5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <strong className="font-sans text-small font-semibold text-foreground">
           {t("studio.workspaceVerifyHeading")}
         </strong>
-        <span className="text-caption text-muted-foreground">
-          {t("studio.workspaceVerifyHint")}
-        </span>
+        <SegmentedControl<"agent" | "command">
+          ariaLabel={t("studio.workspaceVerifyModeAria")}
+          size="sm"
+          value={mode}
+          onChange={setMode}
+          options={[
+            { value: "agent", label: t("studio.workspaceVerifyModeAgent") },
+            { value: "command", label: t("studio.workspaceVerifyModeCommand") },
+          ]}
+        />
       </div>
 
-      <form
-        onSubmit={handleSubmit}
-        className="flex flex-wrap items-center gap-2"
-      >
-        <input
-          type="text"
-          aria-label={t("studio.workspaceVerifyCommandLabel")}
-          placeholder={t("studio.workspaceVerifyCommandPlaceholder")}
-          value={command}
-          disabled={disabled || running}
-          onChange={(event) => setCommand(event.target.value)}
-          className="min-w-40 flex-1 rounded-md border border-solid border-border/75 bg-background px-2.5 py-1.5 font-mono text-caption text-foreground placeholder:font-sans placeholder:text-subtle focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50"
-        />
-        <Button
-          type="submit"
-          variant="primary"
-          disabled={disabled || running || token === null}
-          loading={running}
-          className="shrink-0"
-        >
-          <Icon name="shield" size={12} />
-          <span>
-            {running
-              ? t("studio.workspaceVerifyRunning")
-              : t("studio.workspaceVerifyRun")}
-          </span>
-        </Button>
+      <span className="text-caption text-muted-foreground">
+        {mode === "agent"
+          ? t("studio.workspaceVerifyAgentHint")
+          : t("studio.workspaceVerifyCommandHint")}
+      </span>
+
+      <form onSubmit={handleSubmit} className="flex flex-col gap-2">
+        {mode === "command" ? (
+          <input
+            type="text"
+            aria-label={t("studio.workspaceVerifyCommandLabel")}
+            placeholder={t("studio.workspaceVerifyCommandPlaceholder")}
+            value={command}
+            disabled={disabled || running}
+            onChange={(event) => setCommand(event.target.value)}
+            className="w-full min-w-0 rounded-md border border-solid border-border/75 bg-background px-2.5 py-1.5 font-mono text-caption text-foreground placeholder:font-sans placeholder:text-subtle focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50"
+          />
+        ) : null}
+
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          {mode === "command" ? (
+            <fieldset
+              className="m-0 flex flex-wrap items-center gap-1 border-0 p-0"
+              aria-label={t("studio.workspaceVerifyQuickCommands")}
+            >
+              {QUICK_VERIFY_COMMANDS.map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  disabled={disabled || running}
+                  onClick={() => setCommand(preset)}
+                  className="arbor-ui-ease cursor-pointer rounded-sm border border-solid border-border/70 bg-surface-subtle/70 px-1.5 py-0.5 font-mono text-caption text-muted-foreground hover:border-border-strong hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {preset}
+                </button>
+              ))}
+            </fieldset>
+          ) : (
+            <span />
+          )}
+
+          <Button
+            type="submit"
+            variant="primary"
+            disabled={!canRun}
+            loading={running}
+            className="shrink-0"
+          >
+            <Icon name="shield" size={12} />
+            <span>
+              {running
+                ? t("studio.workspaceVerifyRunning")
+                : mode === "agent"
+                  ? t("studio.workspaceVerifyRunAgent")
+                  : t("studio.workspaceVerifyRunCommand")}
+            </span>
+          </Button>
+        </div>
       </form>
 
       {runError !== null ? (
@@ -162,10 +320,10 @@ export function WorkspaceVerifyPanel({
               <Badge tone={verdictTone(report.status)}>{verdictLabel}</Badge>
               <Badge tone="muted">
                 {t("studio.workspaceVerifyChangedFiles", {
-                  count: report.changedPaths.length,
+                  count: reportChangedPaths.length,
                 })}
               </Badge>
-              {report.exitCode !== null ? (
+              {typeof report.exitCode === "number" ? (
                 <Badge tone={report.exitCode === 0 ? "leaf" : "danger"}>
                   {t("devtoolsOps.diffReview.exitCodeBadge", {
                     code: report.exitCode,
@@ -173,7 +331,8 @@ export function WorkspaceVerifyPanel({
                 </Badge>
               ) : null}
             </div>
-            {report.checkedAt !== null ? (
+            {typeof report.checkedAt === "string" &&
+            report.checkedAt.length > 0 ? (
               <TimeText
                 at={report.checkedAt}
                 className="font-mono text-caption text-subtle tabular-nums"
@@ -181,19 +340,19 @@ export function WorkspaceVerifyPanel({
             ) : null}
           </div>
 
-          {report.command !== null ? (
+          {typeof report.command === "string" && report.command.length > 0 ? (
             <div className="flex items-center gap-1.5">
               <MonoText>{report.command}</MonoText>
             </div>
           ) : null}
 
           <p className="m-0 text-small leading-relaxed text-foreground">
-            {report.summary}
+            {localizedSummary}
           </p>
 
-          {report.changedPaths.length > 0 ? (
+          {reportChangedPaths.length > 0 ? (
             <ul className="m-0 flex list-none flex-wrap gap-1 p-0">
-              {report.changedPaths.slice(0, 12).map((filePath) => (
+              {reportChangedPaths.slice(0, 12).map((filePath) => (
                 <li key={filePath}>
                   <MonoText>{filePath}</MonoText>
                 </li>
@@ -201,13 +360,13 @@ export function WorkspaceVerifyPanel({
             </ul>
           ) : null}
 
-          {report.output.trim().length > 0 ? (
+          {reportOutput.trim().length > 0 ? (
             <details className="flex flex-col gap-1">
               <summary className="cursor-pointer select-none font-sans text-caption font-medium text-primary hover:underline">
                 {t("studio.workspaceVerifyOutputToggle")}
               </summary>
               <pre className="arbor-thin-scroll m-0 mt-1.5 max-h-56 overflow-auto rounded-sm border border-solid border-border bg-card p-2 font-mono text-caption whitespace-pre-wrap text-foreground">
-                {report.output}
+                {reportOutput}
               </pre>
             </details>
           ) : null}

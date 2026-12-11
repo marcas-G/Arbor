@@ -1,7 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import type { Route } from "../api/router.js";
 import { fetchProjectDirectory } from "../api/transport.js";
-import { Button } from "../components/Button.js";
 import { FreshnessChip } from "../components/FreshnessChip.js";
 import { Icon } from "../components/Icon.js";
 import { RefreshingStatus } from "../components/RefreshingStatus.js";
@@ -12,7 +11,6 @@ import { cn } from "../lib/utils.js";
 import { useFreshness } from "../providers/AppProviders.js";
 import { useSession } from "../session/SessionContext.js";
 import { useStudio } from "../studio/StudioContext.js";
-import { useTheme } from "../theme/ThemeProvider.js";
 import styles from "./shell.styles.js";
 import { usePassiveCachedView } from "./usePassiveCachedView.js";
 
@@ -23,13 +21,13 @@ export function Topbar({
   readonly route: Route | null;
   readonly onOpenProjects: () => void;
 }) {
-  const { locale, setLocale, t } = useI18n();
-  const { resolvedTheme, setPreference: setThemePreference } = useTheme();
+  const { t } = useI18n();
   const freshness = useFreshness();
   const session = useSession();
   const studio = useStudio();
   const directory = useQuery({
     queryKey: ["project-directory"],
+    staleTime: 30_000,
     queryFn: () =>
       fetchProjectDirectory({
         token: session.token,
@@ -45,18 +43,21 @@ export function Topbar({
     "attention",
     route !== null ? route.projectId : null,
   );
-  const rootNode = treeData?.nodes.find(
-    (node) => node.parentWorkspaceId === null,
-  );
+  const treeNodes = Array.isArray(treeData?.nodes) ? treeData.nodes : [];
+  const attentionRows = Array.isArray(attentionData?.rows)
+    ? attentionData.rows
+    : undefined;
+  const rootNode = treeNodes.find((node) => node.parentWorkspaceId === null);
   const nonActionAttentionCount =
-    attentionData !== undefined
-      ? attentionData.rows.filter((row) => row.severity !== "ActionRequired")
-          .length
+    attentionRows !== undefined
+      ? attentionRows.filter((row) => row.severity !== "ActionRequired").length
       : (rootNode?.subtreeAttention.attention ?? 0);
   const topbarInboxCount =
     (rootNode?.subtreeAttention.actionRequired ?? 0) + nonActionAttentionCount;
   const projects =
-    directory.data?.ok === true ? directory.data.dto.projects : [];
+    directory.data?.ok === true && Array.isArray(directory.data.dto?.projects)
+      ? directory.data.dto.projects
+      : [];
   const currentProject = projects.find(
     (project) => project.projectId === route?.projectId,
   );
@@ -64,12 +65,11 @@ export function Topbar({
   const projectDirectoryPath = currentProject?.directoryPath;
   const workspaceName =
     route?.name === "workspace"
-      ? treeData?.nodes.find((node) => node.workspaceId === route.workspaceId)
-          ?.name
+      ? treeNodes.find((node) => node.workspaceId === route.workspaceId)?.name
       : undefined;
 
   const activeWorkbenchNode = (() => {
-    const nodes = treeData?.nodes ?? [];
+    const nodes = treeNodes;
     if (nodes.length === 0) return undefined;
     const targetId =
       studio.studioMode === "graph"
@@ -147,21 +147,21 @@ export function Topbar({
           </button>
         ) : null}
 
-        <div className={styles.breadcrumb}>
-          <button
-            type="button"
-            className={cn(
-              styles.breadcrumbProject,
-              isSameNamedRootStream && "font-semibold text-foreground",
-            )}
-            onClick={onOpenProjects}
-            title={t("shell.brand.openProjectCenter")}
-            aria-label={t("shell.brand.openProjectCenter")}
-          >
-            {projectName ?? "Arbor"}
-          </button>
-          {route !== null ? (
-            isSameNamedRootStream ? (
+        {route !== null ? (
+          <div className={styles.breadcrumb}>
+            <button
+              type="button"
+              className={cn(
+                styles.breadcrumbProject,
+                isSameNamedRootStream && "font-semibold text-foreground",
+              )}
+              onClick={onOpenProjects}
+              title={t("shell.brand.openProjectCenter")}
+              aria-label={t("shell.brand.openProjectCenter")}
+            >
+              {projectName ?? "Arbor"}
+            </button>
+            {isSameNamedRootStream ? (
               projectDirectoryPath ? (
                 <span className="truncate font-mono text-caption text-muted-foreground">
                   {projectDirectoryPath}
@@ -174,9 +174,9 @@ export function Topbar({
                 </span>
                 <strong>{breadcrumbText}</strong>
               </>
-            )
-          ) : null}
-        </div>
+            )}
+          </div>
+        ) : null}
       </div>
 
       <div className={styles.topbarStatus}>
@@ -242,43 +242,6 @@ export function Topbar({
             >
               <Icon name="panel-right" size={14} />
             </button>
-          </>
-        ) : null}
-        {route === null ? (
-          <>
-            <Button
-              variant="quiet"
-              type="button"
-              className="min-h-7 h-7 w-7 px-0 py-0 text-muted-foreground hover:text-foreground"
-              aria-label={
-                resolvedTheme === "dark"
-                  ? t("settings.preferences.themeLight")
-                  : t("settings.preferences.themeDark")
-              }
-              title={
-                resolvedTheme === "dark"
-                  ? t("settings.preferences.themeLight")
-                  : t("settings.preferences.themeDark")
-              }
-              onClick={() =>
-                setThemePreference(resolvedTheme === "dark" ? "light" : "dark")
-              }
-            >
-              <Icon
-                name={resolvedTheme === "dark" ? "sun" : "moon"}
-                size={14}
-              />
-            </Button>
-            <Button
-              variant="quiet"
-              type="button"
-              className="min-h-7 h-7 px-2 py-0 text-caption text-muted-foreground hover:text-foreground"
-              aria-label={t("shell.topbar.switchLocale")}
-              onClick={() => setLocale(locale === "zh-CN" ? "en" : "zh-CN")}
-            >
-              <Icon name="globe" size={14} />
-              <span>{t("shell.topbar.localeButtonLabel")}</span>
-            </Button>
           </>
         ) : null}
       </div>

@@ -31,6 +31,11 @@ export const COMPOSER_BUILTIN_COMMANDS: ReadonlyArray<ComposerCommandItem> = [
     description: "切换当前工作区为 Ask（默认安全审批）模式",
   },
   {
+    name: "bypass",
+    kind: "builtin",
+    description: "切换当前工作区为 Bypass（自动放行审批）模式",
+  },
+  {
     name: "status",
     kind: "builtin",
     description: "查看当前工作区已加载的规则、技能与自定义命令",
@@ -59,7 +64,10 @@ export type ComposerCommandIntent =
       readonly action: "compact" | "clear";
       readonly focusHint?: string;
     }
-  | { readonly kind: "permission-mode"; readonly mode: "Plan" | "Ask" }
+  | {
+      readonly kind: "permission-mode";
+      readonly mode: "Plan" | "Ask" | "Bypass";
+    }
   | { readonly kind: "inspect"; readonly topic: "status" | "context" }
   | { readonly kind: "expanded"; readonly text: string };
 
@@ -84,6 +92,11 @@ export const COMPOSER_BUILTIN_COMMANDS_EN: ReadonlyArray<ComposerCommandItem> =
       name: "ask",
       kind: "builtin",
       description: "Switch workspace permission mode to Ask (confirm writes)",
+    },
+    {
+      name: "bypass",
+      kind: "builtin",
+      description: "Switch workspace permission mode to Bypass (auto-approve)",
     },
     {
       name: "status",
@@ -165,6 +178,9 @@ export const parseComposerSlashInput = (
       }
       if (token === "ask") {
         return { kind: "permission-mode", mode: "Ask" };
+      }
+      if (token === "bypass") {
+        return { kind: "permission-mode", mode: "Bypass" };
       }
       if (token === "status" || token === "context") {
         return { kind: "inspect", topic: token };
