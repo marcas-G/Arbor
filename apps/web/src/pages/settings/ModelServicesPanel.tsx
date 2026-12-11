@@ -323,6 +323,7 @@ export function ModelServicesPanel({
                       {modelsData.qualification === "Experimental" &&
                       !isStandardOpenAiOrAnthropicModelName(
                         modelsData.activeModel,
+                        modelsData.endpoint,
                       ) ? (
                         <Badge tone="attention">
                           {t(
@@ -493,6 +494,7 @@ export function ModelServicesPanel({
                             !isStandardOpenAiOrAnthropicModel(
                               dep.protocol,
                               dep.model,
+                              dep.endpoint,
                             ) ? (
                             <>
                               <span aria-hidden="true">·</span>

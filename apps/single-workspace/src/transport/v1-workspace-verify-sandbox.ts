@@ -120,9 +120,10 @@ export const runCommandInSandboxCopy = async (input: {
     ],
     writableRegions: [region],
   };
+  const networkMode = proof.networkMode;
   const networkPolicy: NetworkPolicyV1 = {
     version: 1,
-    mode: "Disabled",
+    mode: networkMode,
     destinations: [],
   };
   const timeoutMs = Math.max(
@@ -165,7 +166,7 @@ export const runCommandInSandboxCopy = async (input: {
       qualificationEvidenceRef: proof.qualificationEvidenceRef,
       boundary: "OsEnforced",
       networkPolicy,
-      networkBrokerControls: networkBrokerControlsV2ForMode("Disabled"),
+      networkBrokerControls: networkBrokerControlsV2ForMode(networkMode),
     },
     handle,
     executable: "bash",
