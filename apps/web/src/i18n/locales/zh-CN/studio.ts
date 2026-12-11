@@ -332,7 +332,7 @@ export const studioZhCN: StudioMessages = {
     "在临时隔离副本中运行只读独立验证，不修改工作区源码。",
   workspaceVerifyCommandHint: "在临时隔离副本中运行自定义检查或测试命令。",
   workspaceVerifyQuickCommands: "快捷命令",
-  workspaceVerifyRunAgent: "运行 AI 独立验证",
+  workspaceVerifyRunAgent: "运行独立验证",
   workspaceVerifyRunCommand: "运行命令验证",
   workspaceVerifySummaryNone: "当前工作区尚未运行独立验证。",
   workspaceVerifySummarySnapshotPassClean:

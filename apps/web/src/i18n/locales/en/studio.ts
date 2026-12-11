@@ -343,7 +343,7 @@ export const studioEn: StudioMessages = {
   workspaceVerifyCommandHint:
     "Run a custom test or check command in an isolated temporary copy.",
   workspaceVerifyQuickCommands: "Quick commands",
-  workspaceVerifyRunAgent: "Run AI Verify",
+  workspaceVerifyRunAgent: "Run Independent Verify",
   workspaceVerifyRunCommand: "Run Command",
   workspaceVerifySummaryNone:
     "No verification has been run for this workspace yet.",

@@ -20,6 +20,8 @@ import { useI18n } from "../../i18n/I18nProvider.js";
 import { useSession } from "../../session/SessionContext.js";
 import {
   clearLastProjectId,
+  hasVisitedProjectInSession,
+  markProjectVisitedInSession,
   readLastProjectId,
 } from "./lastProjectPreference.js";
 
@@ -33,7 +35,9 @@ export function BootstrapPage({
   const actor = session.actor?.trim() ?? "";
   const [createExpanded, setCreateExpanded] = useState(false);
   const autoRestoredRef = useRef(false);
-  const savedLastProjectId = readLastProjectId();
+  const [autoRestoreCandidate] = useState<string | null>(() =>
+    hasVisitedProjectInSession() ? null : readLastProjectId(),
+  );
 
   const directory = useQuery({
     queryKey: ["project-directory"],
@@ -56,21 +60,22 @@ export function BootstrapPage({
       : null;
 
   const restorableProject =
-    fetchedProjects !== null && savedLastProjectId !== null
+    fetchedProjects !== null && autoRestoreCandidate !== null
       ? fetchedProjects.find(
           (project) =>
-            project.projectId === savedLastProjectId &&
+            project.projectId === autoRestoreCandidate &&
             project.lifecycle === "Open",
         )
       : undefined;
 
   useEffect(() => {
-    if (fetchedProjects === null || savedLastProjectId === null) {
+    if (fetchedProjects === null || autoRestoreCandidate === null) {
       return;
     }
     if (restorableProject !== undefined) {
       if (autoRestoredRef.current) return;
       autoRestoredRef.current = true;
+      markProjectVisitedInSession();
       session.setProjectId(restorableProject.projectId);
       navigate(
         { name: "workbench", projectId: restorableProject.projectId },
@@ -79,7 +84,7 @@ export function BootstrapPage({
       return;
     }
     clearLastProjectId();
-  }, [fetchedProjects, restorableProject, savedLastProjectId, session]);
+  }, [autoRestoreCandidate, fetchedProjects, restorableProject, session]);
 
   const confirmedEmpty =
     fetchedProjects !== null && fetchedProjects.length === 0;

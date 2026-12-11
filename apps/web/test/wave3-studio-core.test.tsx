@@ -113,6 +113,10 @@ function jsonRes(
   });
 }
 
+const okBody = (body: unknown) =>
+  Promise.resolve(jsonRes({ ok: true, status: 200, body }));
+const okView = (value: unknown) => okBody({ value, watermark: 1 });
+
 function makeNode(
   id: string,
   name: string,
@@ -133,6 +137,7 @@ function makeNode(
 describe("Wave 3 Studio Core Regression Suite", () => {
   beforeEach(() => {
     window.localStorage.clear();
+    window.sessionStorage.clear();
     history.replaceState(null, "", "/");
   });
 
@@ -140,44 +145,56 @@ describe("Wave 3 Studio Core Regression Suite", () => {
     cleanup();
     vi.restoreAllMocks();
     window.localStorage.clear();
+    window.sessionStorage.clear();
   });
 
-  it("Step 1: ProjectDirectoryList renders additive metadata and BootstrapPage auto-restores last active project with clean home escape", async () => {
+  it("Step 1: ProjectDirectoryList renders additive metadata and BootstrapPage auto-restores on fresh tab without hijacking same-session home visits", async () => {
     writeLastProjectId("prj_active");
     const projectsPayload = {
-      ok: true,
-      status: 200,
-      body: {
-        projects: [
-          {
-            projectId: "prj_active",
-            name: "Arbor Core",
-            lifecycle: "Open",
-            rootWorkspaceId: "ws_root",
-            rootDirectory: "/repo/arbor",
-            lastActivityAt: "2026-12-11T10:00:00.000Z",
-            activeWorkspaceCount: 3,
-            pendingAttentionCount: 2,
-          },
-        ],
-      },
+      projects: [
+        {
+          projectId: "prj_active",
+          name: "Arbor Core",
+          lifecycle: "Open",
+          rootWorkspaceId: "ws_root",
+          rootDirectory: "/repo/arbor",
+          lastActivityAt: "2026-12-11T10:00:00.000Z",
+          activeWorkspaceCount: 3,
+          pendingAttentionCount: 2,
+        },
+      ],
     };
     vi.spyOn(globalThis, "fetch").mockImplementation(() =>
-      Promise.resolve(jsonRes(projectsPayload)),
+      okBody(projectsPayload),
     );
 
     const { Wrapper } = makeWrapper();
     const { unmount } = render(<ProjectDirectoryList />, { wrapper: Wrapper });
-
     expect(await screen.findByText("Arbor Core")).toBeTruthy();
     expect(screen.getByText(/3 个工作区/)).toBeTruthy();
     expect(screen.getByText(/2 待处理/)).toBeTruthy();
     unmount();
 
-    // BootstrapPage auto-restores prj_active when visiting /
+    // Fresh tab (empty sessionStorage) auto-restores prj_active when visiting /
+    window.sessionStorage.clear();
     const { Wrapper: Wrapper2 } = makeWrapper();
-    render(<BootstrapPage onSubmitted={vi.fn()} />, { wrapper: Wrapper2 });
+    const { unmount: unmount2 } = render(
+      <BootstrapPage onSubmitted={vi.fn()} />,
+      { wrapper: Wrapper2 },
+    );
     await waitFor(() => expect(location.pathname).toBe("/p/prj_active"));
+    unmount2();
+
+    // Returning to / within the same tab session shows the directory list instead of hijacking
+    history.replaceState(null, "", "/");
+    const { Wrapper: Wrapper2b } = makeWrapper();
+    const { unmount: unmount2b } = render(
+      <BootstrapPage onSubmitted={vi.fn()} />,
+      { wrapper: Wrapper2b },
+    );
+    expect(await screen.findByText("Arbor Core")).toBeTruthy();
+    expect(location.pathname).toBe("/");
+    unmount2b();
 
     // Explicit return-to-project-list clears saved preference and routes back to /
     const { Wrapper: Wrapper3 } = makeWrapper();
@@ -191,10 +208,9 @@ describe("Wave 3 Studio Core Regression Suite", () => {
       />,
       { wrapper: Wrapper3 },
     );
-    const backBtn = await screen.findByRole("button", {
-      name: "返回项目列表",
-    });
-    fireEvent.click(backBtn);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "返回项目列表" }),
+    );
     expect(readLastProjectId()).toBeNull();
     expect(window.localStorage.getItem(LAST_PROJECT_STORAGE_KEY)).toBeNull();
     expect(location.pathname).toBe("/");
@@ -259,72 +275,17 @@ describe("Wave 3 Studio Core Regression Suite", () => {
     // and top orange attention banner navigates to inbox & hides when on inbox
     vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
       const url = typeof input === "string" ? input : input.toString();
-      if (url.endsWith("/views/responsibility-tree")) {
-        return Promise.resolve(
-          jsonRes({
-            ok: true,
-            status: 200,
-            body: { value: { nodes: [rootNode, childNode] }, watermark: 1 },
-          }),
-        );
-      }
-      if (url.endsWith("/views/attention")) {
-        return Promise.resolve(
-          jsonRes({
-            ok: true,
-            status: 200,
-            body: { value: { rows }, watermark: 1 },
-          }),
-        );
-      }
-      if (url.endsWith("/views/transcript")) {
-        return Promise.resolve(
-          jsonRes({
-            ok: true,
-            status: 200,
-            body: { value: { entries: [] }, watermark: 1 },
-          }),
-        );
-      }
-      if (url.endsWith("/views/pending-clarifications")) {
-        return Promise.resolve(
-          jsonRes({
-            ok: true,
-            status: 200,
-            body: { value: { items: [] }, watermark: 1 },
-          }),
-        );
-      }
-      if (url.endsWith("/views/queue")) {
-        return Promise.resolve(
-          jsonRes({
-            ok: true,
-            status: 200,
-            body: { value: { rows: [] }, watermark: 1 },
-          }),
-        );
-      }
-      if (url.includes("/permission-mode")) {
-        return Promise.resolve(
-          jsonRes({ ok: true, status: 200, body: { permissionMode: "Ask" } }),
-        );
-      }
-      if (url.includes("/host-config/models")) {
-        return Promise.resolve(
-          jsonRes({
-            ok: true,
-            status: 200,
-            body: { providers: [], activeProviderId: null },
-          }),
-        );
-      }
-      return Promise.resolve(
-        jsonRes({
-          ok: true,
-          status: 200,
-          body: { value: { rows: [] }, watermark: 1 },
-        }),
-      );
+      if (url.endsWith("/views/responsibility-tree"))
+        return okView({ nodes: [rootNode, childNode] });
+      if (url.endsWith("/views/attention")) return okView({ rows });
+      if (url.endsWith("/views/transcript")) return okView({ entries: [] });
+      if (url.endsWith("/views/pending-clarifications"))
+        return okView({ items: [] });
+      if (url.includes("/permission-mode"))
+        return okBody({ permissionMode: "Ask" });
+      if (url.includes("/host-config/models"))
+        return okBody({ providers: [], activeProviderId: null });
+      return okView({ rows: [] });
     });
 
     function ModeToggleHarness() {
@@ -579,34 +540,26 @@ describe("Wave 3 Studio Core Regression Suite", () => {
       .mockImplementation((input, init) => {
         const url = typeof input === "string" ? input : input.toString();
         if (init?.method === "POST" && url.endsWith("/verify")) {
-          return Promise.resolve(
-            jsonRes({
-              ok: true,
-              status: 200,
-              body: {
-                workspaceId: "ws_child",
-                status: "Pass",
-                summaryCode: "verify.snapshot_pass",
-                summary: "Raw English fallback",
-                command: null,
-                exitCode: 0,
-                changedPaths: ["src/a.ts", "src/b.ts"],
-                stdout: "",
-                stderr: "",
-                durationMs: 250,
-                verifiedAt: "2026-12-11T10:00:00Z",
-              },
-            }),
-          );
+          return okBody({
+            workspaceId: "ws_child",
+            status: "Pass",
+            summaryCode: "verify.snapshot_pass",
+            summary: "Raw English fallback",
+            command: null,
+            exitCode: 0,
+            changedPaths: ["src/a.ts", "src/b.ts"],
+            stdout: "",
+            stderr: "",
+            durationMs: 250,
+            verifiedAt: "2026-12-11T10:00:00Z",
+          });
         }
-        return Promise.resolve(
-          jsonRes({ ok: true, status: 200, body: { report: null } }),
-        );
+        return okBody({ report: null });
       });
     const { Wrapper: W7 } = makeWrapper();
     render(<WorkspaceVerifyPanel workspaceId="ws_child" />, { wrapper: W7 });
     fireEvent.click(
-      await screen.findByRole("button", { name: "运行 AI 独立验证" }),
+      await screen.findByRole("button", { name: "运行独立验证" }),
     );
     expect(await screen.findByText(/已核验 2 个改动文件/)).toBeTruthy();
     const postCall = verifyFetch.mock.calls.find(
@@ -641,41 +594,29 @@ describe("Wave 3 Studio Core Regression Suite", () => {
             ),
           );
         }
-        return Promise.resolve(
-          jsonRes({
-            ok: true,
-            status: 200,
-            body: {
-              path: "",
-              entries: [
-                {
-                  name: "big.log",
-                  relativePath: "big.log",
-                  kind: "file",
-                  byteSize: 900_000,
-                  modifiedAt: "2026-12-11T10:00:00Z",
-                },
-              ],
+        return okBody({
+          path: "",
+          entries: [
+            {
+              name: "big.log",
+              relativePath: "big.log",
+              kind: "file",
+              byteSize: 900_000,
+              modifiedAt: "2026-12-11T10:00:00Z",
             },
-          }),
-        );
+          ],
+        });
       }
       if (url.includes("/files/read")) {
-        return Promise.resolve(
-          jsonRes({
-            ok: true,
-            status: 200,
-            body: {
-              path: "big.log",
-              encoding: "utf8",
-              content: "truncated preview",
-              truncated: true,
-              byteSize: 900_000,
-            },
-          }),
-        );
+        return okBody({
+          path: "big.log",
+          encoding: "utf8",
+          content: "truncated preview",
+          truncated: true,
+          byteSize: 900_000,
+        });
       }
-      return Promise.resolve(jsonRes({ ok: true, status: 200, body: {} }));
+      return okBody({});
     });
     const { Wrapper: W8 } = makeWrapper();
     render(<WorkspaceFileBrowser workspaceId="ws_child" isChildWorkspace />, {
@@ -704,39 +645,27 @@ describe("Wave 3 Studio Core Regression Suite", () => {
     vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
       const url = typeof input === "string" ? input : input.toString();
       if (url.includes("/host-workspace/background-processes")) {
-        return Promise.resolve(
-          jsonRes({
-            ok: true,
-            status: 200,
-            body: {
-              processes: [
-                {
-                  processId: "proc_1",
-                  command: "pnpm dev",
-                  status: "running",
-                  pid: 1234,
-                  startedAt: "2026-12-11T10:00:00Z",
-                },
-              ],
+        return okBody({
+          processes: [
+            {
+              processId: "proc_1",
+              command: "pnpm dev",
+              status: "running",
+              pid: 1234,
+              startedAt: "2026-12-11T10:00:00Z",
             },
-          }),
-        );
+          ],
+        });
       }
       if (url.includes("/host-workspace/terminal")) {
-        return Promise.resolve(
-          jsonRes({
-            ok: true,
-            status: 200,
-            body: {
-              exitCode: 0,
-              stdout: "hello world\n",
-              stderr: "",
-              durationMs: 12,
-            },
-          }),
-        );
+        return okBody({
+          exitCode: 0,
+          stdout: "hello world\n",
+          stderr: "",
+          durationMs: 12,
+        });
       }
-      return Promise.resolve(jsonRes({ ok: true, status: 200, body: {} }));
+      return okBody({});
     });
     const prefillSpy = vi.fn();
     window.addEventListener("arbor:composer-prefill", prefillSpy);
