@@ -120,13 +120,26 @@ export function resolveProposalDetailsFromTool(
     toStringList(draft?.excludes) ?? toStringList(parsed.excludes);
   const rationale = readStringField(parsed, ["rationale"]);
   const initialPrompt = readStringField(parsed, ["initialPrompt"]);
+  const rawDepthHint = parsed.formationDepthHint;
+  const formationDepthHint: "Single" | "Recursive" | undefined =
+    rawDepthHint === "Single" || rawDepthHint === "Recursive"
+      ? rawDepthHint
+      : undefined;
+  const plannedSubdivisions = toStringList(parsed.plannedSubdivisions);
+  const parsedResult = safeParseJsonRecord(event.resultPreview);
+  const createdWorkspaceId = readStringField(parsedResult, [
+    "createdWorkspaceId",
+  ]);
   if (
     workspaceName === undefined &&
     purpose === undefined &&
     ownedResponsibilities === undefined &&
     includes === undefined &&
     rationale === undefined &&
-    initialPrompt === undefined
+    initialPrompt === undefined &&
+    formationDepthHint === undefined &&
+    plannedSubdivisions === undefined &&
+    createdWorkspaceId === undefined
   ) {
     return undefined;
   }
@@ -138,6 +151,9 @@ export function resolveProposalDetailsFromTool(
     ...(excludes !== undefined ? { excludes } : {}),
     ...(rationale !== undefined ? { rationale } : {}),
     ...(initialPrompt !== undefined ? { initialPrompt } : {}),
+    ...(formationDepthHint !== undefined ? { formationDepthHint } : {}),
+    ...(plannedSubdivisions !== undefined ? { plannedSubdivisions } : {}),
+    ...(createdWorkspaceId !== undefined ? { createdWorkspaceId } : {}),
   };
 }
 
@@ -179,6 +195,15 @@ export function ProposalDetailsBody({
 }) {
   const { t } = useI18n();
   const stateMeta = proposalStateBadgeMeta(details.proposalState, t);
+  const isAutoCreated =
+    details.createdWorkspaceId !== undefined &&
+    details.createdWorkspaceId.length > 0;
+  const targetChildWorkspaceId = isAutoCreated
+    ? details.createdWorkspaceId
+    : details.childWorkspaceId !== undefined &&
+        details.childWorkspaceId.length > 0
+      ? details.childWorkspaceId
+      : undefined;
 
   return (
     <div
@@ -190,25 +215,59 @@ export function ProposalDetailsBody({
           <strong className="font-sans text-small font-semibold text-foreground">
             {details.workspaceName ?? t("studio.toolProposalHeading")}
           </strong>
-          {stateMeta !== null ? (
+          {isAutoCreated ? (
+            <Badge tone="leaf" data-testid="proposal-auto-created-badge">
+              {t("studio.toolProposalAutoCreated")}
+            </Badge>
+          ) : stateMeta !== null ? (
             <Badge tone={stateMeta.tone}>{stateMeta.label}</Badge>
           ) : null}
+          {details.formationDepthHint !== undefined ? (
+            <Badge
+              tone={
+                details.formationDepthHint === "Recursive" ? "sky" : "muted"
+              }
+              data-testid="proposal-depth-hint-badge"
+            >
+              {details.formationDepthHint === "Recursive"
+                ? t("studio.toolProposalDepthRecursive")
+                : t("studio.toolProposalDepthSingle")}
+            </Badge>
+          ) : null}
         </div>
-        {details.childWorkspaceId !== undefined &&
-        details.childWorkspaceId.length > 0 &&
+        {targetChildWorkspaceId !== undefined &&
         onEnterChildWorkspace !== undefined ? (
           <Button
             type="button"
             variant="quiet"
             className="min-h-6 h-6 px-2 py-0 text-caption text-primary"
-            onClick={() =>
-              onEnterChildWorkspace(details.childWorkspaceId as string)
-            }
+            onClick={() => onEnterChildWorkspace(targetChildWorkspaceId)}
           >
             {t("studio.toolProposalEnterChild")}
           </Button>
         ) : null}
       </div>
+
+      {details.plannedSubdivisions && details.plannedSubdivisions.length > 0 ? (
+        <div
+          className="flex flex-col gap-1"
+          data-testid="proposal-planned-subdivisions"
+        >
+          <span className="font-medium text-subtle">
+            {t("studio.toolProposalPlannedSubdivisions")}
+          </span>
+          <div className="flex flex-wrap gap-1">
+            {details.plannedSubdivisions.map((item) => (
+              <span
+                key={item}
+                className="rounded-xs border border-solid border-border/65 bg-surface-subtle/80 px-1.5 py-0.5 font-sans text-caption text-foreground"
+              >
+                {item}
+              </span>
+            ))}
+          </div>
+        </div>
+      ) : null}
 
       {details.purpose ? (
         <div className="flex flex-col gap-0.5">

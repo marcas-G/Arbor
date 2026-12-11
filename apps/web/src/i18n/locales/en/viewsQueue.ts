@@ -73,6 +73,8 @@ export const viewsQueueEn: ViewsMessages["queuePage"] = {
   proposalExcludesLabel: "Excludes",
   proposalInitialPromptLabel: "Initial Prompt",
   proposalRationaleLabel: "Rationale",
+  proposalDepthHintLabel: "Hierarchy Depth",
+  proposalPlannedSubdivisionsLabel: "Planned L2 Subdivisions",
   proposalListPlaceholder: "One item per line or comma-separated",
   decisionModify: "Modify & Submit",
 };

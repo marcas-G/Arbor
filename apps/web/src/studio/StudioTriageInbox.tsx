@@ -24,7 +24,12 @@ import { Button } from "../components/Button.js";
 import { Card } from "../components/Card.js";
 import { Empty } from "../components/Empty.js";
 import { TechnicalIdChip } from "../components/TechnicalIdChip.js";
+import {
+  BatchProposalActionBar,
+  type BatchProposalTarget,
+} from "../conversation/BatchProposalActionBar.js";
 import { ClarificationCard } from "../conversation/ClarificationCard.js";
+import { extractProposalNameFromSummary } from "../conversation/ProposalDecisionItemCard.js";
 import {
   ATTENTION_SEVERITY_MAP,
   ATTENTION_SOURCE_MAP,
@@ -279,12 +284,37 @@ export function StudioTriageInbox({
     })),
   );
 
+  const pendingProposalTargets: ReadonlyArray<BatchProposalTarget> =
+    queueItems.flatMap((item) =>
+      item.type === "decision"
+        ? [
+            {
+              id: item.id,
+              proposalId: item.target.proposalId,
+              proposalRevision: item.target.proposalRevision,
+              label:
+                item.proposalDetails?.workspaceName ??
+                extractProposalNameFromSummary(item.summary) ??
+                item.workspaceName,
+            },
+          ]
+        : [],
+    );
+
   const attentionRows: ReadonlyArray<AttentionRow> = attention.data?.rows ?? [];
   const totalCount =
     queueItems.length + pendingClarifications.length + attentionRows.length;
 
   const invalidateAll = (): void => {
     void queryClient.invalidateQueries({ queryKey: ["view"] });
+  };
+
+  const invalidateBatchQueries = (): void => {
+    void queryClient.invalidateQueries({ queryKey: ["view", "inbox-view"] });
+    void queryClient.invalidateQueries({
+      queryKey: ["view", "responsibility-tree"],
+    });
+    void queryClient.invalidateQueries({ queryKey: ["view", "attention"] });
   };
 
   return (
@@ -408,6 +438,14 @@ export function StudioTriageInbox({
                 <h3 className="m-0 font-sans text-caption font-semibold text-muted-foreground">
                   {t("studio.inboxApprovalsHeading")}
                 </h3>
+                <BatchProposalActionBar
+                  proposals={pendingProposalTargets}
+                  projectId={projectId}
+                  actor={actor ?? "user:local"}
+                  token={token ?? undefined}
+                  onUnauthenticated={reportUnauthenticated}
+                  onCompleted={invalidateBatchQueries}
+                />
                 {queueItems.map((item) => (
                   <div
                     key={item.id}

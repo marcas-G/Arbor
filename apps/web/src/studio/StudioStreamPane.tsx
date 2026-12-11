@@ -1,4 +1,8 @@
-import type { TranscriptRes, ViewRequestMap } from "@arbor/api-contracts";
+import type {
+  TranscriptRes,
+  TreeViewNode,
+  ViewRequestMap,
+} from "@arbor/api-contracts";
 import {
   useInfiniteQuery,
   useQuery,
@@ -28,11 +32,39 @@ import { deriveWorkspaceDotState, StudioStatusDot } from "./StudioStatusDot.js";
 
 type ProjectId = ViewRequestMap["responsibility-tree"]["projectId"];
 
+/**
+ * Resolves the full ancestor chain `[root, ..., directParent, target]` for a
+ * workspace node using server-projected `parentWorkspaceId` links.
+ */
+export function computeWorkspaceAncestorChain(
+  nodes: ReadonlyArray<TreeViewNode>,
+  target: TreeViewNode,
+): ReadonlyArray<TreeViewNode> {
+  const byId = new Map<string, TreeViewNode>(
+    nodes.map((node) => [String(node.workspaceId), node] as const),
+  );
+  const chain: TreeViewNode[] = [target];
+  const visited = new Set<string>([String(target.workspaceId)]);
+  let current: TreeViewNode | undefined = target;
+  while (current?.parentWorkspaceId != null) {
+    const parentId = String(current.parentWorkspaceId);
+    if (visited.has(parentId)) break;
+    visited.add(parentId);
+    const parent = byId.get(parentId);
+    if (parent === undefined) break;
+    chain.push(parent);
+    current = parent;
+  }
+  chain.reverse();
+  return chain;
+}
+
 export function StudioStreamPane({
   projectId,
   hiddenOnMobile,
   streamWorkspaceId,
   showSplitHeader = false,
+  onSelectWorkspace,
   onExitChildStream,
   onOpenModelSettings,
 }: {
@@ -40,6 +72,7 @@ export function StudioStreamPane({
   readonly hiddenOnMobile: boolean;
   readonly streamWorkspaceId: string | null;
   readonly showSplitHeader?: boolean | undefined;
+  readonly onSelectWorkspace?: ((workspaceId: string) => void) | undefined;
   readonly onExitChildStream: () => void;
   readonly onOpenModelSettings?: (() => void) | undefined;
 }) {
@@ -80,6 +113,10 @@ export function StudioStreamPane({
     activeNode !== undefined &&
     rootWorkspace !== undefined &&
     activeNode.workspaceId !== rootWorkspace.workspaceId;
+  const ancestorChain =
+    isChildStream && activeNode !== undefined
+      ? computeWorkspaceAncestorChain(treeNodes, activeNode)
+      : [];
 
   const transcriptQuery = useInfiniteQuery({
     queryKey: [
@@ -154,9 +191,57 @@ export function StudioStreamPane({
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             {isChildStream && activeNode !== undefined ? (
               <>
-                <span className="truncate font-sans text-caption font-medium text-foreground">
+                <span className="sr-only">
                   {t("studio.streamViewingChild", { name: activeNode.name })}
                 </span>
+                <nav
+                  aria-label={t("studio.streamBreadcrumbAria")}
+                  data-testid="stream-ancestor-breadcrumb"
+                  className="flex min-w-0 flex-wrap items-center gap-1 font-sans text-caption"
+                >
+                  {ancestorChain.map((crumb, idx) => {
+                    const isLast = idx === ancestorChain.length - 1;
+                    return (
+                      <span
+                        key={crumb.workspaceId}
+                        className="inline-flex min-w-0 items-center gap-1"
+                      >
+                        {idx > 0 ? (
+                          <span
+                            aria-hidden="true"
+                            className="select-none text-subtle"
+                          >
+                            ›
+                          </span>
+                        ) : null}
+                        {isLast ? (
+                          <span
+                            aria-current="page"
+                            className="max-w-[16rem] truncate font-medium text-foreground"
+                          >
+                            {crumb.name}
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (crumb.parentWorkspaceId === null) {
+                                onExitChildStream();
+                              } else if (onSelectWorkspace !== undefined) {
+                                onSelectWorkspace(crumb.workspaceId);
+                              } else {
+                                onExitChildStream();
+                              }
+                            }}
+                            className="arbor-ui-ease max-w-[12rem] cursor-pointer truncate rounded border-0 bg-transparent px-1 py-0.5 font-sans text-caption text-muted-foreground hover:bg-surface-subtle hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+                          >
+                            {crumb.name}
+                          </button>
+                        )}
+                      </span>
+                    );
+                  })}
+                </nav>
                 <Button
                   variant="quiet"
                   className="min-h-6 h-6 px-2 py-0 text-caption"

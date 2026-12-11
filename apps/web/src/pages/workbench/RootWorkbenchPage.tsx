@@ -114,6 +114,13 @@ export function RootWorkbenchPage({
     projectTree.data === undefined
       ? undefined
       : presentResponsibilityTree(treeNodes);
+  const rootInboxWorkspaceId = projectTreePresented?.root.workspaceId;
+  useViewQuery(
+    "inbox-view",
+    rootInboxWorkspaceId !== undefined
+      ? { workspaceId: rootInboxWorkspaceId }
+      : null,
+  );
 
   const selectedWorkspaceId = studio.hasProvider
     ? studio.inspectedWorkspaceId
@@ -360,6 +367,14 @@ export function RootWorkbenchPage({
             hiddenOnMobile={isSplitMode ? mobilePane !== "conversation" : false}
             streamWorkspaceId={activeStreamWorkspaceId}
             showSplitHeader={isSplitMode}
+            onSelectWorkspace={(targetWsId) => {
+              if (targetWsId === projectTreePresented?.root.workspaceId) {
+                if (studio.hasProvider) studio.setStreamWorkspaceId(null);
+                else setLocalStreamId(null);
+                return;
+              }
+              diveWorkspace(targetWsId);
+            }}
             onExitChildStream={() => {
               if (studio.hasProvider) {
                 studio.setStreamWorkspaceId(null);

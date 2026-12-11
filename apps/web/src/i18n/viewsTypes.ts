@@ -612,6 +612,8 @@ export interface ViewsMessages {
     readonly proposalExcludesLabel: string;
     readonly proposalInitialPromptLabel: string;
     readonly proposalRationaleLabel: string;
+    readonly proposalDepthHintLabel: string;
+    readonly proposalPlannedSubdivisionsLabel: string;
     readonly proposalListPlaceholder: string;
     readonly decisionModify: string;
   };

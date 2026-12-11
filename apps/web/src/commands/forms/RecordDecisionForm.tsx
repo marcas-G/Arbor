@@ -4,14 +4,25 @@
  * structured contexts only (W-00 proof: gov: entryKey binding) — no manual
  * proposalId entry path in the product surface.
  */
-import type { ToolProposalDetails } from "@arbor/api-contracts";
-import { type FormEvent, useEffect, useMemo, useState } from "react";
+import type {
+  ToolProposalDetails,
+  WorkspaceDetailRes,
+} from "@arbor/api-contracts";
+import { QueryClientContext } from "@tanstack/react-query";
+import {
+  type FormEvent,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
 import { type Resolver, useForm } from "react-hook-form";
 import { Button } from "../../components/Button.js";
 import { Card } from "../../components/Card.js";
 import { Field } from "../../components/Field.js";
 import { useI18n } from "../../i18n/I18nProvider.js";
 import { cn } from "../../lib/utils.js";
+import { deriveModifiedBoundaryAddresses } from "../../queue/proposalBoundary.js";
 import { makeRecordDecisionSchema, zodResolver } from "../schemas.js";
 import type { CommandReceiptView } from "../submitCommand.js";
 import { useCommandSubmission } from "../useCommandSubmission.js";
@@ -39,6 +50,7 @@ const parseListInput = (raw: string): ReadonlyArray<string> =>
 export function RecordDecisionForm({
   actor,
   projectId,
+  workspaceId,
   target,
   token,
   onSubmitted,
@@ -46,12 +58,14 @@ export function RecordDecisionForm({
 }: {
   readonly actor: string;
   readonly projectId: string;
+  readonly workspaceId?: string | undefined;
   readonly target: DecisionTarget;
   readonly token?: string | undefined;
   readonly onSubmitted: (receipt: CommandReceiptView) => void;
   readonly onAbandonRefetch?: (() => void) | undefined;
 }) {
   const { t } = useI18n();
+  const queryClient = useContext(QueryClientContext);
   const schema = useMemo(() => makeRecordDecisionSchema(t), [t]);
   const [decisionError, setDecisionError] = useState<string | null>(null);
   const details = target.proposalDetails;
@@ -125,6 +139,18 @@ export function RecordDecisionForm({
         const cleanRationale =
           modRationale.trim() || details?.rationale?.trim() || target.summary;
         const cleanInitialPrompt = modInitialPrompt.trim();
+        const parentDetail =
+          workspaceId !== undefined
+            ? queryClient?.getQueryData<WorkspaceDetailRes>([
+                "view",
+                "workspace-detail",
+                { workspaceId },
+              ])
+            : undefined;
+        const addresses = deriveModifiedBoundaryAddresses({
+          includes,
+          parentDetail,
+        });
         return submit("RecordDecision", projectId, {
           proposalId: values.proposalId,
           expectedProposalRevision: values.expectedProposalRevision,
@@ -145,17 +171,20 @@ export function RecordDecisionForm({
                 interfaces: [],
               },
               resourceBoundaryDraft: {
-                basisResponsibilityRevision: 0,
-                addresses: [
-                  {
-                    _tag: "FileTree",
-                    path: includes[0] ?? ".",
-                  },
-                ],
+                basisResponsibilityRevision:
+                  parentDetail?.boundary?.basisResponsibilityRevision ?? 0,
+                addresses,
               },
               rationale: cleanRationale,
               ...(cleanInitialPrompt.length > 0
                 ? { initialPrompt: cleanInitialPrompt }
+                : {}),
+              ...(details?.formationDepthHint !== undefined
+                ? { formationDepthHint: details.formationDepthHint }
+                : {}),
+              ...(details?.plannedSubdivisions !== undefined &&
+              details.plannedSubdivisions.length > 0
+                ? { plannedSubdivisions: details.plannedSubdivisions }
                 : {}),
             },
           },

@@ -1,5 +1,6 @@
 import type {
   AttentionRow,
+  InlineToolEventSummary,
   ToolProposalDetails,
   TranscriptRes,
 } from "@arbor/api-contracts";
@@ -24,6 +25,7 @@ import { Button } from "../../components/Button.js";
 import { Empty } from "../../components/Empty.js";
 import { MonoText } from "../../components/MonoText.js";
 import { TechnicalIdChip } from "../../components/TechnicalIdChip.js";
+import { resolveProposalDetailsFromTool } from "../../conversation/ToolCallDetailView.js";
 import {
   ATTENTION_SOURCE_MAP,
   PROVIDER_FAILURE_CODE_MAP,
@@ -133,7 +135,29 @@ const extractProposalNameFromSummary = (summary: string): string | null => {
   return match?.[1] ?? null;
 };
 
-const findProposalDetailsInTranscript = (
+const extractToolsFromTranscriptEntry = (
+  entry: TranscriptRes["entries"][number] | undefined,
+): ReadonlyArray<InlineToolEventSummary> => {
+  if (
+    entry === undefined ||
+    (entry.kind !== "AssistantConversationTurn" &&
+      entry.kind !== "HumanConversationTurn")
+  ) {
+    return [];
+  }
+  const candidate = entry as {
+    readonly trace?: {
+      readonly toolCalls?: ReadonlyArray<InlineToolEventSummary>;
+    };
+    readonly toolEvents?: ReadonlyArray<InlineToolEventSummary>;
+  };
+  return [
+    ...(candidate.trace?.toolCalls ?? []),
+    ...(candidate.toolEvents ?? []),
+  ];
+};
+
+export const findProposalDetailsInTranscript = (
   transcript: TranscriptRes | undefined,
   proposalId: string,
   summary: string,
@@ -143,14 +167,11 @@ const findProposalDetailsInTranscript = (
   const fallbackName = extractProposalNameFromSummary(summary);
   let nameMatch: ToolProposalDetails | undefined;
   for (let i = entries.length - 1; i >= 0; i -= 1) {
-    const entry = entries[i];
-    if (entry === undefined || entry.kind !== "HumanConversationTurn") continue;
-    const tools = [
-      ...(entry.trace?.toolCalls ?? []),
-      ...(entry.toolEvents ?? []),
-    ];
+    const tools = extractToolsFromTranscriptEntry(entries[i]);
     for (let j = tools.length - 1; j >= 0; j -= 1) {
-      const details = tools[j]?.proposalDetails;
+      const tool = tools[j];
+      if (tool === undefined) continue;
+      const details = resolveProposalDetailsFromTool(tool);
       if (details === undefined) continue;
       if (details.proposalId === proposalId) {
         return details;
@@ -284,6 +305,44 @@ export function QueueDetail({
               className={styles.targetList}
               data-testid="proposal-structured-details"
             >
+              {proposalDetails.formationDepthHint !== undefined ? (
+                <div>
+                  <dt>{t("views.queuePage.proposalDepthHintLabel")}</dt>
+                  <dd>
+                    <Badge
+                      tone={
+                        proposalDetails.formationDepthHint === "Recursive"
+                          ? "sky"
+                          : "muted"
+                      }
+                    >
+                      {proposalDetails.formationDepthHint === "Recursive"
+                        ? t("studio.toolProposalDepthRecursive")
+                        : t("studio.toolProposalDepthSingle")}
+                    </Badge>
+                  </dd>
+                </div>
+              ) : null}
+              {proposalDetails.plannedSubdivisions &&
+              proposalDetails.plannedSubdivisions.length > 0 ? (
+                <div>
+                  <dt>
+                    {t("views.queuePage.proposalPlannedSubdivisionsLabel")}
+                  </dt>
+                  <dd>
+                    <div className="flex flex-wrap gap-1">
+                      {proposalDetails.plannedSubdivisions.map((sub) => (
+                        <span
+                          key={sub}
+                          className="rounded-xs border border-solid border-border/65 bg-surface-subtle/80 px-1.5 py-0.5 font-sans text-caption text-foreground"
+                        >
+                          {sub}
+                        </span>
+                      ))}
+                    </div>
+                  </dd>
+                </div>
+              ) : null}
               {proposalDetails.purpose ? (
                 <div>
                   <dt>{t("views.queuePage.proposalPurposeLabel")}</dt>
@@ -329,6 +388,7 @@ export function QueueDetail({
           <RecordDecisionForm
             actor={actor}
             projectId={projectId}
+            workspaceId={item.workspaceId}
             target={{
               proposalId: item.target.proposalId,
               proposalRevision: item.target.proposalRevision,
