@@ -1,202 +1,115 @@
 import type {
   ConversationToolCallTrace,
   ConversationTurnTrace,
+  ConversationTurnTraceStep,
 } from "@arbor/api-contracts";
 import { withSerializedSqliteRead } from "@arbor/persistence-sqlite";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/unstable/sql/SqlClient";
+import {
+  extractProposalDetails,
+  extractProposalIdFromControlOutput,
+  extractReadableReasoningChunk,
+  extractToolFilePath,
+  extractToolResultPreviewAndExitCode,
+  formatToolArgumentsPreview,
+  isProposeWorkspaceTool,
+  MAX_REASONING_CHARS,
+  statusFromSettlement,
+  summarizeToolArguments,
+} from "./conversation-turn-trace-helpers.js";
 import { chunkSqlParams, recordValue } from "./types-and-helpers.js";
 
-const MAX_REASONING_CHARS = 8_000;
-const MAX_SUMMARY_CHARS = 88;
-const MAX_ARGS_PREVIEW_CHARS = 1_200;
-
-const SUMMARY_PRIORITY_KEYS = [
-  "path",
-  "filePath",
-  "file_path",
-  "target_file",
-  "command",
-  "cmd",
-  "CommandLine",
-  "pattern",
-  "query",
-  "objective",
-  "title",
-  "role",
-  "url",
-  "name",
-  "workId",
-  "workspaceId",
-] as const;
-
-const redactSecrets = (input: string): string =>
-  input
-    .replace(/Bearer\s+[A-Za-z0-9._~+/=-]+/giu, "Bearer [REDACTED]")
-    .replace(/\bsk-[A-Za-z0-9_-]{10,}\b/gu, "sk-[REDACTED]");
-
-export const extractReadableReasoningChunk = (
-  raw: string,
-): { readonly hasReasoning: boolean; readonly text: string } => {
-  if (raw.length === 0) {
-    return { hasReasoning: false, text: "" };
-  }
-  const trimmed = raw.trim();
-  if (trimmed.startsWith("{")) {
-    const lines = trimmed
-      .split(/\r?\n/u)
-      .map((line) => line.trim())
-      .filter((line) => line.length > 0);
-    if (lines.length > 0) {
-      let allStructured = true;
-      let hasReasoning = false;
-      const parts: string[] = [];
-      for (const line of lines) {
-        try {
-          const obj = recordValue(JSON.parse(line));
-          if (obj === null) {
-            allStructured = false;
-            break;
-          }
-          if (obj.type === "thinking" || obj.type === "unsigned_thinking") {
-            hasReasoning = true;
-            if (typeof obj.thinking === "string" && obj.thinking.length > 0) {
-              parts.push(obj.thinking);
-            }
-          } else if (obj.type === "redacted_thinking") {
-            hasReasoning = true;
-          } else if (obj.thought === true) {
-            hasReasoning = true;
-            if (typeof obj.text === "string" && obj.text.length > 0) {
-              parts.push(obj.text);
-            }
-          } else if (obj.type === "reasoning") {
-            hasReasoning = true;
-            for (const list of [obj.summary, obj.content]) {
-              if (!Array.isArray(list)) continue;
-              for (const item of list) {
-                if (typeof item === "string" && item.length > 0) {
-                  parts.push(item);
-                } else {
-                  const rec = recordValue(item);
-                  if (typeof rec?.text === "string" && rec.text.length > 0) {
-                    parts.push(rec.text);
-                  }
-                }
-              }
-            }
-          } else if ("callSignature" in obj) {
-            // Signature-only metadata for tool call replay; not human reasoning.
-          } else {
-            allStructured = false;
-            break;
-          }
-        } catch {
-          allStructured = false;
-          break;
-        }
-      }
-      if (allStructured) {
-        return {
-          hasReasoning,
-          text: redactSecrets(parts.join("\n\n")),
-        };
-      }
-    }
-  }
-  return {
-    hasReasoning: true,
-    text: redactSecrets(raw),
-  };
+export {
+  extractProposalDetails,
+  extractReadableReasoningChunk,
+  extractToolFilePath,
+  extractToolResultPreviewAndExitCode,
+  formatToolArgumentsPreview,
+  summarizeToolArguments,
 };
 
-export const summarizeToolArguments = (
-  argumentsJson: string,
-): string | undefined => {
-  if (argumentsJson.trim().length === 0) return undefined;
+interface ActionRow {
+  readonly execution_id: string;
+  readonly call_ref: string;
+  readonly route_kind: string;
+  readonly action_kind: string;
+  readonly state: string;
+  readonly observation_source_ref: string | null;
+  readonly updated_at: string | null;
+}
+
+interface InvocationRow {
+  readonly execution_id: string;
+  readonly tool_name: string;
+  readonly arguments_json: string;
+  readonly intent_at: string | null;
+  readonly settled_at: string | null;
+  readonly settlement_kind: string | null;
+  readonly settlement_json: string | null;
+}
+
+interface ParsedSessionResult {
+  readonly executionId: string;
+  readonly callRef?: string;
+  readonly sourceRef: string | null;
+  readonly outputText?: string;
+  readonly status?: string;
+  readonly canonicalRefs?: ReadonlyArray<string>;
+  readonly createdAt: string | null;
+}
+
+interface ProposalMetadata {
+  readonly proposalId: string;
+  readonly proposalState: string;
+  readonly childWorkspaceId?: string;
+}
+
+const parseTimestampMs = (
+  raw: string | null | undefined,
+): number | undefined => {
+  if (typeof raw !== "string" || raw.length === 0) return undefined;
+  const ms = Date.parse(raw);
+  return Number.isFinite(ms) ? ms : undefined;
+};
+
+const parseSessionResultRow = (row: {
+  readonly execution_id: string;
+  readonly source_ref: string | null;
+  readonly payload_json: string;
+  readonly created_at: string | null;
+}): ParsedSessionResult | null => {
   try {
-    const parsed = recordValue(JSON.parse(argumentsJson));
-    if (parsed === null) return undefined;
-    for (const key of SUMMARY_PRIORITY_KEYS) {
-      const val = parsed[key];
-      if (typeof val === "string" && val.trim().length > 0) {
-        const clean = redactSecrets(val.replace(/\s+/gu, " ").trim());
-        return clean.length > MAX_SUMMARY_CHARS
-          ? `${clean.slice(0, MAX_SUMMARY_CHARS - 1)}…`
-          : clean;
-      }
+    const parsed = recordValue(JSON.parse(row.payload_json));
+    if (parsed === null) return null;
+    if (parsed._tag !== "ToolResult" && parsed._tag !== "ControlResult") {
+      return null;
     }
-    const keys = Object.keys(parsed);
-    if (keys.length === 0) return undefined;
-    const firstKey = keys[0];
-    if (firstKey === undefined) return undefined;
-    const firstVal = parsed[firstKey];
-    if (
-      typeof firstVal === "string" ||
-      typeof firstVal === "number" ||
-      typeof firstVal === "boolean"
-    ) {
-      const raw = redactSecrets(`${firstKey}: ${String(firstVal)}`);
-      return raw.length > MAX_SUMMARY_CHARS
-        ? `${raw.slice(0, MAX_SUMMARY_CHARS - 1)}…`
-        : raw;
-    }
-    return undefined;
+    const callRef =
+      typeof parsed.callRef === "string" && parsed.callRef.length > 0
+        ? parsed.callRef
+        : undefined;
+    const outputText =
+      typeof parsed.outputText === "string" ? parsed.outputText : undefined;
+    const status =
+      typeof parsed.status === "string" ? parsed.status : undefined;
+    const canonicalRefs = Array.isArray(parsed.canonicalRefs)
+      ? parsed.canonicalRefs.filter(
+          (entry): entry is string => typeof entry === "string",
+        )
+      : undefined;
+    return {
+      executionId: row.execution_id,
+      ...(callRef === undefined ? {} : { callRef }),
+      sourceRef: row.source_ref,
+      ...(outputText === undefined ? {} : { outputText }),
+      ...(status === undefined ? {} : { status }),
+      ...(canonicalRefs === undefined ? {} : { canonicalRefs }),
+      createdAt: row.created_at,
+    };
   } catch {
-    return undefined;
+    return null;
   }
-};
-
-export const formatToolArgumentsPreview = (
-  argumentsJson: string,
-): string | undefined => {
-  const trimmed = argumentsJson.trim();
-  if (trimmed.length === 0 || trimmed === "{}") return undefined;
-  try {
-    const parsed = JSON.parse(trimmed) as unknown;
-    if (
-      typeof parsed === "object" &&
-      parsed !== null &&
-      !Array.isArray(parsed) &&
-      Object.keys(parsed).length === 0
-    ) {
-      return undefined;
-    }
-    const pretty = redactSecrets(JSON.stringify(parsed, null, 2));
-    return pretty.length > MAX_ARGS_PREVIEW_CHARS
-      ? `${pretty.slice(0, MAX_ARGS_PREVIEW_CHARS - 1)}…`
-      : pretty;
-  } catch {
-    const safe = redactSecrets(trimmed);
-    return safe.length > MAX_ARGS_PREVIEW_CHARS
-      ? `${safe.slice(0, MAX_ARGS_PREVIEW_CHARS - 1)}…`
-      : safe;
-  }
-};
-
-const statusFromSettlement = (
-  settlementKind: string | null | undefined,
-  actionState: string | null | undefined,
-): "running" | "done" | "error" => {
-  if (
-    settlementKind === "Failed" ||
-    settlementKind === "Denied" ||
-    actionState === "Denied" ||
-    actionState === "Failed"
-  ) {
-    return "error";
-  }
-  if (
-    settlementKind !== null &&
-    settlementKind !== undefined &&
-    settlementKind.length > 0
-  ) {
-    return "done";
-  }
-  if (actionState === "Proposed" || actionState === "Admitted") {
-    return "running";
-  }
-  return "done";
 };
 
 export const loadConversationTurnTraces = (
@@ -211,7 +124,7 @@ export const loadConversationTurnTraces = (
       return new Map<string, ConversationTurnTrace>();
     }
 
-    const { turnRows, actionRows, invocationRows } =
+    const { turnRows, actionRows, invocationRows, sessionResultRows } =
       yield* withSerializedSqliteRead(
         sql,
         Effect.gen(function* () {
@@ -222,19 +135,13 @@ export const loadConversationTurnTraces = (
             readonly settled_at: string | null;
             readonly canonical_event_prefix_json: string | null;
           }> = [];
-          const collectedActions: Array<{
+          const collectedActions: Array<ActionRow> = [];
+          const collectedInvocations: Array<InvocationRow> = [];
+          const collectedSessionResults: Array<{
             readonly execution_id: string;
-            readonly call_ref: string;
-            readonly action_kind: string;
-            readonly state: string;
-          }> = [];
-          const collectedInvocations: Array<{
-            readonly execution_id: string;
-            readonly tool_name: string;
-            readonly arguments_json: string;
-            readonly intent_at: string | null;
-            readonly settled_at: string | null;
-            readonly settlement_kind: string | null;
+            readonly source_ref: string | null;
+            readonly payload_json: string;
+            readonly created_at: string | null;
           }> = [];
 
           for (const chunk of chunkSqlParams(uniqueIds)) {
@@ -267,13 +174,9 @@ export const loadConversationTurnTraces = (
               )),
             );
             collectedActions.push(
-              ...(yield* sql.unsafe<{
-                readonly execution_id: string;
-                readonly call_ref: string;
-                readonly action_kind: string;
-                readonly state: string;
-              }>(
-                `SELECT execution_id, call_ref, action_kind, state
+              ...(yield* sql.unsafe<ActionRow>(
+                `SELECT execution_id, call_ref, route_kind, action_kind, state,
+                        observation_source_ref, updated_at
                  FROM agent_loop_step_actions
                  WHERE execution_id IN (${placeholders})
                  ORDER BY logical_step_no ASC, repair_attempt DESC, action_index ASC`,
@@ -281,18 +184,29 @@ export const loadConversationTurnTraces = (
               )),
             );
             collectedInvocations.push(
-              ...(yield* sql.unsafe<{
-                readonly execution_id: string;
-                readonly tool_name: string;
-                readonly arguments_json: string;
-                readonly intent_at: string | null;
-                readonly settled_at: string | null;
-                readonly settlement_kind: string | null;
-              }>(
-                `SELECT execution_id, tool_name, arguments_json, intent_at, settled_at, settlement_kind
+              ...(yield* sql.unsafe<InvocationRow>(
+                `SELECT execution_id, tool_name, arguments_json, intent_at,
+                        settled_at, settlement_kind, settlement_json
                  FROM tool_invocations
                  WHERE execution_id IN (${placeholders})
                  ORDER BY intent_at ASC, rowid ASC`,
+                chunk,
+              )),
+            );
+            collectedSessionResults.push(
+              ...(yield* sql.unsafe<{
+                readonly execution_id: string;
+                readonly source_ref: string | null;
+                readonly payload_json: string;
+                readonly created_at: string | null;
+              }>(
+                `SELECT e.execution_id, se.source_ref, se.payload_json, se.created_at
+                 FROM executions e
+                 JOIN session_entries se ON se.session_id = e.session_id
+                 WHERE e.execution_id IN (${placeholders})
+                   AND (se.item_type IN ('ToolResult', 'ControlResult')
+                     OR se.entry_kind IN ('ToolResult', 'ControlResult', 'Observation'))
+                 ORDER BY se.sequence ASC`,
                 chunk,
               )),
             );
@@ -302,21 +216,98 @@ export const loadConversationTurnTraces = (
             turnRows: collectedTurns,
             actionRows: collectedActions,
             invocationRows: collectedInvocations,
+            sessionResultRows: collectedSessionResults,
           };
         }),
       );
 
-    const actionStateByCall = new Map<string, string>();
+    const actionByCall = new Map<string, ActionRow>();
     for (const action of actionRows) {
       const key = `${action.execution_id}:${action.call_ref}`;
-      if (!actionStateByCall.has(key)) {
-        actionStateByCall.set(key, action.state);
+      if (!actionByCall.has(key)) {
+        actionByCall.set(key, action);
+      }
+    }
+
+    const sessionResultBySourceRef = new Map<string, ParsedSessionResult>();
+    const sessionResultByExecCall = new Map<string, ParsedSessionResult>();
+    const referencedProposalIds = new Set<string>();
+    for (const rawRow of sessionResultRows) {
+      const parsed = parseSessionResultRow(rawRow);
+      if (parsed === null) continue;
+      if (parsed.sourceRef !== null && parsed.sourceRef.length > 0) {
+        sessionResultBySourceRef.set(parsed.sourceRef, parsed);
+      }
+      if (parsed.callRef !== undefined) {
+        sessionResultByExecCall.set(
+          `${parsed.executionId}:${parsed.callRef}`,
+          parsed,
+        );
+      }
+      const proposalId = extractProposalIdFromControlOutput(
+        parsed.canonicalRefs,
+        parsed.outputText,
+      );
+      if (proposalId !== undefined) {
+        referencedProposalIds.add(proposalId);
+      }
+    }
+
+    const proposalMetaById = new Map<string, ProposalMetadata>();
+    if (referencedProposalIds.size > 0) {
+      const proposalRows = yield* withSerializedSqliteRead(
+        sql,
+        Effect.gen(function* () {
+          const collected: Array<{
+            readonly proposal_id: string;
+            readonly state: string;
+            readonly expected_child_workspace_id: string | null;
+            readonly actual_child_workspace_id: string | null;
+          }> = [];
+          for (const chunk of chunkSqlParams([...referencedProposalIds])) {
+            const placeholders = chunk.map(() => "?").join(",");
+            collected.push(
+              ...(yield* sql.unsafe<{
+                readonly proposal_id: string;
+                readonly state: string;
+                readonly expected_child_workspace_id: string | null;
+                readonly actual_child_workspace_id: string | null;
+              }>(
+                `SELECT fp.proposal_id,
+                        fp.state,
+                        ff.expected_child_workspace_id,
+                        w.workspace_id AS actual_child_workspace_id
+                   FROM formation_proposals fp
+                   LEFT JOIN formation_fulfillments ff
+                     ON ff.proposal_id = fp.proposal_id
+                    AND ff.proposal_revision = fp.revision
+                   LEFT JOIN workspaces w
+                     ON w.workspace_id = ff.expected_child_workspace_id
+                  WHERE fp.proposal_id IN (${placeholders})`,
+                chunk,
+              )),
+            );
+          }
+          return collected;
+        }),
+      );
+      for (const row of proposalRows) {
+        const childWorkspaceId =
+          row.actual_child_workspace_id ??
+          (row.state === "Approved" && row.expected_child_workspace_id !== null
+            ? row.expected_child_workspace_id
+            : undefined);
+        proposalMetaById.set(row.proposal_id, {
+          proposalId: row.proposal_id,
+          proposalState: row.state,
+          ...(childWorkspaceId === undefined ? {} : { childWorkspaceId }),
+        });
       }
     }
 
     const invocationsByExec = new Map<
       string,
-      Array<(typeof invocationRows)[number] & { used?: boolean }>
+      Array<InvocationRow & { used?: boolean }>
     >();
     for (const inv of invocationRows) {
       let bucket = invocationsByExec.get(inv.execution_id);
@@ -335,6 +326,8 @@ export const loadConversationTurnTraces = (
         reasoningDurationMs: number;
         reasoningTokens: number;
         toolCalls: ConversationToolCallTrace[];
+        steps: ConversationTurnTraceStep[];
+        stepsReasoningBudgetRemaining: number;
         seenCallIds: Set<string>;
       }
     >();
@@ -348,6 +341,8 @@ export const loadConversationTurnTraces = (
           reasoningDurationMs: 0,
           reasoningTokens: 0,
           toolCalls: [],
+          steps: [],
+          stepsReasoningBudgetRemaining: MAX_REASONING_CHARS,
           seenCallIds: new Set<string>(),
         };
         accByExec.set(executionId, acc);
@@ -372,14 +367,39 @@ export const loadConversationTurnTraces = (
       }
 
       const acc = ensureAcc(turn.execution_id);
-      let rawTurnReasoning = "";
+      let rawPendingReasoning = "";
       let turnHasReasoning = false;
+      let prevActionEndMs =
+        parseTimestampMs(turn.settled_at) ?? parseTimestampMs(turn.started_at);
+
+      const flushPendingReasoning = (): void => {
+        if (rawPendingReasoning.length === 0) return;
+        const extracted = extractReadableReasoningChunk(rawPendingReasoning);
+        rawPendingReasoning = "";
+        if (extracted.hasReasoning) {
+          turnHasReasoning = true;
+        }
+        const trimmedText = extracted.text.trim();
+        if (trimmedText.length === 0) return;
+        acc.reasoningChunks.push(trimmedText);
+        if (acc.stepsReasoningBudgetRemaining > 0) {
+          const stepText =
+            trimmedText.length > acc.stepsReasoningBudgetRemaining
+              ? `${trimmedText.slice(0, Math.max(1, acc.stepsReasoningBudgetRemaining - 1))}…`
+              : trimmedText;
+          acc.stepsReasoningBudgetRemaining = Math.max(
+            0,
+            acc.stepsReasoningBudgetRemaining - stepText.length,
+          );
+          acc.steps.push({ kind: "thinking", text: stepText });
+        }
+      };
 
       for (const rawEvent of events) {
         const ev = recordValue(rawEvent);
         if (ev === null) continue;
         if (ev._tag === "ReasoningDelta" && typeof ev.text === "string") {
-          rawTurnReasoning += ev.text;
+          rawPendingReasoning += ev.text;
         } else if (ev._tag === "UsageReported") {
           if (
             typeof ev.reasoningTokens === "number" &&
@@ -396,6 +416,8 @@ export const loadConversationTurnTraces = (
         ) {
           if (acc.seenCallIds.has(ev.callRef)) continue;
           acc.seenCallIds.add(ev.callRef);
+          flushPendingReasoning();
+
           const argsJson =
             typeof ev.argumentsJson === "string" ? ev.argumentsJson : "{}";
           const invBucket = invocationsByExec.get(turn.execution_id) ?? [];
@@ -413,29 +435,74 @@ export const loadConversationTurnTraces = (
           if (matchedInv !== undefined) {
             matchedInv.used = true;
           }
-          const actionState = actionStateByCall.get(
+
+          const actionRow = actionByCall.get(
             `${turn.execution_id}:${ev.callRef}`,
           );
+          const sessionResult =
+            (actionRow?.observation_source_ref !== null &&
+            actionRow?.observation_source_ref !== undefined
+              ? sessionResultBySourceRef.get(actionRow.observation_source_ref)
+              : undefined) ??
+            sessionResultByExecCall.get(`${turn.execution_id}:${ev.callRef}`);
+
           const status = statusFromSettlement(
             matchedInv?.settlement_kind,
-            actionState,
+            actionRow?.state,
+            sessionResult?.status,
           );
+
           let durationMs: number | undefined;
+          const invStartMs = parseTimestampMs(matchedInv?.intent_at);
+          const invEndMs = parseTimestampMs(matchedInv?.settled_at);
           if (
-            matchedInv?.intent_at !== null &&
-            matchedInv?.intent_at !== undefined &&
-            matchedInv?.settled_at !== null &&
-            matchedInv?.settled_at !== undefined
+            invStartMs !== undefined &&
+            invEndMs !== undefined &&
+            invEndMs >= invStartMs
           ) {
-            const diff =
-              Date.parse(matchedInv.settled_at) -
-              Date.parse(matchedInv.intent_at);
-            if (Number.isFinite(diff) && diff >= 0) {
-              durationMs = diff;
+            durationMs = invEndMs - invStartMs;
+            prevActionEndMs =
+              prevActionEndMs === undefined
+                ? invEndMs
+                : Math.max(prevActionEndMs, invEndMs);
+          } else {
+            const actionEndMs =
+              parseTimestampMs(actionRow?.updated_at) ??
+              parseTimestampMs(sessionResult?.createdAt);
+            if (actionEndMs !== undefined && prevActionEndMs !== undefined) {
+              durationMs = Math.max(0, actionEndMs - prevActionEndMs);
+              prevActionEndMs = Math.max(prevActionEndMs, actionEndMs);
             }
           }
-          const summary = summarizeToolArguments(argsJson);
+
+          const filePath = extractToolFilePath(ev.toolName, argsJson);
+          const summary = summarizeToolArguments(argsJson, ev.toolName);
           const argumentsPreview = formatToolArgumentsPreview(argsJson);
+          const { resultPreview, exitCode } =
+            extractToolResultPreviewAndExitCode(
+              ev.toolName,
+              sessionResult?.outputText,
+              matchedInv?.settlement_json,
+            );
+
+          let proposalDetails: ConversationToolCallTrace["proposalDetails"];
+          if (isProposeWorkspaceTool(ev.toolName)) {
+            const proposalId = extractProposalIdFromControlOutput(
+              sessionResult?.canonicalRefs,
+              sessionResult?.outputText,
+            );
+            const meta =
+              proposalId !== undefined
+                ? proposalMetaById.get(proposalId)
+                : undefined;
+            proposalDetails = extractProposalDetails(ev.toolName, argsJson, {
+              proposalId: meta?.proposalId ?? proposalId,
+              proposalState: meta?.proposalState,
+              childWorkspaceId: meta?.childWorkspaceId,
+            });
+          }
+
+          const toolIndex = acc.toolCalls.length;
           acc.toolCalls.push({
             callId: ev.callRef,
             toolName: ev.toolName,
@@ -443,19 +510,16 @@ export const loadConversationTurnTraces = (
             ...(summary === undefined ? {} : { summary }),
             ...(argumentsPreview === undefined ? {} : { argumentsPreview }),
             ...(durationMs === undefined ? {} : { durationMs }),
+            ...(resultPreview === undefined ? {} : { resultPreview }),
+            ...(filePath === undefined ? {} : { filePath }),
+            ...(exitCode === undefined ? {} : { exitCode }),
+            ...(proposalDetails === undefined ? {} : { proposalDetails }),
           });
+          acc.steps.push({ kind: "tool", toolIndex });
         }
       }
 
-      if (rawTurnReasoning.length > 0) {
-        const extracted = extractReadableReasoningChunk(rawTurnReasoning);
-        if (extracted.hasReasoning) {
-          turnHasReasoning = true;
-        }
-        if (extracted.text.trim().length > 0) {
-          acc.reasoningChunks.push(extracted.text.trim());
-        }
-      }
+      flushPendingReasoning();
 
       if (turnHasReasoning) {
         acc.hasReasoning = true;
@@ -493,6 +557,7 @@ export const loadConversationTurnTraces = (
           ? { reasoningTokens: acc.reasoningTokens }
           : {}),
         toolCalls: acc.toolCalls,
+        ...(acc.steps.length > 0 ? { steps: acc.steps } : {}),
       });
     }
 

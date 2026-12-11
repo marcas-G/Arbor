@@ -1,8 +1,11 @@
 import {
   encodeExecutionEpisodeBinding,
   executionEpisode,
+  isWorkspacePermissionMode,
+  resolveEffectiveWorkspacePermissionMode,
   sandboxPolicyCommittedViewOfCurrent,
   type WorkspaceId,
+  type WorkspacePermissionMode,
 } from "@arbor/domain";
 import { withSerializedSqliteRead } from "@arbor/persistence-sqlite";
 import {
@@ -453,6 +456,84 @@ export const buildWorkspaceDetailDeps = (
               };
             }),
           ),
+    workspacePermissionModeForWorkspace: (workspace) =>
+      inTx(
+        Effect.gen(function* () {
+          const projectWorkspaces = yield* withSerializedSqliteRead(
+            sql,
+            sql.unsafe<{
+              readonly workspace_id: string;
+              readonly parent_workspace_id: string | null;
+            }>(
+              "SELECT workspace_id, parent_workspace_id FROM workspaces WHERE project_id = ?",
+              [workspace.projectId],
+            ),
+          );
+          const modeRows = yield* withSerializedSqliteRead(
+            sql,
+            sql.unsafe<{
+              readonly workspace_id: string;
+              readonly mode: string;
+              readonly human_locked: number;
+            }>(
+              `SELECT workspace_id, mode, human_locked
+                 FROM workspace_permission_modes
+                WHERE project_id = ?`,
+              [workspace.projectId],
+            ),
+          );
+          const modesByWs = new Map<
+            WorkspaceId,
+            {
+              readonly mode: WorkspacePermissionMode;
+              readonly humanLocked: boolean;
+            }
+          >();
+          for (const row of modeRows) {
+            if (isWorkspacePermissionMode(row.mode)) {
+              modesByWs.set(row.workspace_id as WorkspaceId, {
+                mode: row.mode,
+                humanLocked: row.human_locked === 1,
+              });
+            }
+          }
+          const lineage = projectWorkspaces.map((ws) => {
+            const wsId = ws.workspace_id as WorkspaceId;
+            const rec = modesByWs.get(wsId);
+            return {
+              workspaceId: wsId,
+              parentWorkspaceId:
+                ws.parent_workspace_id === null
+                  ? null
+                  : (ws.parent_workspace_id as WorkspaceId),
+              ...(rec === undefined
+                ? {}
+                : { mode: rec.mode, humanLocked: rec.humanLocked }),
+            };
+          });
+          if (
+            !lineage.some((item) => item.workspaceId === workspace.workspaceId)
+          ) {
+            const rec = modesByWs.get(workspace.workspaceId);
+            lineage.push({
+              workspaceId: workspace.workspaceId,
+              parentWorkspaceId: workspace.parentWorkspaceId,
+              ...(rec === undefined
+                ? {}
+                : { mode: rec.mode, humanLocked: rec.humanLocked }),
+            });
+          }
+          const resolved = resolveEffectiveWorkspacePermissionMode({
+            projectId: workspace.projectId,
+            workspaceId: workspace.workspaceId,
+            lineage,
+          });
+          return {
+            permissionMode: resolved.effectiveMode,
+            permissionCeiling: resolved.parentEffectiveCeiling,
+          };
+        }),
+      ),
     findWorkspace: (workspaceId) => inTx(workspaces.findById(workspaceId)),
     findWork: (workId) => inTx(works.findById(workId)),
     listWorksByWorkspace: (workspaceId) =>

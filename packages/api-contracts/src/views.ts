@@ -13,6 +13,7 @@ import type {
   ProjectId,
   ResourceBoundary,
   ResponsibilityDefinition,
+  ResponsibilityScope,
   SandboxPolicyCandidateReadV2,
   SandboxPolicyPreconditionsV1,
   SandboxPolicyStatusViewV1,
@@ -26,6 +27,8 @@ import type {
   WorkLifecycle,
   WorkRevision,
   WorkspaceId,
+  WorkspaceIsolationRoot,
+  WorkspacePermissionMode,
   WorkspaceStatusLabel,
 } from "@arbor/domain";
 
@@ -248,6 +251,8 @@ export interface TreeViewNode {
   readonly parentWorkspaceId: WorkspaceId | null;
   readonly name: string;
   readonly status: WorkspaceStatusLabel;
+  /** Concise single-line summary of workspace responsibility purpose. */
+  readonly responsibilitySummary?: string | undefined;
   /** Live execution presence projected directly from activeMainExecution before
    * attention overlay, so conversation execution stays visible even when
    * attention > 0 and currentWork is absent. */
@@ -336,7 +341,8 @@ export interface ConversationAttentionView {
 export type AttentionRowAction =
   | "RetryVerification"
   | "ResumeConversationResponse"
-  | "CancelConversationResponse";
+  | "CancelConversationResponse"
+  | "DismissBlocker";
 
 export interface AttentionRow {
   readonly source: AttentionSource;
@@ -349,8 +355,10 @@ export interface AttentionRow {
   readonly conversationAttention?: ConversationAttentionView | undefined;
   readonly failureCode?: string;
   readonly safeDiagnostic?: string | undefined;
-  /** Present only for a verifier-orphan row; binds any recovery UI to the
-   * exact open Verification and Work snapshot that produced this Attention. */
+  /** Present for WorkEpisodeBlocked rows; identifies the open work_blockers row. */
+  readonly blockerId?: string | undefined;
+  /** Present for verifier-orphan or blocked-work rows; binds any recovery UI to
+   * the exact Work/Verification snapshot that produced this Attention. */
   readonly workId?: WorkId;
   readonly verificationId?: VerificationId;
   readonly targetWorkRevision?: number;
@@ -378,6 +386,10 @@ interface WorkspaceDetailResCore {
   };
   readonly responsibility: ResponsibilityDefinition;
   readonly boundary: ResourceBoundary;
+  readonly isolationRoot?: WorkspaceIsolationRoot | undefined;
+  readonly responsibilityScope?: ResponsibilityScope | undefined;
+  readonly permissionMode?: WorkspacePermissionMode | undefined;
+  readonly permissionCeiling?: WorkspacePermissionMode | undefined;
   readonly currentWork?: CurrentWorkSummary | undefined;
   readonly pendingWorks: ReadonlyArray<PendingWorkRef>;
   readonly executionSummary?: ExecutionSummary | undefined;
@@ -539,6 +551,36 @@ export type ConversationResponseStatus =
       readonly reason: string;
     };
 
+export interface ToolProposalDetails {
+  readonly proposalId?: string;
+  readonly proposalState?: string;
+  readonly childWorkspaceId?: string;
+  readonly workspaceName?: string;
+  readonly purpose?: string;
+  readonly ownedResponsibilities?: ReadonlyArray<string>;
+  readonly includes?: ReadonlyArray<string>;
+  readonly excludes?: ReadonlyArray<string>;
+  readonly rationale?: string;
+  readonly initialPrompt?: string;
+}
+
+export type ConversationTurnTraceStep =
+  | { readonly kind: "thinking"; readonly text: string }
+  | { readonly kind: "tool"; readonly toolIndex: number };
+
+export interface InlineToolEventSummary {
+  readonly callId?: string;
+  readonly toolName: string;
+  readonly status: "running" | "done" | "error";
+  readonly durationMs?: number;
+  readonly summary?: string;
+  readonly argumentsPreview?: string;
+  readonly resultPreview?: string;
+  readonly filePath?: string;
+  readonly exitCode?: number | null;
+  readonly proposalDetails?: ToolProposalDetails;
+}
+
 export interface ConversationToolCallTrace {
   readonly callId: string;
   readonly toolName: string;
@@ -546,6 +588,10 @@ export interface ConversationToolCallTrace {
   readonly summary?: string;
   readonly argumentsPreview?: string;
   readonly durationMs?: number;
+  readonly resultPreview?: string;
+  readonly filePath?: string;
+  readonly exitCode?: number | null;
+  readonly proposalDetails?: ToolProposalDetails;
 }
 
 export interface ConversationTurnTrace {
@@ -554,7 +600,16 @@ export interface ConversationTurnTrace {
   readonly reasoningDurationMs?: number;
   readonly reasoningTokens?: number;
   readonly toolCalls: ReadonlyArray<ConversationToolCallTrace>;
+  readonly steps?: ReadonlyArray<ConversationTurnTraceStep>;
 }
+
+export type HumanConversationSenderKind =
+  | "Human"
+  | "ParentWorkspace"
+  | "human"
+  | "parent_workspace"
+  | "child_report"
+  | "system";
 
 /** P14 `03` §1 (DID v1.16 G-C): conversation turns + the legacy session-entry
  * arm. Bounded bodies; the browser reads this shape only (no streaming). */
@@ -565,7 +620,7 @@ export type TranscriptEntry =
       readonly body: string;
       readonly occurredAt: string;
       readonly responseStatus?: ConversationResponseStatus;
-      readonly senderKind?: "Human" | "ParentWorkspace";
+      readonly senderKind?: HumanConversationSenderKind;
       readonly senderLabel?: string;
       readonly humanPrincipal?: string;
     }
@@ -584,6 +639,33 @@ export type TranscriptEntry =
       readonly summaryRef: string;
       readonly at: string;
     };
+
+export type ProjectDirectoryResourceSource =
+  | {
+      readonly _tag: "Profile";
+      readonly resourceProfileRef: string;
+      readonly version: string;
+    }
+  | { readonly _tag: "ConversationOnly" }
+  | { readonly _tag: "LegacyUnknown" };
+
+export interface ProjectDirectoryItem {
+  readonly projectId: string;
+  readonly name: string;
+  readonly lifecycle: "Open" | "Closed";
+  readonly rootWorkspaceId: string;
+  readonly revision: number;
+  readonly updatedAt: string;
+  readonly resourceSource: ProjectDirectoryResourceSource;
+  readonly directoryPath?: string | null;
+  readonly lastActivityAt?: string | null;
+  readonly activeWorkspaceCount?: number;
+  readonly pendingAttentionCount?: number;
+}
+
+export interface ProjectDirectoryRes {
+  readonly projects: ReadonlyArray<ProjectDirectoryItem>;
+}
 
 export interface TranscriptRes {
   readonly entries: ReadonlyArray<TranscriptEntry>;

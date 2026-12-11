@@ -43,6 +43,7 @@ export interface ExecutionSettlementReadFact {
   readonly workspaceId: WorkspaceId;
   readonly settlement: ExecutionSettlement | null;
   readonly settledAt: string | null;
+  readonly admittedAt?: string | null;
   readonly settlementKind?: string | null;
   readonly settlementMalformed?: boolean;
 }

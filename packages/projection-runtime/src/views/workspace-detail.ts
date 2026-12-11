@@ -8,11 +8,14 @@ import type {
   ProjectId,
   ResourceBoundary,
   ResponsibilityDefinition,
+  ResponsibilityScope,
   Verification,
   Work,
   WorkId,
   Workspace,
   WorkspaceId,
+  WorkspaceIsolationRoot,
+  WorkspacePermissionMode,
 } from "@arbor/domain";
 import type {
   EvidenceRecordRow,
@@ -63,6 +66,10 @@ interface WorkspaceDetailViewCore {
   };
   readonly responsibility: ResponsibilityDefinition;
   readonly boundary: ResourceBoundary;
+  readonly isolationRoot?: WorkspaceIsolationRoot | undefined;
+  readonly responsibilityScope?: ResponsibilityScope | undefined;
+  readonly permissionMode?: WorkspacePermissionMode | undefined;
+  readonly permissionCeiling?: WorkspacePermissionMode | undefined;
   readonly currentWork?: CurrentWorkSummaryView | undefined;
   readonly pendingWorks: ReadonlyArray<PendingWorkRefView>;
   readonly executionSummary?: ExecutionSummaryView | undefined;
@@ -105,6 +112,16 @@ export interface WorkspaceDetailDeps {
     workspace: Workspace,
   ) => Effect.Effect<
     WorkspaceDetailView["workspaceSandboxAuthorization"],
+    ProjectionReadError
+  >;
+  readonly workspacePermissionModeForWorkspace?: (
+    workspace: Workspace,
+  ) => Effect.Effect<
+    | {
+        readonly permissionMode: WorkspacePermissionMode;
+        readonly permissionCeiling: WorkspacePermissionMode;
+      }
+    | undefined,
     ProjectionReadError
   >;
   readonly findWorkspace: (
@@ -180,6 +197,85 @@ const asRecord = (payload: unknown): Record<string, unknown> =>
   typeof payload === "object" && payload !== null
     ? (payload as Record<string, unknown>)
     : {};
+
+const isPermissionModeValue = (
+  value: unknown,
+): value is WorkspacePermissionMode =>
+  value === "Plan" || value === "Ask" || value === "Bypass";
+
+const isWorkspaceIsolationRootValue = (
+  value: unknown,
+): value is WorkspaceIsolationRoot => {
+  if (typeof value !== "object" || value === null) return false;
+  const rec = value as Record<string, unknown>;
+  if (rec._tag === "ProjectRootDirect") {
+    return typeof rec.hostRealPath === "string" && rec.hostRealPath.length > 0;
+  }
+  if (rec._tag === "IsolatedGitWorktree") {
+    return (
+      typeof rec.worktreePath === "string" &&
+      rec.worktreePath.length > 0 &&
+      typeof rec.branchName === "string" &&
+      typeof rec.baseCommitSha === "string"
+    );
+  }
+  if (rec._tag === "IsolatedSnapshotCopy") {
+    return (
+      typeof rec.copyPath === "string" &&
+      rec.copyPath.length > 0 &&
+      typeof rec.baseSnapshotDigest === "string"
+    );
+  }
+  return false;
+};
+
+const resolveWorkspaceIsolationRoot = (
+  workspace: Workspace,
+): WorkspaceIsolationRoot | undefined => {
+  if (workspace.isolationRoot !== undefined) {
+    return workspace.isolationRoot;
+  }
+  const boundaryRec = asRecord(workspace.resourceBoundary);
+  if (isWorkspaceIsolationRootValue(boundaryRec.isolationRoot)) {
+    return boundaryRec.isolationRoot;
+  }
+  if (
+    workspace.parentWorkspaceId === null &&
+    Array.isArray(workspace.resourceBoundary?.addresses)
+  ) {
+    for (const addr of workspace.resourceBoundary.addresses) {
+      const addrRec = asRecord(addr);
+      if (
+        (addrRec._tag === "FileTree" || addrRec._tag === "GitWorktree") &&
+        typeof addrRec.path === "string" &&
+        addrRec.path.trim().length > 0
+      ) {
+        return {
+          _tag: "ProjectRootDirect",
+          hostRealPath: addrRec.path.trim(),
+        };
+      }
+    }
+  }
+  return undefined;
+};
+
+const resolveWorkspaceResponsibilityScope = (
+  workspace: Workspace,
+): ResponsibilityScope | undefined => {
+  if (workspace.responsibilityScope !== undefined) {
+    return workspace.responsibilityScope;
+  }
+  const boundaryRec = asRecord(workspace.resourceBoundary);
+  const scopeRec = asRecord(boundaryRec.responsibilityScope);
+  if (Array.isArray(scopeRec.allowedWriteGlobs)) {
+    const allowedWriteGlobs = scopeRec.allowedWriteGlobs.filter(
+      (glob): glob is string => typeof glob === "string" && glob.length > 0,
+    );
+    return { allowedWriteGlobs };
+  }
+  return undefined;
+};
 
 /** Journal-sequenced audit timeline scoped to one workspace: an event
  * renders when its payload targets the workspace (targetWorkspaceId), a
@@ -421,12 +517,33 @@ export const deriveWorkspaceDetail = (
     const workspaceSandboxAuthorization =
       yield* deps.workspaceSandboxAuthorizationForWorkspace?.(workspace) ??
         Effect.succeed(undefined);
+    const resolvedPermission =
+      yield* deps.workspacePermissionModeForWorkspace?.(workspace) ??
+        Effect.succeed(undefined);
+    const policyRec = asRecord(workspace.workspacePolicy);
+    const permissionMode =
+      resolvedPermission?.permissionMode ??
+      (isPermissionModeValue(policyRec.permissionMode)
+        ? policyRec.permissionMode
+        : undefined);
+    const permissionCeiling =
+      resolvedPermission?.permissionCeiling ??
+      (isPermissionModeValue(policyRec.permissionCeiling)
+        ? policyRec.permissionCeiling
+        : undefined);
+    const isolationRoot = resolveWorkspaceIsolationRoot(workspace);
+    const responsibilityScope = resolveWorkspaceResponsibilityScope(workspace);
+
     const view = {
       ...(workspaceSandboxAuthorization === undefined
         ? {}
         : { workspaceSandboxAuthorization }),
       responsibility: workspace.responsibilityDefinition,
       boundary: workspace.resourceBoundary,
+      ...(isolationRoot === undefined ? {} : { isolationRoot }),
+      ...(responsibilityScope === undefined ? {} : { responsibilityScope }),
+      ...(permissionMode === undefined ? {} : { permissionMode }),
+      ...(permissionCeiling === undefined ? {} : { permissionCeiling }),
       currentWork,
       pendingWorks: openWorks
         .filter(

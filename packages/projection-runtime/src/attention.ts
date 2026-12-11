@@ -78,8 +78,10 @@ export interface AttentionRow {
   readonly occurredAt: string | null;
   readonly failureCode?: string;
   readonly diagnosticSummary?: string;
-  /** Present only for VerifierOrphan; preserves the exact Work/Verification
-   * target for a possible human retry command. */
+  /** Present for WorkEpisodeBlocked; identifies the open work_blockers row. */
+  readonly blockerId?: string;
+  /** Present for VerifierOrphan or WorkEpisodeBlocked; preserves the exact
+   * Work/Verification target for a possible human recovery command. */
   readonly workId?: WorkId;
   readonly verificationId?: string;
   readonly targetWorkRevision?: number;
@@ -88,6 +90,7 @@ export interface AttentionRow {
     | "RetryVerification"
     | "ResumeConversationResponse"
     | "CancelConversationResponse"
+    | "DismissBlocker"
   >;
   readonly terminalProviderFailure?:
     | {
@@ -177,11 +180,12 @@ export interface OpenVerificationFact {
   readonly executionIds: ReadonlyArray<string>;
 }
 
-/** Execution settlement fact for the verifier-orphan join. */
+/** Execution settlement fact for the verifier-orphan and blocker-time joins. */
 export interface ExecutionSettlementFact {
   readonly executionId: string;
   readonly settled: boolean;
   readonly settledAt: string | null;
+  readonly admittedAt?: string | null;
 }
 
 /** GAP-01 join input: an `Unsatisfied ∧ WorkspaceBound(ws)` dependency. */
@@ -226,6 +230,7 @@ export interface AttentionFacts {
   readonly workspaceVacancies: ReadonlyArray<WorkspaceVacancyFact>;
   readonly workOwners: ReadonlyArray<WorkOwnerFact>;
   readonly workBlockers?: ReadonlyArray<WorkBlocker>;
+  readonly workBlockerOccurredAt?: ReadonlyMap<string, string>;
   readonly activeWorkEpisodeIds?: ReadonlyArray<WorkId>;
 }
 
@@ -292,6 +297,101 @@ export const isVacantProducer = (
   return vacancy.lifecycle !== "Retired" && !vacancy.hasOpenWork;
 };
 
+const MAX_BLOCKER_DIAGNOSTIC_CHARS = 600;
+
+const extractBlockerReasonCodes = (
+  blocker: WorkBlocker,
+): ReadonlyArray<string> => {
+  const codes: string[] = [];
+  const seen = new Set<string>();
+  const refs = Array.isArray(blocker.failedActionRefs)
+    ? blocker.failedActionRefs
+    : [];
+  for (const ref of refs) {
+    const denial = ref?.terminalDenial;
+    if (denial === undefined || denial === null) continue;
+    const code =
+      denial._tag === "P4NoEffectDenied"
+        ? denial.reasonCode
+        : denial._tag === "CognitiveEscalation"
+          ? denial.category
+          : denial._tag === "HandlerRejected"
+            ? "HandlerRejected"
+            : undefined;
+    if (typeof code === "string" && code.length > 0 && !seen.has(code)) {
+      seen.add(code);
+      codes.push(code);
+    }
+  }
+  return codes;
+};
+
+const formatBlockerDiagnostic = (
+  blocker: WorkBlocker,
+  reasonCodes: ReadonlyArray<string>,
+): string | undefined => {
+  const rawRequest =
+    typeof blocker.latestRequestRef === "string"
+      ? blocker.latestRequestRef.replace(/\s+/gu, " ").trim()
+      : "";
+  const suffix = reasonCodes.length > 0 ? `[${reasonCodes.join(", ")}]` : "";
+  if (rawRequest.length === 0 && suffix.length === 0) {
+    return undefined;
+  }
+  if (rawRequest.length === 0) {
+    return reasonCodes.join(", ").slice(0, MAX_BLOCKER_DIAGNOSTIC_CHARS);
+  }
+  if (suffix.length === 0) {
+    return rawRequest.length > MAX_BLOCKER_DIAGNOSTIC_CHARS
+      ? `${rawRequest.slice(0, MAX_BLOCKER_DIAGNOSTIC_CHARS - 1)}…`
+      : rawRequest;
+  }
+  const combined = `${rawRequest} ${suffix}`;
+  if (combined.length <= MAX_BLOCKER_DIAGNOSTIC_CHARS) {
+    return combined;
+  }
+  const requestBudget = Math.max(
+    1,
+    MAX_BLOCKER_DIAGNOSTIC_CHARS - suffix.length - 2,
+  );
+  return `${rawRequest.slice(0, requestBudget)}… ${suffix}`;
+};
+
+const resolveBlockerOccurredAt = (
+  blocker: WorkBlocker,
+  settlements: ReadonlyMap<string, ExecutionSettlementFact>,
+  blockerOccurredAt?: ReadonlyMap<string, string>,
+): string | null => {
+  const mapped = blockerOccurredAt?.get(blocker.blockerId);
+  if (typeof mapped === "string" && mapped.length > 0) {
+    return mapped;
+  }
+  const cycleId =
+    typeof blocker.openCycleId === "string" ? blocker.openCycleId : undefined;
+  if (cycleId !== undefined) {
+    const settlement = settlements.get(cycleId);
+    if (
+      typeof settlement?.settledAt === "string" &&
+      settlement.settledAt.length > 0
+    ) {
+      return settlement.settledAt;
+    }
+    if (
+      typeof settlement?.admittedAt === "string" &&
+      settlement.admittedAt.length > 0
+    ) {
+      return settlement.admittedAt;
+    }
+  }
+  const legacyCreatedAt = (
+    blocker as unknown as { readonly createdAt?: unknown }
+  ).createdAt;
+  if (typeof legacyCreatedAt === "string" && legacyCreatedAt.length > 0) {
+    return legacyCreatedAt;
+  }
+  return null;
+};
+
 /** Six-source fact → row derivation, exactly per P10 `02` §1. Pure
  * function of canonical state + journal facts; Normal is the absence of
  * rows. Deduplicated on read by the frozen dedup identities (bubbling
@@ -329,6 +429,14 @@ export const deriveAttentionRows = (
   const activeWorkIds = new Set(facts.activeWorkEpisodeIds ?? []);
   for (const blocker of facts.workBlockers ?? []) {
     if (blocker.state !== "Open") continue;
+    const reasonCodes = extractBlockerReasonCodes(blocker);
+    const failureCode = reasonCodes[0];
+    const diagnosticSummary = formatBlockerDiagnostic(blocker, reasonCodes);
+    const occurredAt = resolveBlockerOccurredAt(
+      blocker,
+      settlements,
+      facts.workBlockerOccurredAt,
+    );
     rows.push({
       source: "WorkEpisodeBlocked",
       severity: activeWorkIds.has(blocker.workId)
@@ -337,7 +445,12 @@ export const deriveAttentionRows = (
       targetWorkspaceId: blocker.workspaceId,
       dedupKey: blocker.blockerId,
       summary: "Work is blocked by a terminal no-effect action denial.",
-      occurredAt: null,
+      occurredAt,
+      workId: blocker.workId,
+      blockerId: blocker.blockerId,
+      ...(failureCode === undefined ? {} : { failureCode }),
+      ...(diagnosticSummary === undefined ? {} : { diagnosticSummary }),
+      availableActions: ["DismissBlocker"] as const,
     });
   }
 

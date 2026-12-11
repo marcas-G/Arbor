@@ -28,6 +28,10 @@ import {
   sendBytes,
   type WebTransportConfig,
 } from "./boundary.js";
+import {
+  applyProjectDirectoryEnrichment,
+  loadProjectDirectoryEnrichment,
+} from "./project-directory-enrichment.js";
 
 const isTerminalJobStatus = (status: string | undefined): boolean =>
   status === "Answered" ||
@@ -341,22 +345,24 @@ export const readLocalProjectDirectory = async (
       paths.set(row.project_id, undefined);
     }
   }
+  const enrichment = await loadProjectDirectoryEnrichment(config.sql);
+  const baseProjects = rows.map((row) => ({
+    projectId: row.projectId,
+    name: row.name,
+    lifecycle: row.lifecycle,
+    rootWorkspaceId: row.rootWorkspaceId,
+    revision: row.revision,
+    updatedAt: row.updatedAt,
+    resourceSource: row.resourceSource,
+    ...(config.projectDirectories === undefined
+      ? {}
+      : { directoryPath: paths.get(row.projectId) ?? null }),
+  }));
   sendJson(response, 200, {
     ok: true,
     status: 200,
     body: {
-      projects: rows.map((row) => ({
-        projectId: row.projectId,
-        name: row.name,
-        lifecycle: row.lifecycle,
-        rootWorkspaceId: row.rootWorkspaceId,
-        revision: row.revision,
-        updatedAt: row.updatedAt,
-        resourceSource: row.resourceSource,
-        ...(config.projectDirectories === undefined
-          ? {}
-          : { directoryPath: paths.get(row.projectId) ?? null }),
-      })),
+      projects: applyProjectDirectoryEnrichment(baseProjects, enrichment),
     },
   });
 };

@@ -3,6 +3,7 @@ import {
   closeSync,
   constants,
   existsSync,
+  fchmodSync,
   fstatSync,
   fsyncSync,
   lstatSync,
@@ -25,7 +26,10 @@ import {
   sendProblem,
   type V1TransportConfig,
 } from "./v1-transport-common.js";
-import { resolveWorkspaceHostRoot } from "./v1-workspace-activation-handlers.js";
+import {
+  inspectWorkspaceHostLocation,
+  resolveWorkspaceHostRoot,
+} from "./v1-workspace-activation-handlers.js";
 import {
   blobDirOf,
   collectWorkspaceArchiveFiles,
@@ -216,13 +220,26 @@ export const handleFilesWrite = async (
     return true;
   }
   let root: string | undefined;
+  let lifecycle: string | undefined;
   try {
-    root = await resolveWorkspaceHostRoot(config, wsId);
+    const location = await inspectWorkspaceHostLocation(config, wsId);
+    root = location?.resolvedHostPath;
+    lifecycle = location?.lifecycle;
   } catch {
     sendProblem(
       response,
       makeProblem("persistence/unavailable", "unavailable", "retryable", {
         detail: "failed to resolve workspace root",
+      }),
+    );
+    return true;
+  }
+  if (lifecycle !== undefined && lifecycle !== "Active") {
+    sendProblem(
+      response,
+      makeProblem("workspace/not-active", "conflict", "non-retryable", {
+        workspaceId: wsId,
+        lifecycle,
       }),
     );
     return true;
@@ -296,6 +313,24 @@ export const handleFilesWrite = async (
       );
       return true;
     }
+    let targetMode = 0o644;
+    let preserveExistingMode = false;
+    if (existingEntry !== undefined) {
+      const existingStat = lstatSync(safeTarget);
+      if (existingStat.isSymbolicLink() || !existingStat.isFile()) {
+        sendProblem(
+          response,
+          makeProblem(
+            "workspace-files/boundary-denied",
+            "forbidden",
+            "non-retryable",
+          ),
+        );
+        return true;
+      }
+      targetMode = existingStat.mode & 0o777;
+      preserveExistingMode = true;
+    }
     fd = openSync(
       tempTarget,
       constants.O_WRONLY |
@@ -303,8 +338,11 @@ export const handleFilesWrite = async (
         constants.O_EXCL |
         (constants.O_NOFOLLOW ?? 0) |
         (constants.O_NONBLOCK ?? 0),
-      0o644,
+      targetMode,
     );
+    if (preserveExistingMode) {
+      fchmodSync(fd, targetMode);
+    }
     writeFileSync(fd, body.content, "utf8");
     fsyncSync(fd);
     closeSync(fd);
@@ -553,12 +591,19 @@ export const handleFilesArchive = async (
     );
     return true;
   }
-  const files = collectWorkspaceArchiveFiles(rootReal, startReal);
+  const { files, truncated, includedFiles } = collectWorkspaceArchiveFiles(
+    rootReal,
+    startReal,
+  );
   const archive = createTarGzBuffer(files);
   const archiveName = `${basename(startReal) || "workspace"}.tar.gz`;
   response.writeHead(200, {
     "content-type": "application/gzip",
     "content-disposition": buildAttachmentContentDisposition(archiveName),
+    "x-arbor-archive-truncated": truncated ? "true" : "false",
+    "x-arbor-archive-included-files": String(includedFiles),
+    "access-control-expose-headers":
+      "X-Arbor-Archive-Truncated, X-Arbor-Archive-Included-Files, Content-Disposition",
     ...SECURITY_RESPONSE_HEADERS,
     "cache-control": "no-store",
     "content-length": archive.byteLength,

@@ -105,6 +105,7 @@ export const startWebTransport = async (
   const runtimeConfig: WebTransportConfig = {
     ...config,
     sseResponses,
+    invalidationFanout: fanout,
     sessionCookieStore,
     workspaceVerifyCache,
   };

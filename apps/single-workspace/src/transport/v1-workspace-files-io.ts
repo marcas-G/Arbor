@@ -34,9 +34,33 @@ import type { V1TransportConfig } from "./v1-transport-common.js";
 export const IGNORED_TREE_DIRS = new Set([".git", "node_modules", ".cache"]);
 const MAX_UPLOAD_BYTES = 8 * 1024 * 1024;
 const MAX_VIEWER_BYTES = 512 * 1024;
+const BINARY_SNIFF_BYTES = 8 * 1024;
 export const MAX_DOWNLOAD_BYTES = 20 * 1024 * 1024;
 export const MAX_ARCHIVE_FILES = 200;
 export const MAX_ARCHIVE_BYTES = 16 * 1024 * 1024;
+
+const BINARY_EXTENSIONS = new Set([
+  ".zip",
+  ".gz",
+  ".tar",
+  ".wasm",
+  ".db",
+  ".sqlite",
+  ".ico",
+  ".woff",
+  ".woff2",
+  ".ttf",
+  ".exe",
+  ".bin",
+]);
+
+const hasNulByte = (buf: Buffer): boolean => {
+  const limit = Math.min(buf.byteLength, BINARY_SNIFF_BYTES);
+  for (let i = 0; i < limit; i += 1) {
+    if (buf[i] === 0) return true;
+  }
+  return false;
+};
 
 const ALLOWED_UPLOAD_MIME = new Set([
   "image/png",
@@ -311,9 +335,15 @@ export const readWorkspaceFileForViewer = (
   const read = readViewerSlice(targetReal);
   if (read === null) return null;
   const ext = extname(targetReal).toLowerCase();
-  const mediaType = MIME_BY_EXT[ext] ?? "text/plain; charset=utf-8";
-  const isBinary =
-    mediaType.startsWith("image/") || mediaType === "application/pdf";
+  const knownMime = MIME_BY_EXT[ext];
+  const isBinaryByExt =
+    BINARY_EXTENSIONS.has(ext) ||
+    (knownMime !== undefined &&
+      (knownMime.startsWith("image/") || knownMime === "application/pdf"));
+  const isBinary = isBinaryByExt || hasNulByte(read.bytes);
+  const mediaType =
+    knownMime ??
+    (isBinary ? "application/octet-stream" : "text/plain; charset=utf-8");
   const truncated = read.byteSize > MAX_VIEWER_BYTES;
   const slice = read.bytes;
   return {
@@ -368,18 +398,30 @@ export const storeUploadedAttachment = (
   };
 };
 
+export interface WorkspaceArchiveCollection {
+  readonly files: ReadonlyArray<{
+    readonly name: string;
+    readonly content: Buffer;
+  }>;
+  readonly truncated: boolean;
+  readonly includedFiles: number;
+}
+
 export const collectWorkspaceArchiveFiles = (
   rootReal: string,
   startReal: string,
-): Array<{ readonly name: string; readonly content: Buffer }> => {
+  limits?: {
+    readonly maxFiles?: number;
+    readonly maxBytes?: number;
+  },
+): WorkspaceArchiveCollection => {
+  const maxFiles = limits?.maxFiles ?? MAX_ARCHIVE_FILES;
+  const maxBytes = limits?.maxBytes ?? MAX_ARCHIVE_BYTES;
   const files: Array<{ readonly name: string; readonly content: Buffer }> = [];
   let totalBytes = 0;
+  let truncated = false;
   const queue = [startReal];
-  while (
-    queue.length > 0 &&
-    files.length < MAX_ARCHIVE_FILES &&
-    totalBytes < MAX_ARCHIVE_BYTES
-  ) {
+  outer: while (queue.length > 0) {
     const dir = queue.shift();
     if (dir === undefined) continue;
     let dirReal: string;
@@ -405,24 +447,40 @@ export const collectWorkspaceArchiveFiles = (
         continue;
       }
       if (!entry.isFile()) continue;
+      if (files.length >= maxFiles) {
+        truncated = true;
+        break outer;
+      }
       const full = join(dirReal, entry.name);
       try {
         const st = lstatSync(full);
         if (st.isSymbolicLink() || !st.isFile()) continue;
-        if (totalBytes + st.size > MAX_ARCHIVE_BYTES) continue;
+        if (totalBytes + st.size > maxBytes) {
+          truncated = true;
+          continue;
+        }
       } catch {
         continue;
       }
-      const read = readBoundedRegularFile(full, MAX_ARCHIVE_BYTES - totalBytes);
-      if (read === null) continue;
-      if (totalBytes + read.byteSize > MAX_ARCHIVE_BYTES) continue;
+      const read = readBoundedRegularFile(full, maxBytes - totalBytes);
+      if (read === null) {
+        truncated = true;
+        continue;
+      }
+      if (totalBytes + read.byteSize > maxBytes) {
+        truncated = true;
+        continue;
+      }
       totalBytes += read.byteSize;
       files.push({
         name: relative(startReal, full).replaceAll("\\", "/"),
         content: read.bytes,
       });
-      if (files.length >= MAX_ARCHIVE_FILES) break;
     }
   }
-  return files;
+  return {
+    files,
+    truncated,
+    includedFiles: files.length,
+  };
 };

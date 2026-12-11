@@ -1,3 +1,5 @@
+import type { ToolProposalDetails } from "./views.js";
+
 /**
  * Ephemeral progress for a root Human Conversation. These frames are a
  * presentation preview only; the transcript read model remains the canonical
@@ -34,6 +36,8 @@ export type ConversationStreamEvent =
       readonly toolName: string;
       readonly summary?: string;
       readonly argumentsPreview?: string;
+      readonly filePath?: string;
+      readonly proposalDetails?: ToolProposalDetails;
     }
   | {
       readonly type: "tool-finished";
@@ -45,6 +49,8 @@ export type ConversationStreamEvent =
       readonly ok: boolean;
       readonly durationMs?: number;
       readonly summary?: string;
+      readonly resultPreview?: string;
+      readonly exitCode?: number | null;
     }
   | {
       readonly type: "reasoning-summary";

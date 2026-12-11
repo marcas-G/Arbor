@@ -162,7 +162,66 @@ export const loadAttentionFacts = (
         executionId: fact.executionId,
         settled: fact.settlement !== null,
         settledAt: fact.settledAt,
+        ...(fact.admittedAt === undefined
+          ? {}
+          : { admittedAt: fact.admittedAt }),
       }));
+    const executionFactById = new Map(
+      executionFacts.map((fact) => [fact.executionId, fact]),
+    );
+    const workBlockerOccurredAt = new Map<string, string>();
+    for (const blocker of workBlockers) {
+      if (blocker.state !== "Open") continue;
+      const cycleId =
+        typeof blocker.openCycleId === "string"
+          ? blocker.openCycleId
+          : undefined;
+      const execFact =
+        cycleId !== undefined ? executionFactById.get(cycleId) : undefined;
+      if (
+        typeof execFact?.settledAt === "string" &&
+        execFact.settledAt.length > 0
+      ) {
+        workBlockerOccurredAt.set(blocker.blockerId, execFact.settledAt);
+        continue;
+      }
+      if (
+        typeof execFact?.admittedAt === "string" &&
+        execFact.admittedAt.length > 0
+      ) {
+        workBlockerOccurredAt.set(blocker.blockerId, execFact.admittedAt);
+        continue;
+      }
+      let matchedEventAt: string | undefined;
+      for (let i = events.length - 1; i >= 0; i -= 1) {
+        const event = events[i];
+        if (event === undefined || typeof event.occurredAt !== "string") {
+          continue;
+        }
+        const payload =
+          typeof event.payload === "object" && event.payload !== null
+            ? (event.payload as Record<string, unknown>)
+            : null;
+        if (payload === null) continue;
+        const matchesCycle =
+          cycleId !== undefined &&
+          (payload.executionId === cycleId ||
+            payload.openCycleId === cycleId ||
+            payload.sourceExecutionId === cycleId);
+        const matchesBlocker = payload.blockerId === blocker.blockerId;
+        const matchesWork = payload.workId === blocker.workId;
+        if (matchesCycle || matchesBlocker) {
+          matchedEventAt = event.occurredAt;
+          break;
+        }
+        if (matchesWork && matchedEventAt === undefined) {
+          matchedEventAt = event.occurredAt;
+        }
+      }
+      if (matchedEventAt !== undefined && matchedEventAt.length > 0) {
+        workBlockerOccurredAt.set(blocker.blockerId, matchedEventAt);
+      }
+    }
     const openVerificationFacts: Array<OpenVerificationFact> = [];
     for (const verification of openVerifications) {
       if (verification.state.status !== "Open") continue;
@@ -227,6 +286,7 @@ export const loadAttentionFacts = (
       workspaceVacancies,
       workOwners,
       workBlockers,
+      ...(workBlockerOccurredAt.size > 0 ? { workBlockerOccurredAt } : {}),
       activeWorkEpisodeIds,
     };
   });

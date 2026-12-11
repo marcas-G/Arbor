@@ -6,6 +6,7 @@ import type {
   BlobStorePortService,
   HealthPortService,
   PersistenceHealthProbeService,
+  ProjectDirectoryService,
   SandboxProcessPortService,
   SandboxProcessRunner,
   TransactionPortService,
@@ -29,6 +30,7 @@ import {
   sendStandardJson,
   sendStandardProblem,
 } from "./http-standards.js";
+import type { InvalidationFanout } from "./invalidation.js";
 import type { V1Wave4Handlers } from "./v1-external-service-handlers.js";
 import type {
   WorkDiffProvider,
@@ -88,6 +90,8 @@ export interface V1TransportConfig {
     | undefined;
   readonly mcpToolBridge?: McpToolBridge | undefined;
   readonly sseResponses?: Set<ServerResponse> | undefined;
+  readonly invalidationFanout?: InvalidationFanout | undefined;
+  readonly projectDirectory?: ProjectDirectoryService | undefined;
 }
 
 export const DEFAULT_MAX_BODY_BYTES = 10 * 1024 * 1024;

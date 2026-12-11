@@ -6,6 +6,7 @@
 import type {
   ConversationResponseStatus,
   ConversationTurnTrace,
+  HumanConversationSenderKind,
   TranscriptEntry,
   TranscriptRes,
 } from "@arbor/api-contracts";
@@ -21,7 +22,7 @@ export interface ConversationMessage {
   readonly body: string;
   readonly occurredAt: string;
   readonly responseStatus?: ConversationResponseStatus;
-  readonly senderKind?: "Human" | "ParentWorkspace" | undefined;
+  readonly senderKind?: HumanConversationSenderKind | undefined;
   readonly senderLabel?: string | undefined;
   readonly trace?: ConversationTurnTrace;
 }

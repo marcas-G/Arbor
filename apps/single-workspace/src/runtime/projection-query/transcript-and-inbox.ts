@@ -1,6 +1,7 @@
 import type {
   ConversationResponseStatus,
   ConversationTurnTrace,
+  HumanConversationSenderKind,
 } from "@arbor/api-contracts";
 import {
   type ExecutionSettlement,
@@ -40,15 +41,22 @@ import {
 import { buildVerificationEvidenceLoaders } from "./verification-evidence-details.js";
 
 const PARENT_WORKSPACE_PRINCIPAL_PREFIX = "workspace:";
+const CHILD_REPORT_BODY_PREFIX = "[Child Report]";
 
 const resolveSenderProvenance = (
   humanPrincipal: string,
   senderWorkspaceName: string | null,
+  senderWorkspaceParentId: string | null,
+  targetWorkspaceId: string,
+  body: string,
 ): {
-  readonly senderKind: "Human" | "ParentWorkspace";
+  readonly senderKind: HumanConversationSenderKind;
   readonly senderLabel?: string;
   readonly humanPrincipal: string;
 } => {
+  const isChildReportBody = body
+    .trimStart()
+    .startsWith(CHILD_REPORT_BODY_PREFIX);
   if (humanPrincipal.startsWith(PARENT_WORKSPACE_PRINCIPAL_PREFIX)) {
     const workspaceId = humanPrincipal.slice(
       PARENT_WORKSPACE_PRINCIPAL_PREFIX.length,
@@ -57,9 +65,30 @@ const resolveSenderProvenance = (
       senderWorkspaceName !== null && senderWorkspaceName.trim().length > 0
         ? senderWorkspaceName
         : workspaceId;
+    const isChildOfTarget =
+      senderWorkspaceParentId !== null &&
+      senderWorkspaceParentId === targetWorkspaceId;
+    if (isChildOfTarget || isChildReportBody) {
+      return {
+        senderKind: "child_report",
+        ...(label.length > 0 ? { senderLabel: label } : {}),
+        humanPrincipal,
+      };
+    }
     return {
       senderKind: "ParentWorkspace",
       ...(label.length > 0 ? { senderLabel: label } : {}),
+      humanPrincipal,
+    };
+  }
+  if (isChildReportBody) {
+    const label =
+      senderWorkspaceName !== null && senderWorkspaceName.trim().length > 0
+        ? senderWorkspaceName
+        : undefined;
+    return {
+      senderKind: "child_report",
+      ...(label === undefined ? {} : { senderLabel: label }),
       humanPrincipal,
     };
   }
@@ -165,6 +194,7 @@ export const buildSecondaryViewDeps = (
                 message_id: string;
                 human_principal: string;
                 sender_workspace_name: string | null;
+                sender_workspace_parent_id: string | null;
                 body_ref: string;
                 created_at: string;
                 response_body: string | null;
@@ -173,6 +203,7 @@ export const buildSecondaryViewDeps = (
             >(
               `SELECT hm.message_id, hm.human_principal,
                  sender_ws.name AS sender_workspace_name,
+                 sender_ws.parent_workspace_id AS sender_workspace_parent_id,
                  hm.body_ref, hm.created_at,
                  job.state AS job_state, job.revision AS job_revision,
                  job.active_execution_id, job.next_attempt_no,
@@ -217,7 +248,7 @@ export const buildSecondaryViewDeps = (
             body: string;
             occurredAt: string;
             responseStatus?: ConversationResponseStatus;
-            senderKind?: "Human" | "ParentWorkspace";
+            senderKind?: HumanConversationSenderKind;
             senderLabel?: string;
             humanPrincipal?: string;
             trace?: ConversationTurnTrace;
@@ -231,6 +262,9 @@ export const buildSecondaryViewDeps = (
             const provenance = resolveSenderProvenance(
               row.human_principal,
               row.sender_workspace_name,
+              row.sender_workspace_parent_id,
+              String(workspaceId),
+              row.body_ref,
             );
             turns.push({
               kind: "HumanConversationTurn",
@@ -295,6 +329,7 @@ export const buildSecondaryViewDeps = (
               occurred_at: string;
               human_principal: string | null;
               sender_workspace_name: string | null;
+              sender_workspace_parent_id: string | null;
             }>(
               `WITH turns AS (
                  SELECT
@@ -305,7 +340,8 @@ export const buildSecondaryViewDeps = (
                    hm.body_ref AS body,
                    hm.created_at AS occurred_at,
                    hm.human_principal AS human_principal,
-                   sender_ws.name AS sender_workspace_name
+                   sender_ws.name AS sender_workspace_name,
+                   sender_ws.parent_workspace_id AS sender_workspace_parent_id
                  FROM human_messages hm
                  LEFT JOIN workspaces sender_ws
                    ON hm.human_principal = 'workspace:' || sender_ws.workspace_id
@@ -319,7 +355,8 @@ export const buildSecondaryViewDeps = (
                    job.response_body AS body,
                    job.updated_at AS occurred_at,
                    NULL AS human_principal,
-                   NULL AS sender_workspace_name
+                   NULL AS sender_workspace_name,
+                   NULL AS sender_workspace_parent_id
                  FROM human_messages hm
                  JOIN conversation_response_jobs job
                    ON job.message_id = hm.message_id
@@ -336,7 +373,8 @@ export const buildSecondaryViewDeps = (
                  body,
                  occurred_at,
                  human_principal,
-                 sender_workspace_name
+                 sender_workspace_name,
+                 sender_workspace_parent_id
                FROM turns
                ${beforeClause}
                ORDER BY occurred_at DESC, message_id DESC, turn_order DESC
@@ -411,8 +449,13 @@ export const buildSecondaryViewDeps = (
                   ? resolveSenderProvenance(
                       row.human_principal,
                       row.sender_workspace_name,
+                      row.sender_workspace_parent_id,
+                      String(workspaceId),
+                      row.body,
                     )
-                  : { senderKind: "Human" as const };
+                  : row.body.trimStart().startsWith(CHILD_REPORT_BODY_PREFIX)
+                    ? { senderKind: "child_report" as const }
+                    : { senderKind: "Human" as const };
               return {
                 kind: "HumanConversationTurn" as const,
                 messageId: row.message_id,

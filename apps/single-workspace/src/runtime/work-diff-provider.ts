@@ -33,14 +33,29 @@ import {
 } from "./git-pack-reader.js";
 
 const MAX_DIFF_FILES = 200;
+const MAX_UNTRACKED_DIFF_FILES = 100;
+const MAX_UNTRACKED_READ_BYTES = 128 * 1024 + 1;
 const MAX_UNIFIED_DIFF_CHARS = 64 * 1024;
 const MAX_READ_FILE_BYTES = 128 * 1024;
 
 const IGNORED_ENTRIES = new Set([
   ".git",
+  ".arbor",
+  ".dev-data",
+  ".ci-tmp",
+  ".test-results",
+  ".functional-test-results",
+  ".tooling",
+  "corepack",
+  "pnpm-home",
+  "pnpm-store",
   ".venv",
   "venv",
   "node_modules",
+  "dist",
+  ".next",
+  ".turbo",
+  "coverage",
   "__pycache__",
   ".pytest_cache",
   ".mypy_cache",
@@ -49,6 +64,11 @@ const IGNORED_ENTRIES = new Set([
   ".eggs",
   "target",
 ]);
+
+const isIgnoredDiffEntry = (name: string): boolean =>
+  IGNORED_ENTRIES.has(name) ||
+  name.startsWith(".arbor-") ||
+  isSecretEnvEntry(name);
 
 interface BoundaryAddress {
   readonly _tag?: string;
@@ -180,7 +200,7 @@ const readRegularFileBytes = (
 const readBoundedBytes = (
   absPath: string,
 ): { readonly bytes: Uint8Array; readonly truncated: boolean } | null => {
-  const bytes = readRegularFileBytes(absPath);
+  const bytes = readRegularFileBytes(absPath, MAX_READ_FILE_BYTES + 1);
   return bytes === null ? null : clipBytes(bytes);
 };
 
@@ -222,9 +242,43 @@ const makeGitignoreMatcher = (
   };
 };
 
-const listRelativeFiles = (rootDir: string): Map<string, string> => {
+const collectTrackedAncestorDirs = (
+  trackedPaths: ReadonlySet<string>,
+): ReadonlySet<string> => {
+  const dirs = new Set<string>();
+  for (const relPath of trackedPaths) {
+    let idx = relPath.lastIndexOf("/");
+    while (idx > 0) {
+      const parent = relPath.slice(0, idx);
+      if (dirs.has(parent)) break;
+      dirs.add(parent);
+      idx = parent.lastIndexOf("/");
+    }
+  }
+  return dirs;
+};
+
+const listRelativeFiles = (
+  rootDir: string,
+  options?: {
+    readonly trackedPaths?: ReadonlySet<string>;
+    readonly maxUntrackedFiles?: number;
+  },
+): {
+  readonly files: Map<string, string>;
+  readonly untrackedTruncated: boolean;
+} => {
   const out = new Map<string, string>();
   const isIgnored = makeGitignoreMatcher(rootDir);
+  const trackedPaths = options?.trackedPaths;
+  const maxUntrackedFiles = options?.maxUntrackedFiles;
+  const trackedDirs =
+    trackedPaths !== undefined
+      ? collectTrackedAncestorDirs(trackedPaths)
+      : undefined;
+  let untrackedCount = 0;
+  let untrackedTruncated = false;
+
   const walk = (absDir: string, relPrefix: string): void => {
     let entries: ReadonlyArray<import("node:fs").Dirent>;
     try {
@@ -235,7 +289,7 @@ const listRelativeFiles = (rootDir: string): Map<string, string> => {
       return;
     }
     for (const entry of entries) {
-      if (IGNORED_ENTRIES.has(entry.name) || isSecretEnvEntry(entry.name)) {
+      if (entry.isSymbolicLink() || isIgnoredDiffEntry(entry.name)) {
         continue;
       }
       const abs = join(absDir, entry.name);
@@ -244,14 +298,34 @@ const listRelativeFiles = (rootDir: string): Map<string, string> => {
       const isDir = entry.isDirectory();
       if (isIgnored(rel, entry.name, isDir)) continue;
       if (isDir) {
+        if (
+          maxUntrackedFiles !== undefined &&
+          untrackedCount >= maxUntrackedFiles &&
+          trackedDirs !== undefined &&
+          !trackedDirs.has(rel)
+        ) {
+          untrackedTruncated = true;
+          continue;
+        }
         walk(abs, rel);
       } else if (entry.isFile()) {
+        if (
+          trackedPaths !== undefined &&
+          maxUntrackedFiles !== undefined &&
+          !trackedPaths.has(rel)
+        ) {
+          if (untrackedCount >= maxUntrackedFiles) {
+            untrackedTruncated = true;
+            continue;
+          }
+          untrackedCount += 1;
+        }
         out.set(rel, abs);
       }
     }
   };
   walk(rootDir, "");
-  return out;
+  return { files: out, untrackedTruncated };
 };
 
 const gitBlobSha1 = (bytes: Uint8Array): string =>
@@ -302,10 +376,15 @@ const collectGitDiffFiles = (
     }
   }
 
-  const diskFiles = listRelativeFiles(cwd);
+  const trackedPaths = new Set(baseMap.keys());
+  const listed = listRelativeFiles(cwd, {
+    trackedPaths,
+    maxUntrackedFiles: MAX_UNTRACKED_DIFF_FILES,
+  });
+  const diskFiles = listed.files;
   const allRel = [...new Set([...baseMap.keys(), ...diskFiles.keys()])].sort();
   const files: WorkDiffFileEntry[] = [];
-  let truncated = false;
+  let truncated = listed.untrackedTruncated;
 
   for (const relPath of allRel) {
     const baseOid = baseMap.get(relPath);
@@ -315,12 +394,21 @@ const collectGitDiffFiles = (
       readonly truncated: boolean;
     } | null = null;
     if (diskAbs !== undefined) {
-      const rawDisk = readRegularFileBytes(diskAbs);
-      if (rawDisk === null) continue;
-      if (baseOid !== undefined && gitBlobSha1(rawDisk) === baseOid) {
-        continue;
+      if (baseOid !== undefined) {
+        const rawDisk = readRegularFileBytes(diskAbs);
+        if (rawDisk === null) continue;
+        if (gitBlobSha1(rawDisk) === baseOid) {
+          continue;
+        }
+        diskRead = clipBytes(rawDisk);
+      } else {
+        const rawUntracked = readRegularFileBytes(
+          diskAbs,
+          MAX_UNTRACKED_READ_BYTES,
+        );
+        if (rawUntracked === null) continue;
+        diskRead = clipBytes(rawUntracked);
       }
-      diskRead = clipBytes(rawDisk);
     }
     if (files.length >= MAX_DIFF_FILES) {
       truncated = true;
@@ -363,8 +451,8 @@ const collectSnapshotDiffFiles = (
   const baselineDir = join(dirname(treeDir), "baseline");
   if (!existsSync(baselineDir)) return null;
 
-  const baseFiles = listRelativeFiles(baselineDir);
-  const currentFiles = listRelativeFiles(treeDir);
+  const baseFiles = listRelativeFiles(baselineDir).files;
+  const currentFiles = listRelativeFiles(treeDir).files;
   const allRel = [
     ...new Set([...baseFiles.keys(), ...currentFiles.keys()]),
   ].sort();
