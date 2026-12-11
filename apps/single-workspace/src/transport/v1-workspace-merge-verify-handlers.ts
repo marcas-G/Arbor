@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, realpathSync } from "node:fs";
+import { existsSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import {
   WorkspaceIdSchema,
@@ -8,14 +8,8 @@ import {
 } from "@arbor/api-contracts";
 import { newUuid7 } from "@arbor/application";
 import {
-  type CanonicalResourceRegion,
   ExecutionId,
-  encodeSandboxEnforcementRuleSetV2,
-  type NetworkPolicyV1,
-  networkBrokerControlsV2ForMode,
   parse,
-  type SandboxProviderCapability,
-  sandboxEnforcementRuleSetV2ForProvider,
   VerificationId,
   WorkId,
   WorkRevision,
@@ -27,12 +21,6 @@ import {
   WorkspaceRepositoryLive,
 } from "@arbor/persistence-sqlite";
 import {
-  SANDBOX_ENV_ALLOWLIST,
-  type SandboxHandle,
-  type SandboxProcessLimits,
-  type SandboxProcessPortService,
-  type SandboxProcessRequest,
-  sha256Hex,
   TransactionPort,
   type TransactionPortService,
   WorkspaceRepository,
@@ -64,6 +52,13 @@ import {
   sendProblem,
   type V1TransportConfig,
 } from "./v1-transport-common.js";
+import {
+  runCommandInSandboxCopy,
+  type WorkspaceVerifyCommandResult,
+  type WorkspaceVerifyCommandRunner,
+} from "./v1-workspace-verify-sandbox.js";
+
+export type { WorkspaceVerifyCommandResult, WorkspaceVerifyCommandRunner };
 
 const MERGE_TO_PARENT_PATTERN =
   /^\/api\/v1\/workspaces\/([^/]+)\/merge-to-parent$/u;
@@ -73,23 +68,6 @@ const DEFAULT_VERIFY_TIMEOUT_MS = 60_000;
 const MAX_VERIFY_TIMEOUT_MS = 120_000;
 const MAX_VERIFY_COMMAND_LENGTH = 2000;
 const MAX_VERIFY_OUTPUT_CHARS = 16_000;
-const LINUX_BWRAP_PROVIDER = "linux-bwrap" as const;
-
-export interface WorkspaceVerifyCommandResult {
-  readonly status: "Completed" | "Unavailable";
-  readonly exitCode: number | null;
-  readonly timedOut: boolean;
-  readonly stdout: string;
-  readonly stderr: string;
-  readonly reason?: string;
-}
-
-export type WorkspaceVerifyCommandRunner = (input: {
-  readonly workspaceId: WorkspaceId;
-  readonly copyRootPath: string;
-  readonly command: string;
-  readonly timeoutMs: number;
-}) => Promise<WorkspaceVerifyCommandResult>;
 
 const defaultVerifyCache = new Map<string, WorkspaceVerifyRes>();
 
@@ -99,18 +77,11 @@ const clipOutput = (text: string): string => {
   return `${trimmed.slice(0, MAX_VERIFY_OUTPUT_CHARS)}\n...[output truncated]`;
 };
 
-interface ProbedLinuxCapability extends SandboxProviderCapability {
-  readonly failureCode?: string | null;
-  readonly qualificationTuples?: ReadonlyArray<{
-    readonly profile: "ReadOnly" | "WorkspaceWrite";
-    readonly networkMode: "Disabled" | "Restricted" | "Enabled";
-    readonly qualificationEvidenceRef: string;
-    readonly validatedLimits: SandboxProcessLimits;
-  }>;
-}
+export const isWorkspaceMergeToParentRoute = (path: string): boolean =>
+  MERGE_TO_PARENT_PATTERN.test(path);
 
-export const isWorkspaceMergeVerifyRoute = (path: string): boolean =>
-  MERGE_TO_PARENT_PATTERN.test(path) || WORKSPACE_VERIFY_PATTERN.test(path);
+export const isWorkspaceVerifyRoute = (path: string): boolean =>
+  WORKSPACE_VERIFY_PATTERN.test(path);
 
 const resolveRepoAndTx = async (
   config: V1TransportConfig,
@@ -135,148 +106,6 @@ const resolveRepoAndTx = async (
       return { workspaces, tx };
     }).pipe(Effect.provide(Layer.merge(txLayer, wsLayer))),
   );
-};
-
-const runCommandInSandboxCopy = async (input: {
-  readonly sandboxProcessPort: SandboxProcessPortService;
-  readonly workspaceId: WorkspaceId;
-  readonly copyRootPath: string;
-  readonly command: string;
-  readonly timeoutMs: number;
-}): Promise<WorkspaceVerifyCommandResult> => {
-  const capabilities = (await Effect.runPromise(
-    input.sandboxProcessPort.capabilities(),
-  )) as ReadonlyArray<ProbedLinuxCapability>;
-  const cap = capabilities.find(
-    (c) =>
-      c.providerId === LINUX_BWRAP_PROVIDER &&
-      c.status === "Supported" &&
-      (c.failureCode ?? null) === null &&
-      c.boundary === "OsEnforced",
-  );
-  const ruleSet = sandboxEnforcementRuleSetV2ForProvider(LINUX_BWRAP_PROVIDER);
-  const proof =
-    cap?.qualificationTuples?.find(
-      (t) => t.profile === "WorkspaceWrite" && t.networkMode === "Disabled",
-    ) ?? cap?.qualificationTuples?.find((t) => t.profile === "WorkspaceWrite");
-  if (
-    cap === undefined ||
-    ruleSet === undefined ||
-    proof === undefined ||
-    cap.qualificationEvidenceRef === null
-  ) {
-    return {
-      status: "Unavailable",
-      exitCode: null,
-      timedOut: false,
-      stdout: "",
-      stderr: "",
-      reason: "Qualified Linux sandbox tuple unavailable for verification",
-    };
-  }
-  const canonicalCopyRoot = realpathSync.native(input.copyRootPath);
-  const executionId = parse(ExecutionId)(
-    `exe_${newUuid7("ws-verify-cmd", `${input.workspaceId}:${randomUUID()}`)}`,
-  );
-  const handleId = `sbx_verify_${executionId}`;
-  const region: CanonicalResourceRegion = {
-    resourceSpaceId: "filesystem",
-    normalizedRegion: { _tag: "FileTree", path: canonicalCopyRoot },
-  };
-  const handle: SandboxHandle = {
-    handleId,
-    rootPath: canonicalCopyRoot,
-    mounts: [
-      {
-        ref: "workspace",
-        rootPath: canonicalCopyRoot,
-        region,
-        access: "ReadWrite",
-      },
-    ],
-    writableRegions: [region],
-  };
-  const networkPolicy: NetworkPolicyV1 = {
-    version: 1,
-    mode: "Disabled",
-    destinations: [],
-  };
-  const timeoutMs = Math.max(
-    1_000,
-    Math.min(input.timeoutMs, proof.validatedLimits.wallTimeMs),
-  );
-  const request: SandboxProcessRequest = {
-    policy: {
-      kind: "OsEnforcedProcessPolicyV2",
-      executionId,
-      episodeBinding: {
-        _tag: "InboxEpisode",
-        entryKey: `workspace-verify:${executionId}`,
-        inputKind: "HumanInput",
-      },
-      sandboxHandleId: handleId,
-      policyRevision: 1,
-      expiresAt: new Date(Date.now() + timeoutMs + 30_000).toISOString(),
-      policyDigest: sha256Hex(`ws-verify:${input.workspaceId}:${executionId}`),
-      admittedMounts: [
-        {
-          ref: "workspace",
-          rootPath: canonicalCopyRoot,
-          access: "ReadWrite",
-        },
-      ],
-      environmentAllowlist: SANDBOX_ENV_ALLOWLIST,
-      limits: proof.validatedLimits,
-      auditRefs: [`workspace-verify:${input.workspaceId}`],
-      profile: "WorkspaceWrite",
-      providerId: LINUX_BWRAP_PROVIDER,
-      providerVersion: cap.providerVersion,
-      capabilityRevision: cap.capabilityRevision,
-      enforcementRuleSetDigest: sha256Hex(
-        encodeSandboxEnforcementRuleSetV2(ruleSet),
-      ),
-      qualificationEvidenceRef: proof.qualificationEvidenceRef,
-      boundary: "OsEnforced",
-      networkPolicy,
-      networkBrokerControls: networkBrokerControlsV2ForMode("Disabled"),
-    },
-    handle,
-    executable: "bash",
-    args: ["-lc", input.command],
-    cwd: { mount: "workspace", path: "." },
-    timeoutMs,
-    ambientEnvironment: {},
-  };
-  const outcome = await Effect.runPromise(
-    Effect.match(input.sandboxProcessPort.run(request), {
-      onFailure: () =>
-        ({
-          _tag: "Unavailable" as const,
-          failureCode: "ExecutionFailed",
-        }) as const,
-      onSuccess: (value) => value,
-    }),
-  );
-  if (outcome._tag === "Completed") {
-    return {
-      status: "Completed",
-      exitCode: outcome.exitCode,
-      timedOut: outcome.timedOut,
-      stdout: outcome.stdout,
-      stderr: outcome.stderr,
-    };
-  }
-  return {
-    status: "Unavailable",
-    exitCode: null,
-    timedOut: false,
-    stdout: "",
-    stderr: "",
-    reason:
-      outcome._tag === "Unavailable"
-        ? outcome.failureCode
-        : "Sandbox execution unavailable",
-  };
 };
 
 const handleMergeToParent = async (
@@ -431,7 +260,7 @@ const resolveVerifyRuntimeDir = (config: V1TransportConfig): string => {
   return resolveVerificationRuntimeDirectory();
 };
 
-const handleGetWorkspaceVerify = async (
+const handleReadWorkspaceCheckReport = async (
   response: ServerResponse,
   workspaceId: WorkspaceId,
   config: V1TransportConfig,
@@ -466,7 +295,7 @@ const handleGetWorkspaceVerify = async (
   sendJson(response, 200, { ok: true, status: 200, body });
 };
 
-const handlePostWorkspaceVerify = async (
+const handleRunWorkspaceCheck = async (
   request: IncomingMessage,
   response: ServerResponse,
   workspaceId: WorkspaceId,
@@ -736,24 +565,18 @@ const handlePostWorkspaceVerify = async (
   sendJson(response, 200, { ok: true, status: 200, body: report });
 };
 
-export const handleWorkspaceMergeVerifyRoute = async (
+const resolveRouteWorkspaceId = async (
+  rawWorkspaceId: string,
   request: IncomingMessage,
   response: ServerResponse,
-  path: string,
-  method: string,
   config: V1TransportConfig,
   options?: { readonly alreadyAuthorized?: boolean },
-): Promise<boolean> => {
-  const mergeMatch = MERGE_TO_PARENT_PATTERN.exec(path);
-  const verifyMatch = WORKSPACE_VERIFY_PATTERN.exec(path);
-  if (mergeMatch === null && verifyMatch === null) return false;
-
+): Promise<WorkspaceId | null> => {
   if (options?.alreadyAuthorized !== true) {
     const principal = await authorizeV1(request, response, config);
-    if (principal === null) return true;
+    if (principal === null) return null;
   }
 
-  const rawWorkspaceId = mergeMatch?.[1] ?? verifyMatch?.[1] ?? "";
   const decodedId = safeDecodePathSegment(rawWorkspaceId);
   if (
     decodedId === null ||
@@ -765,26 +588,66 @@ export const handleWorkspaceMergeVerifyRoute = async (
         detail: "invalid workspaceId",
       }),
     );
+    return null;
+  }
+  return decodedId as WorkspaceId;
+};
+
+export const handleWorkspaceMergeToParentRoute = async (
+  request: IncomingMessage,
+  response: ServerResponse,
+  path: string,
+  method: string,
+  config: V1TransportConfig,
+  options?: { readonly alreadyAuthorized?: boolean },
+): Promise<boolean> => {
+  const match = MERGE_TO_PARENT_PATTERN.exec(path);
+  if (match === null) return false;
+
+  const workspaceId = await resolveRouteWorkspaceId(
+    match[1] ?? "",
+    request,
+    response,
+    config,
+    options,
+  );
+  if (workspaceId === null) return true;
+
+  if (method.toUpperCase() !== "POST") {
+    sendMethodNotAllowed(response, ["POST"]);
     return true;
   }
-  const workspaceId = decodedId as WorkspaceId;
+  await handleMergeToParent(request, response, workspaceId, config);
+  return true;
+};
+
+export const handleWorkspaceVerifyRoute = async (
+  request: IncomingMessage,
+  response: ServerResponse,
+  path: string,
+  method: string,
+  config: V1TransportConfig,
+  options?: { readonly alreadyAuthorized?: boolean },
+): Promise<boolean> => {
+  const match = WORKSPACE_VERIFY_PATTERN.exec(path);
+  if (match === null) return false;
+
+  const workspaceId = await resolveRouteWorkspaceId(
+    match[1] ?? "",
+    request,
+    response,
+    config,
+    options,
+  );
+  if (workspaceId === null) return true;
+
   const m = method.toUpperCase();
-
-  if (mergeMatch !== null) {
-    if (m !== "POST") {
-      sendMethodNotAllowed(response, ["POST"]);
-      return true;
-    }
-    await handleMergeToParent(request, response, workspaceId, config);
-    return true;
-  }
-
   if (m === "GET") {
-    await handleGetWorkspaceVerify(response, workspaceId, config);
+    await handleReadWorkspaceCheckReport(response, workspaceId, config);
     return true;
   }
   if (m === "POST") {
-    await handlePostWorkspaceVerify(request, response, workspaceId, config);
+    await handleRunWorkspaceCheck(request, response, workspaceId, config);
     return true;
   }
   sendMethodNotAllowed(response, ["GET", "POST"]);

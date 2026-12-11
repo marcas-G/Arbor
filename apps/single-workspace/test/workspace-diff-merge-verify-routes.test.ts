@@ -34,7 +34,13 @@ import {
   startWebTransport,
   type WebTransportHandle,
 } from "../src/transport/server.js";
-import type { WorkspaceVerifyCommandRunner } from "../src/transport/v1-workspace-merge-verify-handlers.js";
+import {
+  handleWorkspaceMergeToParentRoute,
+  handleWorkspaceVerifyRoute,
+  isWorkspaceMergeToParentRoute,
+  isWorkspaceVerifyRoute,
+  type WorkspaceVerifyCommandRunner,
+} from "../src/transport/v1-workspace-merge-verify-handlers.js";
 import { makeWebSocketShell } from "../src/transport/websocket.js";
 
 const PROJECT_ID = parse(ProjectId)("prj_01950000-0000-7000-8000-00000000f001");
@@ -530,5 +536,50 @@ describe("Workspace-level Diff, Merge-to-Parent, Verify, and Parent-Delegated SS
     expect(res.headers.get("content-type")).toContain("text/event-stream");
     const text = await res.text();
     expect(text).toContain('"type":"settled"');
+  });
+
+  it("keeps merge-to-parent and verify route matchers and handlers independent", async () => {
+    const mergePath = `/api/v1/workspaces/${CHILD_WS}/merge-to-parent`;
+    const verifyPath = `/api/v1/workspaces/${CHILD_WS}/verify`;
+
+    expect(isWorkspaceMergeToParentRoute(mergePath)).toBe(true);
+    expect(isWorkspaceMergeToParentRoute(verifyPath)).toBe(false);
+    expect(isWorkspaceVerifyRoute(verifyPath)).toBe(true);
+    expect(isWorkspaceVerifyRoute(mergePath)).toBe(false);
+
+    const noopReq = {} as never;
+    const noopRes = {} as never;
+    const noopCfg = {} as never;
+    expect(
+      await handleWorkspaceMergeToParentRoute(
+        noopReq,
+        noopRes,
+        verifyPath,
+        "POST",
+        noopCfg,
+      ),
+    ).toBe(false);
+    expect(
+      await handleWorkspaceVerifyRoute(
+        noopReq,
+        noopRes,
+        mergePath,
+        "GET",
+        noopCfg,
+      ),
+    ).toBe(false);
+
+    const base = `http://127.0.0.1:${handle.port}`;
+    const badMergeMethod = await fetch(`${base}${mergePath}`, {
+      method: "GET",
+      headers,
+    });
+    expect(badMergeMethod.status).toBe(405);
+
+    const badVerifyMethod = await fetch(`${base}${verifyPath}`, {
+      method: "DELETE",
+      headers,
+    });
+    expect(badVerifyMethod.status).toBe(405);
   });
 });
