@@ -194,22 +194,25 @@ describe("D3 Root Workbench shell", () => {
     );
   });
 
-  it("keeps inline composer steering bound to the unique root open work when tree inspection changes", async () => {
+  it("keeps unified SubmitHumanMessage bound to the unique root even when open work exists and tree inspection changes", async () => {
     const root = treeTypical.nodes[0];
     if (root?.currentWork === undefined)
       throw new Error("missing root open work fixture");
     const commandCalls = installTree();
     renderWorkbench();
     await screen.findByText("turn#12 请求评审", {}, { timeout: 5000 });
+    expect(screen.queryByTestId("studio-active-work-bar")).toBeNull();
+    expect(screen.queryByTestId("composer-active-work-bar")).toBeNull();
     fireEvent.click(screen.getByText("前端渲染"));
     fireEvent.change(screen.getByLabelText("消息"), {
-      target: { value: "顺带补充根工作区约束" },
+      target: { value: "继续补充根工作区约束" },
     });
     fireEvent.keyDown(screen.getByLabelText("消息"), { key: "Enter" });
     await waitFor(() => expect(commandCalls).toHaveLength(1));
     const payload = commandCalls[0]?.payload as Record<string, unknown>;
-    expect(commandCalls[0]?.commandType).toBe("SteerWork");
-    expect(payload.workId).toBe(root.currentWork.workId);
+    expect(commandCalls[0]?.commandType).toBe("SubmitHumanMessage");
+    expect(payload.targetWorkspaceId).toBe(root.workspaceId);
+    expect(payload.bodyRef).toBe("继续补充根工作区约束");
   });
 
   it("swaps panes, drags the local divider, and resets it on double click", () => {

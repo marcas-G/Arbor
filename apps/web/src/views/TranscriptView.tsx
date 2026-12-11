@@ -5,6 +5,7 @@
  * only forwards `onLoadMore(nextCursor)`; no input box.
  */
 import type { TranscriptRes } from "@arbor/api-contracts";
+import { Badge } from "../components/Badge.js";
 import { Button } from "../components/Button.js";
 import { Empty } from "../components/Empty.js";
 import { Icon } from "../components/Icon.js";
@@ -134,6 +135,14 @@ export function TranscriptView({
             }
             if ("messageId" in entry) {
               const turnKey = uniqueKey(`human:${entry.messageId}`);
+              const isParentOrigin = entry.senderKind === "ParentWorkspace";
+              const parentBadgeText =
+                entry.senderLabel !== undefined &&
+                entry.senderLabel.trim().length > 0
+                  ? t("studio.parentWorkspaceBadge", {
+                      name: entry.senderLabel.trim(),
+                    })
+                  : t("studio.parentWorkspaceBadgeFallback");
               return (
                 <li
                   key={turnKey}
@@ -143,7 +152,19 @@ export function TranscriptView({
                   )}
                   data-conversation-turn-key={turnKey}
                 >
-                  <div className="ml-auto w-fit max-w-[82%] min-w-0 rounded-lg border border-solid border-border/75 bg-surface-subtle px-3.5 py-2 text-body leading-[1.6] wrap-anywhere">
+                  {isParentOrigin ? (
+                    <header className="flex items-center gap-1.5 px-0.5">
+                      <Badge tone="sky">{parentBadgeText}</Badge>
+                    </header>
+                  ) : null}
+                  <div
+                    className={cn(
+                      "ml-auto w-fit max-w-[82%] min-w-0 rounded-lg border border-solid px-3.5 py-2 text-body leading-[1.6] wrap-anywhere",
+                      isParentOrigin
+                        ? "border-[color-mix(in_srgb,var(--arbor-sky)_35%,transparent)] bg-[color-mix(in_srgb,var(--arbor-sky)_8%,var(--arbor-surface))]"
+                        : "border-border/75 bg-surface-subtle",
+                    )}
+                  >
                     <span
                       className={cn(
                         "arbor-conversation-body",

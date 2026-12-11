@@ -11,8 +11,8 @@ import { useViewQuery } from "../api/useViewQuery.js";
 import { fetchWorkspacePermissionMode } from "../api/workspacePermissionMode.js";
 import { AcceptWorkOutcomeForm } from "../commands/forms/AcceptWorkOutcomeForm.js";
 import { FormFeedback } from "../commands/forms/FormFeedback.js";
-import { SteerWorkForm } from "../commands/forms/SteerWorkForm.js";
 import { useCommandSubmission } from "../commands/useCommandSubmission.js";
+import { uuidv7 } from "../commands/uuid7.js";
 import { Badge } from "../components/Badge.js";
 import { Button } from "../components/Button.js";
 import { Empty } from "../components/Empty.js";
@@ -23,7 +23,6 @@ import {
   resolveWorkspacePermissionMode,
 } from "../components/PermissionModeSwitch.js";
 import { SegmentedControl } from "../components/SegmentedControl.js";
-import { Sheet } from "../components/Sheet.js";
 import {
   resolveEnumLabel,
   WORKSPACE_STATUS_MAP,
@@ -44,6 +43,9 @@ import { WorkDiffReviewPanel } from "../views/WorkDiffReviewPanel.js";
 import { WorkPlanCard } from "../views/WorkPlanCard.js";
 import { WorkspaceFileBrowser } from "../views/WorkspaceFileBrowser.js";
 import { WorkspaceTerminalPanel } from "../views/WorkspaceTerminalPanel.js";
+import { deriveWorkspaceDotState, StudioStatusDot } from "./StudioStatusDot.js";
+import { WorkspaceMergeToParentCard } from "./WorkspaceMergeToParentCard.js";
+import { WorkspaceVerifyPanel } from "./WorkspaceVerifyPanel.js";
 
 export type StudioInspectorTab =
   | "diff"
@@ -166,36 +168,34 @@ export function StudioInspector({
   const queryClient = useQueryClient();
   const [tab, setTab] = useState<StudioInspectorTab>("diff");
   const [acceptOpenForKey, setAcceptOpenForKey] = useState<string | null>(null);
-  const [steerOpenForKey, setSteerOpenForKey] = useState<string | null>(null);
-  const [diffSteerNoticeForKey, setDiffSteerNoticeForKey] = useState<
+  const [diffSentNoticeForWorkspace, setDiffSentNoticeForWorkspace] = useState<
     string | null
   >(null);
-  const diffSteerResolverRef = useRef<((committed: boolean) => void) | null>(
+  const diffSendResolverRef = useRef<((committed: boolean) => void) | null>(
     null,
   );
 
   const workspaceId = node?.workspaceId ?? null;
   const currentWorkId = node?.currentWork?.workId ?? null;
-  const activeWorkKey =
-    workspaceId !== null && currentWorkId !== null
-      ? `${workspaceId}:${currentWorkId}`
-      : null;
+  const isExecuting = Boolean(
+    node?.isExecuting || node?.currentWork?.activeExecution != null,
+  );
 
-  const diffSteer = useCommandSubmission({
+  const diffSendToChat = useCommandSubmission({
     actor: actor ?? "",
     token: token ?? undefined,
     onSubmitted: (receipt) => {
       const committed = receipt.resolution === "Committed";
-      if (committed && activeWorkKey !== null) {
-        setDiffSteerNoticeForKey(activeWorkKey);
+      if (committed && workspaceId !== null) {
+        setDiffSentNoticeForWorkspace(workspaceId);
       }
-      diffSteerResolverRef.current?.(committed);
-      diffSteerResolverRef.current = null;
+      diffSendResolverRef.current?.(committed);
+      diffSendResolverRef.current = null;
       void queryClient.invalidateQueries({ queryKey: ["view"] });
     },
     onReleasePending: () => {
-      diffSteerResolverRef.current?.(false);
-      diffSteerResolverRef.current = null;
+      diffSendResolverRef.current?.(false);
+      diffSendResolverRef.current = null;
     },
   });
 
@@ -258,37 +258,22 @@ export function StudioInspector({
     modeQuery.data?.permissionMode ??
     resolveWorkspacePermissionMode(detail.data);
 
-  const canSteerFromDiff =
-    node?.currentWork?.workId !== undefined &&
-    node.currentWork.status === "Open" &&
-    workspaceId !== null &&
+  const canSendDiffToChat =
+    node !== undefined &&
+    node.status !== "retired" &&
     actor !== null &&
     token !== null;
 
-  const handleSteerFromDiff = canSteerFromDiff
+  const handleSendDiffToChat = canSendDiffToChat
     ? async (formattedGuidance: string): Promise<boolean> => {
-        const targetWork = node.currentWork;
-        const targetWorkId = targetWork?.workId;
-        if (targetWork === undefined || targetWorkId === undefined) {
-          return false;
-        }
-        setDiffSteerNoticeForKey(null);
+        setDiffSentNoticeForWorkspace(null);
         return await new Promise<boolean>((resolve) => {
-          diffSteerResolverRef.current?.(false);
-          diffSteerResolverRef.current = resolve;
-          void diffSteer.submit("SteerWork", projectId, {
-            workId: targetWorkId,
-            workspaceId: node.workspaceId,
-            steer: {
-              severity: "Normal",
-              urgency: "Normal",
-              operation: {
-                kind: "DirectionGuidance",
-                guidance: formattedGuidance,
-              },
-            },
-            expectedWorkRevision: targetWork.revision,
-            provenance: { source: "HumanInput" },
+          diffSendResolverRef.current?.(false);
+          diffSendResolverRef.current = resolve;
+          void diffSendToChat.submit("SubmitHumanMessage", projectId, {
+            messageId: `msg_${uuidv7()}`,
+            targetWorkspaceId: node.workspaceId,
+            bodyRef: formattedGuidance,
           });
         });
       }
@@ -366,6 +351,15 @@ export function StudioInspector({
           {/* Compact Selected Workspace Strip */}
           <div className="flex flex-wrap items-center justify-between gap-2 border-0 border-b border-solid border-border/60 pb-2.5">
             <div className="flex min-w-0 items-center gap-1.5">
+              <StudioStatusDot
+                state={deriveWorkspaceDotState({
+                  status: node.status,
+                  currentWorkStatus: node.currentWork?.status,
+                  activeExecutionPresent: isExecuting,
+                  actionRequired: node.subtreeAttention.actionRequired,
+                  attention: node.subtreeAttention.attention,
+                })}
+              />
               <strong className="truncate font-sans text-small font-semibold text-foreground">
                 {node.name}
               </strong>
@@ -373,150 +367,148 @@ export function StudioInspector({
                 ·
               </span>
               <span className="shrink-0 font-sans text-caption text-muted-foreground">
-                {resolveEnumLabel(WORKSPACE_STATUS_MAP, node.status, t).label}
+                {isExecuting
+                  ? t("studio.railRunning")
+                  : resolveEnumLabel(WORKSPACE_STATUS_MAP, node.status, t)
+                      .label}
               </span>
             </div>
-            {node.currentWork?.workId !== undefined &&
-            node.currentWork.status === "Open" ? (
-              <Button
-                variant="quiet"
-                className="min-h-6 h-6 px-2 py-0 text-caption font-medium text-foreground"
-                onClick={() =>
-                  setSteerOpenForKey(
-                    `${node.workspaceId}:${node.currentWork?.workId ?? ""}`,
-                  )
-                }
-              >
-                <Icon name="sliders" size={12} />
-                <span>{t("studio.steerActionButton")}</span>
-              </Button>
-            ) : null}
           </div>
 
           {activeTab === "diff" ? (
             <div className="flex flex-col gap-3">
-              {currentWorkId === null ? (
-                <div className="py-2">
-                  <Empty>{t("views.workbench.noCurrentWork")}</Empty>
-                </div>
-              ) : (
-                <>
-                  {hasInspectorPlan &&
-                  inspectorWorkPlan !== undefined &&
-                  workspaceId !== null ? (
-                    <WorkPlanCard
-                      plan={inspectorWorkPlan}
-                      projectId={projectId}
-                      workspaceId={workspaceId}
-                      permissionMode={inspectorPermissionMode}
-                      workLifecycle={workDetail.data?.lifecycle}
-                      workRevision={workDetail.data?.revision}
-                      hasActiveExecution={
-                        node.currentWork?.activeExecution != null
+              {node.parentWorkspaceId !== null ? (
+                <WorkspaceMergeToParentCard
+                  key={node.workspaceId}
+                  workspaceId={node.workspaceId}
+                  disabled={node.status === "retired"}
+                />
+              ) : null}
+              {hasInspectorPlan &&
+              inspectorWorkPlan !== undefined &&
+              workspaceId !== null ? (
+                <WorkPlanCard
+                  plan={inspectorWorkPlan}
+                  projectId={projectId}
+                  workspaceId={workspaceId}
+                  permissionMode={inspectorPermissionMode}
+                  workLifecycle={workDetail.data?.lifecycle}
+                  workRevision={workDetail.data?.revision}
+                  hasActiveExecution={isExecuting}
+                />
+              ) : null}
+              <WorkDiffReviewPanel
+                workspaceId={node.workspaceId}
+                work={workDetail.data}
+                verification={verification.data}
+                verificationPending={
+                  currentWorkId !== null ? verification.isPending : false
+                }
+                verificationError={
+                  currentWorkId !== null && verification.isError
+                    ? (problemFromUnknown(verification.error) as Problem)
+                    : null
+                }
+                onRetryVerification={
+                  currentWorkId !== null
+                    ? () => void verification.refetch()
+                    : undefined
+                }
+                hideVerifierColumn={currentWorkId === null}
+                onSendToChat={handleSendDiffToChat}
+                sendingToChat={diffSendToChat.state.phase === "submitting"}
+                sentNotice={
+                  diffSentNoticeForWorkspace === node.workspaceId
+                    ? t("studio.diffCommentsSentToChat")
+                    : null
+                }
+                sendFeedback={
+                  diffSendToChat.state.problem !== null ||
+                  diffSendToChat.state.rejection !== null ||
+                  diffSendToChat.state.abandonedNotice !== null ? (
+                    <FormFeedback
+                      state={diffSendToChat.state}
+                      onRetry={() => void diffSendToChat.retryPending()}
+                      onAbandon={() =>
+                        diffSendToChat.abandonAndUnlock(() => {
+                          void queryClient.invalidateQueries({
+                            queryKey: ["view"],
+                          });
+                        })
                       }
                     />
-                  ) : null}
-                  <WorkDiffReviewPanel
-                    work={workDetail.data}
-                    verification={verification.data}
-                    verificationPending={verification.isPending}
-                    verificationError={
-                      verification.isError
-                        ? (problemFromUnknown(verification.error) as Problem)
-                        : null
-                    }
-                    onRetryVerification={() => void verification.refetch()}
-                    onSteerGuidance={handleSteerFromDiff}
-                    steeringWork={diffSteer.state.phase === "submitting"}
-                    steerNotice={
-                      activeWorkKey !== null &&
-                      diffSteerNoticeForKey === activeWorkKey
-                        ? t("studio.diffCommentsSteerSent")
-                        : null
-                    }
-                    steerFeedback={
-                      diffSteer.state.problem !== null ||
-                      diffSteer.state.rejection !== null ||
-                      diffSteer.state.abandonedNotice !== null ? (
-                        <FormFeedback
-                          state={diffSteer.state}
-                          onRetry={() => void diffSteer.retryPending()}
-                          onAbandon={() =>
-                            diffSteer.abandonAndUnlock(() => {
-                              void queryClient.invalidateQueries({
-                                queryKey: ["view"],
-                              });
-                            })
-                          }
-                        />
-                      ) : undefined
-                    }
-                    compact
-                  />
-                  {canAccept &&
-                  node.currentWork?.workId !== undefined &&
-                  verification.data?.verificationId !== undefined ? (
-                    <div className="rounded-md border border-solid border-primary/35 bg-card p-3 shadow-card">
-                      {acceptOpenForKey ===
-                      `${node.workspaceId}:${node.currentWork.workId}:${verification.data.verificationId}` ? (
-                        <AcceptWorkOutcomeForm
-                          key={`${node.workspaceId}:${node.currentWork.workId}:${verification.data.verificationId}`}
-                          actor={actor ?? ""}
-                          token={token ?? undefined}
-                          projectId={projectId}
-                          workId={node.currentWork.workId}
-                          targetWorkRevision={node.currentWork.revision}
-                          verificationId={verification.data.verificationId}
-                          work={workDetail.data}
-                          verification={verification.data}
-                          onSubmitted={() => {
-                            setAcceptOpenForKey(null);
-                            void queryClient.invalidateQueries({
-                              queryKey: ["view"],
-                            });
-                          }}
-                        />
-                      ) : (
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-caption text-muted-foreground">
-                            {t("views.workProgress.waitAcceptance.explanation")}
-                          </span>
-                          <Button
-                            variant="primary"
-                            className="shrink-0"
-                            onClick={() =>
-                              setAcceptOpenForKey(
-                                `${node.workspaceId}:${node.currentWork?.workId ?? ""}:${verification.data?.verificationId ?? ""}`,
-                              )
-                            }
-                          >
-                            {t("studio.inspectorAcceptCta")}
-                          </Button>
-                        </div>
-                      )}
+                  ) : undefined
+                }
+                compact
+              />
+              {canAccept &&
+              node.currentWork?.workId !== undefined &&
+              verification.data?.verificationId !== undefined ? (
+                <div className="rounded-md border border-solid border-primary/35 bg-card p-3 shadow-card">
+                  {acceptOpenForKey ===
+                  `${node.workspaceId}:${node.currentWork.workId}:${verification.data.verificationId}` ? (
+                    <AcceptWorkOutcomeForm
+                      key={`${node.workspaceId}:${node.currentWork.workId}:${verification.data.verificationId}`}
+                      actor={actor ?? ""}
+                      token={token ?? undefined}
+                      projectId={projectId}
+                      workId={node.currentWork.workId}
+                      targetWorkRevision={node.currentWork.revision}
+                      verificationId={verification.data.verificationId}
+                      work={workDetail.data}
+                      verification={verification.data}
+                      onSubmitted={() => {
+                        setAcceptOpenForKey(null);
+                        void queryClient.invalidateQueries({
+                          queryKey: ["view"],
+                        });
+                      }}
+                    />
+                  ) : (
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-caption text-muted-foreground">
+                        {t("views.workProgress.waitAcceptance.explanation")}
+                      </span>
+                      <Button
+                        variant="primary"
+                        className="shrink-0"
+                        onClick={() =>
+                          setAcceptOpenForKey(
+                            `${node.workspaceId}:${node.currentWork?.workId ?? ""}:${verification.data?.verificationId ?? ""}`,
+                          )
+                        }
+                      >
+                        {t("studio.inspectorAcceptCta")}
+                      </Button>
                     </div>
-                  ) : null}
-                </>
-              )}
+                  )}
+                </div>
+              ) : null}
             </div>
           ) : activeTab === "verify" ? (
             <div className="flex flex-col gap-3">
-              {currentWorkId === null ? (
-                <div className="py-2">
-                  <Empty>{t("views.workbench.noCurrentWork")}</Empty>
+              <WorkspaceVerifyPanel
+                key={node.workspaceId}
+                workspaceId={node.workspaceId}
+                disabled={node.status === "retired"}
+              />
+              {currentWorkId !== null ? (
+                <div className="flex flex-col gap-2 border-0 border-t border-solid border-border/60 pt-3">
+                  <strong className="font-sans text-caption font-semibold text-subtle">
+                    {t("studio.workspaceVerifyLegacyHeading")}
+                  </strong>
+                  {verification.isPending ? (
+                    <Empty>{t("views.loading")}</Empty>
+                  ) : verification.isError ? (
+                    <ProblemCard
+                      problem={problemFromUnknown(verification.error)}
+                      onRetry={() => void verification.refetch()}
+                    />
+                  ) : verification.data === undefined ? null : (
+                    <VerificationView view={verification.data} />
+                  )}
                 </div>
-              ) : verification.isPending ? (
-                <Empty>{t("views.loading")}</Empty>
-              ) : verification.isError ? (
-                <ProblemCard
-                  problem={problemFromUnknown(verification.error)}
-                  onRetry={() => void verification.refetch()}
-                />
-              ) : verification.data === undefined ? (
-                <Empty>{t("devtoolsOps.diffReview.verifierNoData")}</Empty>
-              ) : (
-                <VerificationView view={verification.data} />
-              )}
+              ) : null}
             </div>
           ) : activeTab === "files" ? (
             <WorkspaceFileBrowser
@@ -590,39 +582,13 @@ export function StudioInspector({
               projectId={projectId}
               workspaceId={node.workspaceId}
               workspaceName={node.name}
-              activeExecutionPresent={node.currentWork?.activeExecution != null}
+              activeExecutionPresent={isExecuting}
               projectedSource={node}
               compact
             />
           )}
         </div>
       )}
-      {node !== undefined &&
-      node.currentWork?.workId !== undefined &&
-      node.currentWork.status === "Open" ? (
-        <Sheet
-          open={
-            steerOpenForKey === `${node.workspaceId}:${node.currentWork.workId}`
-          }
-          title={t("governance.forms.steerTitle")}
-          onClose={() => setSteerOpenForKey(null)}
-        >
-          <SteerWorkForm
-            key={`${node.workspaceId}:${node.currentWork.workId}`}
-            actor={actor ?? ""}
-            token={token ?? undefined}
-            projectId={projectId}
-            workspaceId={node.workspaceId}
-            workId={node.currentWork.workId}
-            objective={node.currentWork.objective}
-            expectedWorkRevision={node.currentWork.revision}
-            onSubmitted={() => {
-              setSteerOpenForKey(null);
-              void queryClient.invalidateQueries({ queryKey: ["view"] });
-            }}
-          />
-        </Sheet>
-      ) : null}
     </aside>
   );
 }

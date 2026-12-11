@@ -224,11 +224,13 @@ export function SideRail({
                 isWorkbenchSelected ||
                 ((route.name === "workspace" || route.name === "work") &&
                   route.workspaceId === node.workspaceId);
+              const isExecuting = Boolean(
+                node.isExecuting || node.currentWork?.activeExecution != null,
+              );
               const dotState = deriveWorkspaceDotState({
                 status: node.status,
                 currentWorkStatus: node.currentWork?.status,
-                activeExecutionPresent:
-                  node.currentWork?.activeExecution != null,
+                activeExecutionPresent: isExecuting,
                 actionRequired: node.subtreeAttention.actionRequired,
                 attention: node.subtreeAttention.attention,
               });
@@ -292,11 +294,13 @@ export function SideRail({
                       <span className="rounded-xs bg-[color-mix(in_srgb,var(--arbor-attention)_14%,transparent)] px-1 font-mono text-caption text-attention tabular-nums">
                         {node.subtreeAttention.actionRequired}
                       </span>
+                    ) : isExecuting ? (
+                      <span className="shrink-0 font-sans text-caption font-normal text-accent-foreground">
+                        {t("studio.railRunning")}
+                      </span>
                     ) : isCurrent ? (
                       <span className="shrink-0 font-sans text-caption font-normal text-rail-muted">
-                        {node.currentWork?.activeExecution != null
-                          ? t("studio.railRunning")
-                          : t("studio.railIdle")}
+                        {t("studio.railIdle")}
                       </span>
                     ) : null}
                   </button>

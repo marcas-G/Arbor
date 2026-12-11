@@ -15,6 +15,10 @@ export function deriveWorkspaceDotState(input: {
   readonly actionRequired: number;
   readonly attention: number;
 }): StudioDotState {
+  const normalized = input.status.trim().toLowerCase();
+  if (normalized === "retired") {
+    return "idle";
+  }
   if (input.actionRequired > 0) {
     return "action-required";
   }
@@ -28,7 +32,6 @@ export function deriveWorkspaceDotState(input: {
   if (workNormalized === "completed") {
     return "completed";
   }
-  const normalized = input.status.trim().toLowerCase();
   if (
     normalized === "completed" ||
     normalized === "pass" ||
@@ -91,6 +94,7 @@ export function StudioStatusDot({
   return (
     <span
       aria-hidden="true"
+      data-dot-state={state}
       title={title}
       style={DOT_STYLES[state]}
       className={cn(

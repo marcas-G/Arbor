@@ -15,10 +15,7 @@ import { useI18n } from "../../i18n/I18nProvider.js";
 import { cn } from "../../lib/utils.js";
 import type { useCommandSubmission } from "../useCommandSubmission.js";
 import { FormFeedback } from "./FormFeedback.js";
-import type {
-  ActiveWorkSteerTarget,
-  ComposerStopAction,
-} from "./SubmitHumanMessageForm.js";
+import type { ComposerStopAction } from "./SubmitHumanMessageForm.js";
 import {
   type buildComposerCommandCatalog,
   parseComposerSlashInput,
@@ -428,10 +425,6 @@ export function ComposerContextBars({
   onRemoveQueued,
   commandBanner,
   onDismissBanner,
-  activeWorkSteerTarget,
-  urgentSteer,
-  onToggleUrgentSteer,
-  onOpenInspector,
 }: {
   readonly selectedMentions: ReadonlyArray<WorkspaceContextMention>;
   readonly onRemoveMention: (label: string) => void;
@@ -442,10 +435,6 @@ export function ComposerContextBars({
   readonly onRemoveQueued: (id: string) => void;
   readonly commandBanner: string | null;
   readonly onDismissBanner: () => void;
-  readonly activeWorkSteerTarget?: ActiveWorkSteerTarget | undefined;
-  readonly urgentSteer: boolean;
-  readonly onToggleUrgentSteer: () => void;
-  readonly onOpenInspector?: (() => void) | undefined;
 }) {
   const { t } = useI18n();
   return (
@@ -507,60 +496,6 @@ export function ComposerContextBars({
           >
             <Icon name="close" size={12} />
           </button>
-        </div>
-      ) : null}
-
-      {activeWorkSteerTarget !== undefined ? (
-        <div
-          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-solid border-border/60 bg-surface-subtle/60 px-2.5 py-1 text-caption"
-          data-testid="composer-active-work-bar"
-        >
-          <div className="flex min-w-0 flex-1 items-center gap-1.5">
-            <span
-              className={cn(
-                "size-1.5 shrink-0 rounded-full",
-                activeWorkSteerTarget.activeExecutionPresent
-                  ? "bg-primary"
-                  : "bg-attention",
-              )}
-              aria-hidden="true"
-            />
-            <span className="shrink-0 font-medium text-muted-foreground">
-              {t("studio.activeWorkRunningLabel")}
-            </span>
-            <span className="truncate text-foreground">
-              {activeWorkSteerTarget.objective}
-            </span>
-          </div>
-          <div className="flex shrink-0 items-center gap-1">
-            <button
-              type="button"
-              aria-pressed={urgentSteer}
-              onClick={onToggleUrgentSteer}
-              className={cn(
-                "arbor-ui-ease inline-flex min-h-6 cursor-pointer items-center gap-1 rounded-sm border border-solid px-2 py-0 font-sans text-caption",
-                urgentSteer
-                  ? "border-attention/50 bg-[color-mix(in_srgb,var(--arbor-attention)_12%,transparent)] font-medium text-attention"
-                  : "border-transparent bg-transparent text-muted-foreground hover:bg-card hover:text-foreground",
-              )}
-            >
-              <span>
-                {urgentSteer
-                  ? t("studio.composerSteerModeCritical")
-                  : t("studio.composerSteerModeNormal")}
-              </span>
-            </button>
-            {onOpenInspector !== undefined ? (
-              <Button
-                variant="quiet"
-                type="button"
-                className="min-h-6 h-6 px-2 py-0 text-caption"
-                onClick={onOpenInspector}
-              >
-                {t("studio.openChangesAndVerify")}
-              </Button>
-            ) : null}
-          </div>
         </div>
       ) : null}
     </>

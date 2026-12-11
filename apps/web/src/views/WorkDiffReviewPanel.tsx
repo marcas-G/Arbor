@@ -14,6 +14,7 @@ import type {
 } from "@arbor/api-contracts";
 import { QueryClientContext, useQuery } from "@tanstack/react-query";
 import { type ReactNode, useContext, useMemo, useState } from "react";
+import { fetchWorkspaceDiff } from "../api/workspaceDiffVerify.js";
 import { Badge } from "../components/Badge.js";
 import { Card } from "../components/Card.js";
 import { Empty } from "../components/Empty.js";
@@ -172,6 +173,7 @@ function VerifierExecutionDetails({
 }
 
 export interface WorkDiffReviewPanelProps {
+  readonly workspaceId?: string | undefined;
   readonly work?: WorkDetailRes | undefined;
   readonly verification?: VerificationRes | undefined;
   readonly verificationPending?: boolean | undefined;
@@ -180,12 +182,13 @@ export interface WorkDiffReviewPanelProps {
   readonly diffFiles?: ReadonlyArray<ProjectedChangedFile> | undefined;
   readonly verifierSummary?: ProjectedVerifierSummary | undefined;
   readonly compact?: boolean | undefined;
-  readonly onSteerGuidance?:
+  readonly hideVerifierColumn?: boolean | undefined;
+  readonly onSendToChat?:
     | ((formattedGuidance: string) => Promise<boolean> | boolean | undefined)
     | undefined;
-  readonly steeringWork?: boolean | undefined;
-  readonly steerNotice?: string | null | undefined;
-  readonly steerFeedback?: ReactNode | undefined;
+  readonly sendingToChat?: boolean | undefined;
+  readonly sentNotice?: string | null | undefined;
+  readonly sendFeedback?: ReactNode | undefined;
 }
 
 async function fetchWorkDiffFiles(
@@ -315,7 +318,58 @@ function WorkDiffQueryLoader({
   );
 }
 
+function WorkspaceDiffQueryLoader({
+  workspaceId,
+  token,
+  onUnauthenticated,
+  children,
+}: {
+  readonly workspaceId: string;
+  readonly token: string | null;
+  readonly onUnauthenticated?: ((problem: Problem) => void) | undefined;
+  readonly children: (state: {
+    readonly files: ReadonlyArray<ProjectedChangedFile>;
+    readonly pending: boolean;
+    readonly error: Problem | null;
+    readonly onRetry: () => void;
+  }) => React.ReactNode;
+}) {
+  const diffQuery = useQuery({
+    queryKey: ["workspace-diff", workspaceId],
+    enabled: token !== null,
+    staleTime: 0,
+    refetchOnMount: "always",
+    queryFn: ({ signal }: { readonly signal: AbortSignal }) =>
+      fetchWorkspaceDiff(workspaceId, token, signal, onUnauthenticated).then(
+        (res): ReadonlyArray<ProjectedChangedFile> =>
+          res.files.map((entry) => ({
+            path: entry.path,
+            ...(entry.previousPath !== undefined
+              ? { oldPath: entry.previousPath }
+              : {}),
+            status: entry.status,
+            ...(entry.unifiedDiff.length > 0
+              ? { patch: entry.unifiedDiff }
+              : {}),
+          })),
+      ),
+  });
+  return (
+    <>
+      {children({
+        files: diffQuery.data ?? [],
+        pending: diffQuery.isPending,
+        error: diffQuery.isError ? problemFromUnknown(diffQuery.error) : null,
+        onRetry: () => {
+          void diffQuery.refetch();
+        },
+      })}
+    </>
+  );
+}
+
 function WorkDiffReviewContent({
+  workspaceId,
   work,
   verification,
   verificationPending = false,
@@ -327,10 +381,11 @@ function WorkDiffReviewContent({
   onRetryDiff,
   verifierSummary,
   compact = false,
-  onSteerGuidance,
-  steeringWork = false,
-  steerNotice,
-  steerFeedback,
+  hideVerifierColumn = false,
+  onSendToChat,
+  sendingToChat = false,
+  sentNotice,
+  sendFeedback,
 }: WorkDiffReviewPanelProps & {
   readonly resolvedRawFiles: ReadonlyArray<ProjectedChangedFile>;
   readonly diffPending?: boolean | undefined;
@@ -575,25 +630,27 @@ function WorkDiffReviewContent({
       <div
         className={cn(
           "grid gap-ui-4",
-          compact
+          compact || hideVerifierColumn
             ? "grid-cols-1"
             : "grid-cols-[minmax(0,1.65fr)_minmax(18rem,1fr)] max-[80rem]:grid-cols-1",
         )}
       >
         {diffColumn}
-        {verifierColumn}
+        {hideVerifierColumn ? null : verifierColumn}
       </div>
-      {work?.lifecycle === "Open" && verification?.acceptance === null && (
-        <MergeStagingPanel workspaceId={work.workspaceId} />
-      )}
+      {workspaceId === undefined &&
+        work?.lifecycle === "Open" &&
+        verification?.acceptance === null && (
+          <MergeStagingPanel workspaceId={work.workspaceId} />
+        )}
       <InlineDiffCommentsPanel
         filePaths={computedFiles.map((file) => file.path)}
         selectedTarget={commentTarget}
-        canSteerWork={onSteerGuidance !== undefined}
-        steering={steeringWork}
-        steerNotice={steerNotice}
-        steerFeedback={steerFeedback}
-        onSteerWork={onSteerGuidance}
+        canSendToChat={onSendToChat !== undefined}
+        sendingToChat={sendingToChat}
+        sentNotice={sentNotice}
+        sendFeedback={sendFeedback}
+        onSendToChat={onSendToChat}
       />
     </div>
   );
@@ -627,28 +684,48 @@ export function WorkDiffReviewPanel(props: WorkDiffReviewPanelProps) {
   if (
     props.diffFiles === undefined &&
     projectedFiles.length === 0 &&
-    props.work?.workId !== undefined &&
     session !== null &&
     queryClient !== undefined
   ) {
-    return (
-      <WorkDiffQueryLoader
-        workId={props.work.workId}
-        revision={props.work.revision}
-        token={session.token}
-        onUnauthenticated={session.reportUnauthenticated}
-      >
-        {({ files, pending, error, onRetry }) => (
-          <WorkDiffReviewContent
-            {...props}
-            resolvedRawFiles={files}
-            diffPending={pending}
-            diffError={error}
-            onRetryDiff={onRetry}
-          />
-        )}
-      </WorkDiffQueryLoader>
-    );
+    if (props.workspaceId !== undefined) {
+      return (
+        <WorkspaceDiffQueryLoader
+          workspaceId={props.workspaceId}
+          token={session.token}
+          onUnauthenticated={session.reportUnauthenticated}
+        >
+          {({ files, pending, error, onRetry }) => (
+            <WorkDiffReviewContent
+              {...props}
+              resolvedRawFiles={files}
+              diffPending={pending}
+              diffError={error}
+              onRetryDiff={onRetry}
+            />
+          )}
+        </WorkspaceDiffQueryLoader>
+      );
+    }
+    if (props.work?.workId !== undefined) {
+      return (
+        <WorkDiffQueryLoader
+          workId={props.work.workId}
+          revision={props.work.revision}
+          token={session.token}
+          onUnauthenticated={session.reportUnauthenticated}
+        >
+          {({ files, pending, error, onRetry }) => (
+            <WorkDiffReviewContent
+              {...props}
+              resolvedRawFiles={files}
+              diffPending={pending}
+              diffError={error}
+              onRetryDiff={onRetry}
+            />
+          )}
+        </WorkDiffQueryLoader>
+      );
+    }
   }
 
   return <WorkDiffReviewContent {...props} resolvedRawFiles={projectedFiles} />;

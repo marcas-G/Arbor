@@ -304,7 +304,7 @@ describe("conversation tab", () => {
     expect(rendered.container.querySelectorAll("input")).toHaveLength(0);
   });
 
-  it("active child workspace renders the unified composer for direct SubmitHumanMessage and seamlessly routes to SteerWork when Open Work is active", async () => {
+  it("active child workspace always dispatches SubmitHumanMessage even when Open Work exists and never mounts active-work steer bars", async () => {
     const idleChildHarness = installFetch({
       tree: childTree,
       transcriptResponses: [() => okValue(conversationTypical)],
@@ -336,32 +336,24 @@ describe("conversation tab", () => {
         },
       ],
     } as never;
-    const steerHarness = installFetch({
+    const childOpenWorkHarness = installFetch({
       tree: activeWorkChildTree,
       transcriptResponses: [() => okValue(conversationTypical)],
     });
     renderConversation();
-    await waitFor(() =>
-      expect(screen.getByText("实现后端健康检查接口")).toBeTruthy(),
-    );
+    await waitFor(() => expect(screen.getByLabelText("消息")).toBeTruthy());
+    expect(screen.queryByTestId("studio-active-work-bar")).toBeNull();
+    expect(screen.queryByTestId("composer-active-work-bar")).toBeNull();
     typeAndSend("优先使用标准库 net/http，不引入额外框架");
-    await waitFor(() => expect(steerHarness.commandCalls).toHaveLength(1));
-    expect(steerHarness.commandCalls[0]).toMatchObject({
-      commandType: "SteerWork",
-      payload: {
-        workId: "wrk_child_open",
-        workspaceId: "ws_1",
-        steer: {
-          severity: "Normal",
-          urgency: "Normal",
-          operation: {
-            kind: "DirectionGuidance",
-            guidance: "优先使用标准库 net/http，不引入额外框架",
-          },
-        },
-        expectedWorkRevision: 3,
-        provenance: { source: "HumanInput" },
-      },
+    await waitFor(() =>
+      expect(childOpenWorkHarness.commandCalls).toHaveLength(1),
+    );
+    expect(childOpenWorkHarness.commandCalls[0]?.commandType).toBe(
+      "SubmitHumanMessage",
+    );
+    expect(childOpenWorkHarness.commandCalls[0]?.payload).toMatchObject({
+      targetWorkspaceId: "ws_1",
+      bodyRef: "优先使用标准库 net/http，不引入额外框架",
     });
   });
 

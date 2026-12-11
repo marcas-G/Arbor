@@ -80,23 +80,14 @@ export interface ComposerStopAction {
   readonly feedback?: ReactNode | undefined;
 }
 
-export interface ActiveWorkSteerTarget {
-  readonly workId: string;
-  readonly objective: string;
-  readonly expectedWorkRevision: number;
-  readonly activeExecutionPresent: boolean;
-}
-
 export function SubmitHumanMessageForm({
   actor,
   token,
   projectId,
   targetWorkspaceId,
   isResponseRunning = false,
-  activeWorkSteerTarget,
   conversationCharCount = 0,
   contextWindowTokens,
-  onOpenInspector,
   leadingToolbar,
   trailingToolbar,
   onOpenTranscript,
@@ -111,10 +102,8 @@ export function SubmitHumanMessageForm({
   readonly projectId: string;
   readonly targetWorkspaceId: string;
   readonly isResponseRunning?: boolean | undefined;
-  readonly activeWorkSteerTarget?: ActiveWorkSteerTarget | undefined;
   readonly conversationCharCount?: number | undefined;
   readonly contextWindowTokens?: number | undefined;
-  readonly onOpenInspector?: (() => void) | undefined;
   readonly leadingToolbar?: ReactNode | undefined;
   readonly trailingToolbar?: ReactNode | undefined;
   readonly onOpenTranscript?: (() => void) | undefined;
@@ -212,10 +201,6 @@ export function SubmitHumanMessageForm({
   const [effort, setEffort] = useState<ReasoningEffortLevel>("medium");
   const [activeIndex, setActiveIndex] = useState(0);
   const [historyCursor, setHistoryCursor] = useState<number | null>(null);
-  const [urgentSteer, setUrgentSteer] = useState(false);
-  const lastSubmittedSteerSeverityRef = useRef<"Normal" | "Critical" | null>(
-    null,
-  );
   const savedDraftBeforeHistoryRef = useRef<string>("");
 
   // Restore saved draft and clear per-workspace transient composer state
@@ -225,7 +210,6 @@ export function SubmitHumanMessageForm({
     prevWorkspaceRef.current = targetWorkspaceId;
     idsRef.current = null;
     submittedWorkspaceIdRef.current = null;
-    lastSubmittedSteerSeverityRef.current = null;
     const saved = readWorkspaceDraft(targetWorkspaceId);
     reset({ bodyRef: saved });
     setHistoryCursor(null);
@@ -235,7 +219,6 @@ export function SubmitHumanMessageForm({
     clearUploadError();
     setCustomizations(null);
     setCommandBanner(null);
-    setUrgentSteer(false);
   }, [
     clearUploadError,
     reset,
@@ -272,16 +255,6 @@ export function SubmitHumanMessageForm({
       if (submitted !== null) {
         onMessageSubmitted?.(submitted.messageId, submitted.bodyRef);
       }
-      const steerSev = lastSubmittedSteerSeverityRef.current;
-      lastSubmittedSteerSeverityRef.current = null;
-      if (steerSev !== null && receipt.resolution === "Committed") {
-        setCommandBanner(
-          steerSev === "Critical"
-            ? t("studio.composerSteerSentCritical")
-            : t("studio.composerSteerSentNormal"),
-        );
-        setUrgentSteer(false);
-      }
       const targetWs = submittedWorkspaceIdRef.current ?? targetWorkspaceId;
       submittedWorkspaceIdRef.current = null;
       idsRef.current = null;
@@ -297,7 +270,6 @@ export function SubmitHumanMessageForm({
     onReleasePending: () => {
       idsRef.current = null;
       submittedWorkspaceIdRef.current = null;
-      lastSubmittedSteerSeverityRef.current = null;
     },
   });
 
@@ -411,30 +383,6 @@ export function SubmitHumanMessageForm({
         attachments: effectiveAttachments,
         resolvedBlocks,
       });
-      if (activeWorkSteerTarget !== undefined) {
-        const severity: "Normal" | "Critical" = urgentSteer
-          ? "Critical"
-          : "Normal";
-        lastSubmittedSteerSeverityRef.current = severity;
-        submittedWorkspaceIdRef.current = targetWorkspaceId;
-        void submit("SteerWork", projectId, {
-          workId: activeWorkSteerTarget.workId,
-          workspaceId: targetWorkspaceId,
-          steer: {
-            severity,
-            urgency: severity,
-            operation: {
-              kind: "DirectionGuidance",
-              guidance: finalBody,
-            },
-          },
-          expectedWorkRevision: activeWorkSteerTarget.expectedWorkRevision,
-          provenance: { source: "HumanInput" },
-          reasoningEffort: effort,
-        });
-        return;
-      }
-      lastSubmittedSteerSeverityRef.current = null;
       const ids =
         idsRef.current !== null &&
         idsRef.current.targetWorkspaceId === targetWorkspaceId
@@ -454,7 +402,6 @@ export function SubmitHumanMessageForm({
       });
     },
     [
-      activeWorkSteerTarget,
       attachments,
       effort,
       projectId,
@@ -462,7 +409,6 @@ export function SubmitHumanMessageForm({
       submit,
       targetWorkspaceId,
       token,
-      urgentSteer,
     ],
   );
 
@@ -489,9 +435,7 @@ export function SubmitHumanMessageForm({
     void handleSubmit(async (values) => {
       setCommandBanner(null);
       const trimmed = values.bodyRef.trim();
-      const shouldQueue =
-        isResponseRunning &&
-        !(activeWorkSteerTarget !== undefined && urgentSteer);
+      const shouldQueue = isResponseRunning;
       pushWorkspacePromptHistory(targetWorkspaceId, values.bodyRef);
       if (trimmed.startsWith("/")) {
         const loaded = (await ensureCustomizations()) ?? customizations;
@@ -619,10 +563,6 @@ export function SubmitHumanMessageForm({
         }
         commandBanner={commandBanner}
         onDismissBanner={() => setCommandBanner(null)}
-        activeWorkSteerTarget={activeWorkSteerTarget}
-        urgentSteer={urgentSteer}
-        onToggleUrgentSteer={() => setUrgentSteer((prev) => !prev)}
-        onOpenInspector={onOpenInspector}
       />
 
       <ComposerAttachmentChips
@@ -644,11 +584,7 @@ export function SubmitHumanMessageForm({
         label={t("governance.forms.messageLabel")}
         disabled={isLocked}
         rows={2}
-        placeholder={
-          activeWorkSteerTarget !== undefined
-            ? t("studio.composerSteerPlaceholder")
-            : t("governance.forms.messagePlaceholder")
-        }
+        placeholder={t("governance.forms.messagePlaceholder")}
         error={formState.errors.bodyRef?.message}
         value={bodyRef}
         onChange={(next) => {

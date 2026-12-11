@@ -21,6 +21,8 @@ export interface ConversationMessage {
   readonly body: string;
   readonly occurredAt: string;
   readonly responseStatus?: ConversationResponseStatus;
+  readonly senderKind?: "Human" | "ParentWorkspace" | undefined;
+  readonly senderLabel?: string | undefined;
   readonly trace?: ConversationTurnTrace;
 }
 
@@ -44,6 +46,12 @@ const toMessage = (
       ...(entry.responseStatus === undefined
         ? {}
         : { responseStatus: entry.responseStatus }),
+      ...(entry.senderKind === undefined
+        ? {}
+        : { senderKind: entry.senderKind }),
+      ...(entry.senderLabel === undefined
+        ? {}
+        : { senderLabel: entry.senderLabel }),
     };
   }
   if (entry.kind === "AssistantConversationTurn" && "executionId" in entry) {

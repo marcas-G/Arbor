@@ -187,7 +187,11 @@ function WorkspaceHeader({
           <>
             <div className={styles.metaLine}>
               {resolvedWorkStatus === null ? (
-                <Badge tone="muted">{t("views.currentWork.empty")}</Badge>
+                treeNode?.isExecuting ? (
+                  <Badge tone="leaf">{t("studio.railRunning")}</Badge>
+                ) : (
+                  <Badge tone="muted">{t("views.currentWork.empty")}</Badge>
+                )
               ) : (
                 <EnumBadge
                   label={resolvedWorkStatus.label}
@@ -307,9 +311,10 @@ function OverviewTab({
             projectId={projectId}
             workspaceId={workspaceId}
             workspaceName={treeNode?.name ?? t("views.workspace.titleFallback")}
-            activeExecutionPresent={
-              detail.data.currentWork?.activeExecution != null
-            }
+            activeExecutionPresent={Boolean(
+              treeNode?.isExecuting ||
+                detail.data.currentWork?.activeExecution != null,
+            )}
             projectedSource={detail.data}
           />
           <Card title={t("views.workspace.pendingWorks")}>

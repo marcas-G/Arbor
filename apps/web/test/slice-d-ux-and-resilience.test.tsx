@@ -68,7 +68,7 @@ describe("Slice D — Web Workbench UX, IME, WS 1008, ProblemCard & CLI hints", 
     }
   });
 
-  it("submits attachment-only messages, bypasses queue for urgentSteer, and preserves queued attachments/mentions", async () => {
+  it("submits attachment-only messages, queues follow-ups while running, and drains as SubmitHumanMessage when settled", async () => {
     const commandRequests: Array<{ command: string; payload: unknown }> = [];
     vi.stubGlobal(
       "fetch",
@@ -151,37 +151,53 @@ describe("Slice D — Web Workbench UX, IME, WS 1008, ProblemCard & CLI hints", 
         ?.bodyRef,
     ).toContain("att_img_1");
 
-    // Re-render while response is running with active work target & urgentSteer toggle
+    // Re-render while response is running: submitting queues follow-up instead of steering
+    const runningClient = makeClient();
     rerender(
       <I18nProvider>
-        <QueryClientProvider client={makeClient()}>
+        <QueryClientProvider client={runningClient}>
           <SessionContext.Provider value={sessionValue}>
             <SubmitHumanMessageForm
               actor="user:local"
               projectId="prj_slice_d"
               targetWorkspaceId="ws_slice_d"
               isResponseRunning={true}
-              activeWorkSteerTarget={{
-                workId: "wrk_slice_d",
-                expectedWorkRevision: 2,
-                objective: "Fix integration issue",
-                activeExecutionPresent: true,
-              }}
             />
           </SessionContext.Provider>
         </QueryClientProvider>
       </I18nProvider>,
     );
 
-    // Toggle Urgent/Critical Steer on and submit: must dispatch SteerWork immediately, NOT queue
-    fireEvent.click(screen.getByRole("button", { name: /顺带补充/ }));
+    expect(screen.queryByTestId("composer-active-work-bar")).toBeNull();
     const textarea = document.querySelector("textarea") as HTMLTextAreaElement;
-    fireEvent.change(textarea, { target: { value: "Stop and switch plan" } });
+    fireEvent.change(textarea, { target: { value: "Follow-up after reply" } });
     fireEvent.submit(
       document.querySelector("form.arbor-command-form") as HTMLFormElement,
     );
+    expect(await screen.findByText("Follow-up after reply")).toBeTruthy();
+    expect(commandRequests).toHaveLength(1);
+
+    // Once current response settles, queued follow-up drains automatically as SubmitHumanMessage
+    rerender(
+      <I18nProvider>
+        <QueryClientProvider client={runningClient}>
+          <SessionContext.Provider value={sessionValue}>
+            <SubmitHumanMessageForm
+              actor="user:local"
+              projectId="prj_slice_d"
+              targetWorkspaceId="ws_slice_d"
+              isResponseRunning={false}
+            />
+          </SessionContext.Provider>
+        </QueryClientProvider>
+      </I18nProvider>,
+    );
     await waitFor(() => expect(commandRequests).toHaveLength(2));
-    expect(commandRequests[1]?.command).toBe("SteerWork");
+    expect(commandRequests[1]?.command).toBe("SubmitHumanMessage");
+    expect(
+      (commandRequests[1]?.payload as { bodyRef?: string } | undefined)
+        ?.bodyRef,
+    ).toBe("Follow-up after reply");
   });
 
   it("ignores Enter during CJK IME composition in terminal and diff comments panels", async () => {

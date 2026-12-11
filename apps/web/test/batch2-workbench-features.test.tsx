@@ -67,7 +67,7 @@ describe("Batch 2 (Issue 213) Web UI: rich artifacts & inline diff comments", ()
 
     fireEvent.click(
       screen.getByRole("button", {
-        name: /汇总为纠偏意见|Export Review Guidance/,
+        name: /复制评审意见|Copy Review Comments/,
       }),
     );
     expect(onDispatch).toHaveBeenCalledWith(

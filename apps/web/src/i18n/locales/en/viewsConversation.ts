@@ -32,9 +32,8 @@ export const viewsConversationEn: Pick<
     stageDone: "Response ready",
     stageError: "Live progress stream disconnected; content may be partial",
     scrollToBottom: "Scroll to bottom",
-    childReadOnlyBanner:
-      "Child workspace conversations are read-only here; use Steer work to send guidance.",
-    openSteer: "Steer work",
+    childReadOnlyBanner: "This workspace is currently read-only.",
+    openSteer: "Inspect workspace",
     toolCallPrefix: "Tool call: {toolName}",
     queued: "Queued",
     retryScheduled: "Retry scheduled",

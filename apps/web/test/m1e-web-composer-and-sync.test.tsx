@@ -233,7 +233,7 @@ describe("R3.4 Composer draft persistence, @mention+attachment, effort, contextP
     ).toBeNull();
   });
 
-  it("includes reasoningEffort in SteerWork payloads when active work is open", async () => {
+  it("includes reasoningEffort=none in SubmitHumanMessage payloads for child workspaces", async () => {
     const commandCalls: Array<{
       commandType: string;
       payload: Record<string, unknown>;
@@ -252,7 +252,7 @@ describe("R3.4 Composer draft persistence, @mention+attachment, effort, contextP
             JSON.stringify({
               ok: true,
               status: 200,
-              body: { commandId: "cmd_steer_1", resolution: "Committed" },
+              body: { commandId: "cmd_msg_1", resolution: "Committed" },
             }),
             { status: 200 },
           );
@@ -272,13 +272,7 @@ describe("R3.4 Composer draft persistence, @mention+attachment, effort, contextP
             actor="user:test"
             token="tok_m1e"
             projectId="prj_1"
-            targetWorkspaceId="ws_steer_effort"
-            activeWorkSteerTarget={{
-              workId: "wrk_1",
-              objective: "Active work",
-              expectedWorkRevision: 2,
-              activeExecutionPresent: true,
-            }}
+            targetWorkspaceId="ws_child_effort"
           />
         </QueryClientProvider>
       </I18nProvider>,
@@ -293,7 +287,8 @@ describe("R3.4 Composer draft persistence, @mention+attachment, effort, contextP
     fireEvent.change(textarea, { target: { value: "Keep scope tight" } });
     fireEvent.click(screen.getByRole("button", { name: "发送" }));
     await waitFor(() => expect(commandCalls).toHaveLength(1));
-    expect(commandCalls[0]?.commandType).toBe("SteerWork");
+    expect(commandCalls[0]?.commandType).toBe("SubmitHumanMessage");
+    expect(commandCalls[0]?.payload.targetWorkspaceId).toBe("ws_child_effort");
     expect(commandCalls[0]?.payload.reasoningEffort).toBe("none");
   });
 
