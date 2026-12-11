@@ -1,5 +1,6 @@
 import {
   type Execution,
+  MAX_WORKSPACE_DEPTH,
   type ResourceBoundary,
   type Work,
   type Workspace,
@@ -11,10 +12,92 @@ import {
 } from "@arbor/model-context";
 import { CANONICAL_TRUST } from "./prompt-assets.js";
 
+export type WorkspaceRoleTier =
+  | "RootArchitect"
+  | "DomainLead"
+  | "ModuleExecutor";
+
+export type WorkspaceFormationAuthority =
+  | "FirstLayerHumanGated"
+  | "DeepLayerAutonomousWithinCeiling"
+  | "LeafMaxDepthReached";
+
+export interface WorkspaceHierarchyAncestor {
+  readonly name: string;
+  readonly depth: number;
+  readonly purpose: string;
+}
+
+export interface WorkspaceHierarchyContext {
+  readonly depth: number;
+  readonly maxDepth: number;
+  readonly remainingDepth: number;
+  readonly ancestry: ReadonlyArray<WorkspaceHierarchyAncestor>;
+  readonly directChildrenCount: number;
+  readonly pendingFormationCount: number;
+}
+
 export interface WorkContextAssembly {
   readonly fragments: ReadonlyArray<InstructionFragment>;
   readonly contents: ReadonlyMap<string, string>;
 }
+
+const MAX_ALLOWED_WRITE_GLOBS_IN_CONTEXT = 16;
+const MAX_DIRECT_CHILDREN_PER_LAYER = 6;
+
+const resolveRoleTier = (depth: number): WorkspaceRoleTier =>
+  depth === 0 ? "RootArchitect" : depth === 1 ? "DomainLead" : "ModuleExecutor";
+
+const resolveFormationAuthority = (
+  depth: number,
+  maxDepth: number,
+): WorkspaceFormationAuthority =>
+  depth === 0
+    ? "FirstLayerHumanGated"
+    : depth >= maxDepth
+      ? "LeafMaxDepthReached"
+      : "DeepLayerAutonomousWithinCeiling";
+
+const buildWorkspaceHierarchyPayload = (
+  workspace: Workspace,
+  hierarchy?: WorkspaceHierarchyContext,
+): Readonly<Record<string, unknown>> => {
+  const maxDepth = hierarchy?.maxDepth ?? MAX_WORKSPACE_DEPTH;
+  const depth =
+    hierarchy?.depth ??
+    workspace.depth ??
+    (workspace.parentWorkspaceId === null ? 0 : 1);
+  const remainingDepth =
+    hierarchy?.remainingDepth ?? Math.max(0, maxDepth - depth);
+  const isolationKind =
+    workspace.isolationRoot?._tag ??
+    (workspace.parentWorkspaceId === null ? "ProjectRootDirect" : undefined);
+  const allowedWriteGlobs =
+    workspace.responsibilityScope?.allowedWriteGlobs !== undefined
+      ? workspace.responsibilityScope.allowedWriteGlobs.slice(
+          0,
+          MAX_ALLOWED_WRITE_GLOBS_IN_CONTEXT,
+        )
+      : ["**"];
+  const ancestry = hierarchy?.ancestry ?? [];
+  const directChildrenCount = hierarchy?.directChildrenCount ?? 0;
+  const pendingFormationCount = hierarchy?.pendingFormationCount ?? 0;
+
+  return {
+    roleTier: resolveRoleTier(depth),
+    depth,
+    maxDepth,
+    remainingDepth,
+    ...(isolationKind === undefined ? {} : { isolationKind }),
+    allowedWriteGlobs,
+    ancestry,
+    directChildrenCount,
+    ...(pendingFormationCount > 0 ? { pendingFormationCount } : {}),
+    recommendedSpanOfControl: "3-5",
+    maxDirectChildren: MAX_DIRECT_CHILDREN_PER_LAYER,
+    formationAuthority: resolveFormationAuthority(depth, maxDepth),
+  };
+};
 
 const makeFragment = (value: {
   identity: string;
@@ -77,6 +160,7 @@ export const assembleWorkContext = (
   workspace: Workspace,
   work: Work | null,
   execution?: Execution,
+  hierarchy?: WorkspaceHierarchyContext,
 ): WorkContextAssembly => {
   const items = [
     {
@@ -96,6 +180,15 @@ export const assembleWorkContext = (
       authorityRole: "A2" as const,
       contentRef: `resource-boundary:${workspace.workspaceId}:${workspace.resourceBoundaryRevision}`,
       content: `## Resource Boundary\n${JSON.stringify(modelResourceBoundary(workspace.resourceBoundary))}`,
+    },
+    {
+      identity: `workspace-hierarchy:${workspace.workspaceId}`,
+      revision: Number(workspace.revision),
+      semanticKind: "WorkspaceHierarchy",
+      scope: "workspace-hierarchy",
+      authorityRole: "A2" as const,
+      contentRef: `workspace-hierarchy:${workspace.workspaceId}:${workspace.revision}`,
+      content: `## Workspace Hierarchy & Role\n${JSON.stringify(buildWorkspaceHierarchyPayload(workspace, hierarchy))}`,
     },
     ...(work === null
       ? []

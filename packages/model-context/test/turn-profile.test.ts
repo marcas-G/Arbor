@@ -699,4 +699,63 @@ describe("TurnProfileResolver", () => {
         ]);
       }),
   );
+
+  it.effect(
+    "hides propose_workspace at max workspace depth and exposes it below max depth",
+    () =>
+      Effect.gen(function* () {
+        const workExecution: Execution = {
+          ...base,
+          binding: {
+            _tag: "WorkspaceExecution",
+            workspaceId,
+            episode: {
+              _tag: "WorkEpisode",
+              workId: parse(WorkId)("wrk_018f2b3c-4d5e-7abc-8def-0123456789a9"),
+              targetWorkRevision: 0 as never,
+            },
+          },
+        };
+        const belowMax = yield* resolver.resolve({
+          execution: workExecution,
+          conversation: false,
+          isRootWorkspace: false,
+          workspaceDepth: 3,
+          maxWorkspaceDepth: 4,
+        });
+        expect(belowMax.controlTools.map((tool) => tool.name)).toContain(
+          "propose_workspace",
+        );
+
+        const atMaxWork = yield* resolver.resolve({
+          execution: workExecution,
+          conversation: false,
+          isRootWorkspace: false,
+          workspaceDepth: 4,
+          maxWorkspaceDepth: 4,
+        });
+        expect(atMaxWork.controlTools.map((tool) => tool.name)).not.toContain(
+          "propose_workspace",
+        );
+        expect(atMaxWork.fingerprint).not.toBe(belowMax.fingerprint);
+
+        const atMaxConv = yield* resolver.resolve({
+          execution: {
+            ...base,
+            binding: {
+              _tag: "WorkspaceExecution",
+              workspaceId,
+              focus: { _tag: "Coordination" },
+            },
+          },
+          conversation: true,
+          isRootWorkspace: false,
+          workspaceDepth: 4,
+          maxWorkspaceDepth: 4,
+        });
+        expect(atMaxConv.controlTools.map((tool) => tool.name)).not.toContain(
+          "propose_workspace",
+        );
+      }),
+  );
 });

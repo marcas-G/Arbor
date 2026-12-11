@@ -46,6 +46,8 @@ export interface TurnProfileResolverService {
     readonly permissionMode?: WorkspacePermissionMode;
     readonly isRootWorkspace?: boolean;
     readonly hasActiveChildren?: boolean;
+    readonly workspaceDepth?: number;
+    readonly maxWorkspaceDepth?: number;
   }) => Effect.Effect<
     ResolvedTurnProfile,
     | import("@arbor/ports").ToolCatalogError
@@ -219,6 +221,8 @@ export const makeTurnProfileResolver = (dependencies: {
     permissionMode,
     isRootWorkspace = false,
     hasActiveChildren = true,
+    workspaceDepth,
+    maxWorkspaceDepth,
   }) =>
     Effect.gen(function* () {
       const verifier =
@@ -285,6 +289,10 @@ export const makeTurnProfileResolver = (dependencies: {
         dependencies.controlCatalog === undefined
           ? []
           : yield* dependencies.controlCatalog.visibleDefinitions();
+      const maxDepthReached =
+        workspaceDepth !== undefined &&
+        maxWorkspaceDepth !== undefined &&
+        workspaceDepth >= maxWorkspaceDepth;
       const controlTools = (
         purpose === "RootConversation"
           ? allControls.filter((tool) =>
@@ -318,6 +326,10 @@ export const makeTurnProfileResolver = (dependencies: {
           !(
             hasActiveChildren === false &&
             childManagementControls.has(tool.stableId)
+          ) &&
+          !(
+            maxDepthReached &&
+            tool.stableId === "core.control.propose-workspace"
           ),
       );
       const outputContractRef = "tool-invocation-v1";

@@ -1,6 +1,7 @@
 import {
   DEFAULT_WORKSPACE_PERMISSION_MODE,
   executionEpisode,
+  MAX_WORKSPACE_DEPTH,
   resolveEffectiveWorkspacePermissionMode,
   type Work,
   type Workspace,
@@ -17,9 +18,21 @@ import {
   WorkspacePlacementPort,
 } from "@arbor/ports";
 import { Effect, Option } from "effect";
+import type {
+  WorkspaceHierarchyAncestor,
+  WorkspaceHierarchyContext,
+} from "../../work-context.js";
 import type { ModelDecisionDependencies } from "../contract.js";
 import type { DecisionWorkspaceContextError } from "./errors.js";
 import { loadVerificationFailureFeedback } from "./verification-feedback.js";
+
+const MAX_ANCESTOR_PURPOSE_CHARS = 120;
+
+const truncateHierarchyPurpose = (raw: string): string => {
+  const normalized = raw.replace(/\s+/g, " ").trim();
+  if (normalized.length <= MAX_ANCESTOR_PURPOSE_CHARS) return normalized;
+  return `${normalized.slice(0, MAX_ANCESTOR_PURPOSE_CHARS - 1)}…`;
+};
 
 type WorkspaceContextDependencies = Pick<
   ModelDecisionDependencies,
@@ -39,6 +52,7 @@ export const loadDecisionWorkspaceContext = (
     readonly messageContextRefs: string[];
     readonly localPlanScope: boolean;
     readonly effectivePermissionMode: WorkspacePermissionMode;
+    readonly hierarchy: WorkspaceHierarchyContext;
   },
   DecisionWorkspaceContextError,
   LocalPlanStore | WorkspaceKnowledgePort | WorkspacePlacementPort
@@ -66,6 +80,33 @@ export const loadDecisionWorkspaceContext = (
         workspaceId: input.execution.workspaceId,
       });
     }
+    const lineageWorkspaces: Workspace[] = [workspace.value];
+    if (workspace.value.parentWorkspaceId !== null) {
+      const ancestors = yield* tx.transact(
+        Effect.gen(function* () {
+          const chain: Workspace[] = [];
+          const visited = new Set<WorkspaceId>([workspace.value.workspaceId]);
+          let cursor: WorkspaceId | null = workspace.value.parentWorkspaceId;
+          while (cursor !== null && !visited.has(cursor)) {
+            visited.add(cursor);
+            const ws: Option.Option<Workspace> =
+              yield* workspaces.findById(cursor);
+            if (Option.isNone(ws)) break;
+            if (
+              visited.has(ws.value.workspaceId) &&
+              ws.value.workspaceId !== cursor
+            ) {
+              break;
+            }
+            visited.add(ws.value.workspaceId);
+            chain.push(ws.value);
+            cursor = ws.value.parentWorkspaceId;
+          }
+          return chain;
+        }),
+      );
+      lineageWorkspaces.push(...ancestors);
+    }
     let effectivePermissionMode: WorkspacePermissionMode =
       DEFAULT_WORKSPACE_PERMISSION_MODE;
     if (Option.isSome(workspacePermissions)) {
@@ -76,25 +117,14 @@ export const loadDecisionWorkspaceContext = (
             input.execution.projectId,
           );
           const modeMap = new Map(modes.map((m) => [m.workspaceId, m.mode]));
-          const lineage: Array<WorkspacePermissionLineageEntry> = [];
-          const visited = new Set<WorkspaceId>();
-          let cursor: WorkspaceId | null = input.execution.workspaceId;
-          while (cursor !== null && !visited.has(cursor)) {
-            visited.add(cursor);
-            const ws: Option.Option<Workspace> =
-              cursor === workspace.value.workspaceId
-                ? workspace
-                : yield* workspaces.findById(cursor);
-            if (Option.isNone(ws)) break;
-            lineage.push({
-              workspaceId: ws.value.workspaceId,
-              parentWorkspaceId: ws.value.parentWorkspaceId,
+          const lineage: Array<WorkspacePermissionLineageEntry> =
+            lineageWorkspaces.map((ws) => ({
+              workspaceId: ws.workspaceId,
+              parentWorkspaceId: ws.parentWorkspaceId,
               mode:
-                modeMap.get(ws.value.workspaceId) ??
+                modeMap.get(ws.workspaceId) ??
                 DEFAULT_WORKSPACE_PERMISSION_MODE,
-            });
-            cursor = ws.value.parentWorkspaceId;
-          }
+            }));
           return lineage.length === 0
             ? DEFAULT_WORKSPACE_PERMISSION_MODE
             : resolveEffectiveWorkspacePermissionMode({
@@ -126,10 +156,14 @@ export const loadDecisionWorkspaceContext = (
         );
       }
     }
+    let directChildrenCount = 0;
+    let pendingFormationCount = 0;
     if (placementExecution) {
       const placement = yield* workspacePlacement.list({
         rootWorkspaceId: input.execution.workspaceId,
       });
+      directChildrenCount = placement.directChildren.length;
+      pendingFormationCount = placement.inFlightFormations.length;
       inputItems.push({
         _tag: "ContextUpdate",
         sourceRef: `workspace-placement:${input.execution.workspaceId}`,
@@ -146,18 +180,21 @@ export const loadDecisionWorkspaceContext = (
       messageContextRefs.push(
         `workspace-placement:${input.execution.workspaceId}:${placement.fingerprint}`,
       );
-    } else if (
-      executionEpisode(input.execution)?._tag === "WorkEpisode" &&
-      typeof workspaces.listActiveChildren === "function" &&
-      typeof workspacePlacement.list === "function"
-    ) {
+    } else if (typeof workspaces.listActiveChildren === "function") {
       const activeChildren = yield* tx.transact(
         workspaces.listActiveChildren(input.execution.workspaceId),
       );
-      if (activeChildren.length > 0) {
+      directChildrenCount = activeChildren.length;
+      if (
+        executionEpisode(input.execution)?._tag === "WorkEpisode" &&
+        typeof workspacePlacement.list === "function" &&
+        activeChildren.length > 0
+      ) {
         const placement = yield* workspacePlacement.list({
           rootWorkspaceId: input.execution.workspaceId,
         });
+        directChildrenCount = placement.directChildren.length;
+        pendingFormationCount = placement.inFlightFormations.length;
         inputItems.push({
           _tag: "ContextUpdate",
           sourceRef: `workspace-placement:${input.execution.workspaceId}`,
@@ -176,6 +213,29 @@ export const loadDecisionWorkspaceContext = (
         );
       }
     }
+    const depth = workspace.value.depth ?? lineageWorkspaces.length - 1;
+    const maxDepth = MAX_WORKSPACE_DEPTH;
+    const remainingDepth = Math.max(0, maxDepth - depth);
+    const ancestorsFromRoot = lineageWorkspaces.slice(1).reverse();
+    const ancestry: WorkspaceHierarchyAncestor[] = ancestorsFromRoot.map(
+      (ancestor, index) => ({
+        name: ancestor.name,
+        depth:
+          ancestor.depth ??
+          Math.max(0, depth - (ancestorsFromRoot.length - index)),
+        purpose: truncateHierarchyPurpose(
+          ancestor.responsibilityDefinition.purpose,
+        ),
+      }),
+    );
+    const hierarchy: WorkspaceHierarchyContext = {
+      depth,
+      maxDepth,
+      remainingDepth,
+      ancestry,
+      directChildrenCount,
+      pendingFormationCount,
+    };
     let currentWork: Work | null = null;
     const boundWork = workEpisode(input.execution);
     if (boundWork !== null) {
@@ -225,6 +285,7 @@ export const loadDecisionWorkspaceContext = (
       messageContextRefs,
       localPlanScope,
       effectivePermissionMode,
+      hierarchy,
     };
   });
 };

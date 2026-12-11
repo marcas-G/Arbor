@@ -172,9 +172,14 @@ describe("-prompt-programs", () => {
       expect(program.text).not.toContain("preempt");
     });
 
-    it("keeps the human gate requirement in formation", async () => {
+    it("keeps the human gate requirement and layered Rule of 3–5 + ADaPT guidance in formation", async () => {
       const program = await Effect.runPromise(loadProgram("p6-formation"));
       expect(program.text).toContain("human gate");
+      expect(program.text).toContain("3–5 cohesive architectural domains");
+      expect(program.text).toContain("L1 + planned L2");
+      expect(program.text).toContain('formationDepthHint: "Recursive"');
+      expect(program.text).toContain("plannedSubdivisions");
+      expect(program.text).toContain("MAX_WORKSPACE_DEPTH");
       expect(program.text).not.toContain("self-execute first layer");
     });
 
