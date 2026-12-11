@@ -27,6 +27,10 @@ import { resolveEnumLabel, WORKSPACE_STATUS_MAP } from "../i18n/enumMaps.js";
 import { useI18n } from "../i18n/I18nProvider.js";
 import { cn } from "../lib/utils.js";
 import { useSession } from "../session/SessionContext.js";
+import {
+  usePassiveCachedPendingProposals,
+  usePassiveCachedWorkspaceWriteScopes,
+} from "../shell/usePassiveCachedView.js";
 import { deriveWorkspaceDotState, StudioStatusDot } from "./StudioStatusDot.js";
 import {
   computeDirectAttentionMap,
@@ -42,6 +46,9 @@ const COMPACT_NODE_HEIGHT = 98;
 export interface WorkspaceNodeData extends Record<string, unknown> {
   readonly node: TreeViewNode;
   readonly isRoot: boolean;
+  readonly depth: number;
+  readonly pendingProposalCount: number;
+  readonly writeScopeSummary?: string | undefined;
   readonly selected: boolean;
   readonly directAttention: DirectWorkspaceAttention;
   readonly rankdir: "LR" | "TB";
@@ -49,6 +56,48 @@ export interface WorkspaceNodeData extends Record<string, unknown> {
   readonly nodeHeight: number;
   readonly onSelect: (workspaceId: string) => void;
   readonly onDive?: ((workspaceId: string) => void) | undefined;
+}
+
+/**
+ * Computes each node's hierarchy depth (`0` = Root, `1` = L1, `2` = L2, ...)
+ * by following `parentWorkspaceId` links with cycle protection.
+ */
+export function computeWorkspaceDepthMap(
+  nodes: ReadonlyArray<TreeViewNode>,
+): ReadonlyMap<string, number> {
+  const byId = new Map<string, TreeViewNode>(
+    nodes.map((node) => [String(node.workspaceId), node] as const),
+  );
+  const depths = new Map<string, number>();
+  for (const node of nodes) {
+    const startId = String(node.workspaceId);
+    const visited = new Set<string>([startId]);
+    let current: TreeViewNode | undefined = node;
+    let depth = 0;
+    while (current?.parentWorkspaceId != null) {
+      const parentId = String(current.parentWorkspaceId);
+      if (visited.has(parentId)) break;
+      const parent = byId.get(parentId);
+      if (parent === undefined) break;
+      visited.add(parentId);
+      depth += 1;
+      current = parent;
+    }
+    depths.set(startId, depth);
+  }
+  return depths;
+}
+
+function formatWriteScopeSummary(
+  globs: ReadonlyArray<string> | undefined,
+): string | undefined {
+  if (globs === undefined || globs.length === 0) return undefined;
+  const cleaned = globs
+    .map((item) => item.trim())
+    .filter((item) => item.length > 0);
+  if (cleaned.length === 0) return undefined;
+  if (cleaned.length <= 2) return cleaned.join(", ");
+  return `${cleaned.slice(0, 2).join(", ")} +${String(cleaned.length - 2)}`;
 }
 
 type WorkspaceFlowNode = Node<WorkspaceNodeData, "workspaceNode">;
@@ -60,6 +109,12 @@ export function computeTopologyLayout(input: {
     string,
     ReadonlyArray<DependencyRes["rows"][number]>
   >;
+  readonly pendingProposalCountByWorkspace?:
+    | ReadonlyMap<string, number>
+    | undefined;
+  readonly writeScopeByWorkspace?:
+    | ReadonlyMap<string, ReadonlyArray<string>>
+    | undefined;
   readonly selectedWorkspaceId: string | null;
   readonly showDependencies: boolean;
   readonly rankdir?: "LR" | "TB" | undefined;
@@ -79,6 +134,7 @@ export function computeTopologyLayout(input: {
     input.nodes,
     input.attentionRows,
   );
+  const depthMap = computeWorkspaceDepthMap(input.nodes);
   const g = new graphlib.Graph();
   g.setGraph({
     rankdir,
@@ -182,6 +238,14 @@ export function computeTopologyLayout(input: {
       data: {
         node,
         isRoot: node.parentWorkspaceId === null,
+        depth: depthMap.get(String(node.workspaceId)) ?? 0,
+        pendingProposalCount:
+          input.pendingProposalCountByWorkspace?.get(
+            String(node.workspaceId),
+          ) ?? 0,
+        writeScopeSummary: formatWriteScopeSummary(
+          input.writeScopeByWorkspace?.get(String(node.workspaceId)),
+        ),
         selected: node.workspaceId === input.selectedWorkspaceId,
         directAttention: directAttentionMap.get(String(node.workspaceId)) ?? {
           directActionRequired: node.subtreeAttention.actionRequired,
@@ -206,6 +270,9 @@ function WorkspaceTopologyNode({ data }: NodeProps<WorkspaceFlowNode>) {
   const {
     node,
     isRoot,
+    depth,
+    pendingProposalCount,
+    writeScopeSummary,
     selected,
     directAttention,
     rankdir,
@@ -284,16 +351,47 @@ function WorkspaceTopologyNode({ data }: NodeProps<WorkspaceFlowNode>) {
             <span className="shrink-0 rounded-xs bg-surface-subtle px-1.5 py-0.5 font-sans text-caption font-medium text-subtle">
               {t("studio.graphRootBadge")}
             </span>
-          ) : null}
+          ) : (
+            <span
+              data-testid="topology-depth-badge"
+              className="shrink-0 rounded-xs border border-solid border-border/65 bg-surface-subtle px-1.5 py-0.5 font-mono text-caption font-medium text-subtle tabular-nums"
+            >
+              {`L${String(depth)}`}
+            </span>
+          )}
         </span>
 
-        <span className="line-clamp-2 text-caption leading-[1.38] text-muted-foreground">
+        <span
+          className={cn(
+            "text-caption leading-[1.38] text-muted-foreground",
+            writeScopeSummary !== undefined ? "line-clamp-1" : "line-clamp-2",
+          )}
+        >
           {descriptionText}
         </span>
+        {writeScopeSummary !== undefined ? (
+          <span
+            data-testid="topology-write-scope"
+            title={writeScopeSummary}
+            className="truncate font-mono text-caption text-subtle"
+          >
+            {writeScopeSummary}
+          </span>
+        ) : null}
       </button>
 
       <div className="mt-1.5 flex items-center justify-between gap-2 border-0 border-t border-solid border-border/55 pt-1.5 text-caption">
         <div className="flex min-w-0 items-center gap-1.5 font-mono text-caption tabular-nums">
+          {pendingProposalCount > 0 ? (
+            <span
+              data-testid="topology-pending-proposals-badge"
+              className="shrink-0 rounded-xs bg-[color-mix(in_srgb,var(--arbor-attention)_14%,transparent)] px-1.5 py-0 font-sans text-caption font-medium text-attention tabular-nums"
+            >
+              {t("studio.graphPendingProposals", {
+                count: pendingProposalCount,
+              })}
+            </span>
+          ) : null}
           {needsAction ? (
             <span className="font-medium text-attention">
               {t("views.workspace.actionRequiredBadge", {
@@ -306,7 +404,7 @@ function WorkspaceTopologyNode({ data }: NodeProps<WorkspaceFlowNode>) {
                 count: directAttnCount,
               })}
             </span>
-          ) : (
+          ) : pendingProposalCount === 0 ? (
             <span
               className={cn(
                 "inline-flex items-center gap-1.5",
@@ -329,7 +427,7 @@ function WorkspaceTopologyNode({ data }: NodeProps<WorkspaceFlowNode>) {
                 />
               ) : null}
             </span>
-          )}
+          ) : null}
         </div>
         <div className="flex shrink-0 items-center gap-1">
           {onDive !== undefined ? (
@@ -466,6 +564,8 @@ const fetchWorkspaceDependencies = async (
 export function StudioTopologyCanvas({
   nodes,
   attentionRows,
+  pendingProposalCountByWorkspace,
+  writeScopeByWorkspace,
   selectedWorkspaceId,
   onSelectWorkspace,
   onDiveWorkspace,
@@ -474,6 +574,12 @@ export function StudioTopologyCanvas({
 }: {
   readonly nodes: ReadonlyArray<TreeViewNode>;
   readonly attentionRows?: ReadonlyArray<AttentionRow> | undefined;
+  readonly pendingProposalCountByWorkspace?:
+    | ReadonlyMap<string, number>
+    | undefined;
+  readonly writeScopeByWorkspace?:
+    | ReadonlyMap<string, ReadonlyArray<string>>
+    | undefined;
   readonly selectedWorkspaceId: string | null;
   readonly onSelectWorkspace: (workspaceId: string) => void;
   readonly onDiveWorkspace?: ((workspaceId: string) => void) | undefined;
@@ -485,6 +591,15 @@ export function StudioTopologyCanvas({
   const [showDeps, setShowDeps] = useState(false);
   const [rankdir, setRankdir] = useState<"LR" | "TB">("LR");
   const canvasContainerRef = useRef<HTMLDivElement>(null);
+  const workspaceIds = useMemo(
+    () => nodes.map((node) => String(node.workspaceId)),
+    [nodes],
+  );
+  const cachedPendingProposals = usePassiveCachedPendingProposals(workspaceIds);
+  const cachedWriteScopes = usePassiveCachedWorkspaceWriteScopes(workspaceIds);
+  const resolvedPendingProposalMap =
+    pendingProposalCountByWorkspace ?? cachedPendingProposals.countByWorkspace;
+  const resolvedWriteScopeMap = writeScopeByWorkspace ?? cachedWriteScopes;
 
   const depQueries = useQueries({
     queries: nodes.map((node) => ({
@@ -517,6 +632,8 @@ export function StudioTopologyCanvas({
         nodes,
         attentionRows,
         dependenciesByWorkspace,
+        pendingProposalCountByWorkspace: resolvedPendingProposalMap,
+        writeScopeByWorkspace: resolvedWriteScopeMap,
         selectedWorkspaceId,
         showDependencies: showDeps,
         rankdir,
@@ -532,6 +649,8 @@ export function StudioTopologyCanvas({
       onDiveWorkspace,
       onSelectWorkspace,
       rankdir,
+      resolvedPendingProposalMap,
+      resolvedWriteScopeMap,
       selectedWorkspaceId,
       showDeps,
     ],

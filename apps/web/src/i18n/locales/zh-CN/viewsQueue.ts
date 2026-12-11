@@ -69,6 +69,8 @@ export const viewsQueueZhCN: ViewsMessages["queuePage"] = {
   proposalExcludesLabel: "排除范围",
   proposalInitialPromptLabel: "初始指令",
   proposalRationaleLabel: "拆分理由",
+  proposalDepthHintLabel: "拆分深度",
+  proposalPlannedSubdivisionsLabel: "预计二级子域",
   proposalListPlaceholder: "每行一项，或用逗号分隔",
   decisionModify: "修改后提交",
 };

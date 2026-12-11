@@ -15,6 +15,7 @@ import { useI18n } from "../i18n/I18nProvider.js";
 import { CommandInlineError } from "../problems/CommandInlineError.js";
 import { ProblemCard } from "../problems/ProblemCard.js";
 import type { GovernanceTarget } from "../queue/governance-target.js";
+import { deriveModifiedBoundaryAddresses } from "../queue/proposalBoundary.js";
 import { ProposalDetailsBody } from "./ToolCallDetailView.js";
 
 export interface PendingProposalDecisionItem {
@@ -68,7 +69,10 @@ function buildModifiedProposalPayload(input: {
       ? `${basePrompt}\n\n[Human revision]: ${trimmedFeedback}`
       : trimmedFeedback;
 
-  const addresses = input.parentDetail?.boundary?.addresses ?? [];
+  const addresses = deriveModifiedBoundaryAddresses({
+    includes: input.details?.includes,
+    parentDetail: input.parentDetail,
+  });
 
   return {
     name: fallbackName,
@@ -89,6 +93,13 @@ function buildModifiedProposalPayload(input: {
     },
     rationale,
     ...(initialPrompt.length > 0 ? { initialPrompt } : {}),
+    ...(input.details?.formationDepthHint !== undefined
+      ? { formationDepthHint: input.details.formationDepthHint }
+      : {}),
+    ...(input.details?.plannedSubdivisions !== undefined &&
+    input.details.plannedSubdivisions.length > 0
+      ? { plannedSubdivisions: input.details.plannedSubdivisions }
+      : {}),
   };
 }
 

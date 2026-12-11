@@ -367,4 +367,17 @@ export interface StudioMessages {
   readonly mentionKindFile: string;
   readonly mentionKindGitDiff: string;
   readonly mentionKindGitStatus: string;
+  readonly toolProposalDepthRecursive: string;
+  readonly toolProposalDepthSingle: string;
+  readonly toolProposalPlannedSubdivisions: string;
+  readonly toolProposalAutoCreated: string;
+  readonly batchProposalPendingCount: string;
+  readonly batchProposalApproveAll: string;
+  readonly batchProposalRejectAll: string;
+  readonly batchProposalProgress: string;
+  readonly batchProposalPartialFailure: string;
+  readonly railExpandSubtree: string;
+  readonly railCollapseSubtree: string;
+  readonly streamBreadcrumbAria: string;
+  readonly graphPendingProposals: string;
 }

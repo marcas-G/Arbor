@@ -4,6 +4,7 @@ import type {
 } from "@arbor/api-contracts";
 import { useState } from "react";
 import { Badge } from "../components/Badge.js";
+import { Button } from "../components/Button.js";
 import { Icon } from "../components/Icon.js";
 import { useI18n } from "../i18n/I18nProvider.js";
 import { cn } from "../lib/utils.js";
@@ -480,6 +481,24 @@ export function InlineToolActivityCard({
     ? buildChronologicalSegments(steps, toolEvents)
     : null;
 
+  const autoCreatedChildren = toolEvents.flatMap((event, idx) => {
+    const details = resolveProposalDetailsFromTool(event);
+    if (
+      details?.createdWorkspaceId === undefined ||
+      details.createdWorkspaceId.length === 0
+    ) {
+      return [];
+    }
+    return [
+      {
+        key: event.callId ?? `auto-child-${String(idx)}`,
+        workspaceId: details.createdWorkspaceId,
+        workspaceName: details.workspaceName ?? t("studio.toolProposalHeading"),
+        formationDepthHint: details.formationDepthHint,
+      },
+    ];
+  });
+
   return (
     <div className="my-0.5 flex min-w-0 flex-col items-start gap-1 text-caption">
       <button
@@ -515,6 +534,49 @@ export function InlineToolActivityCard({
         )}
         <span className="truncate">{headline}</span>
       </button>
+
+      {!expanded && autoCreatedChildren.length > 0 ? (
+        <div
+          className="ml-2 flex flex-wrap items-center gap-1.5"
+          data-testid="auto-created-children-strip"
+        >
+          {autoCreatedChildren.map((child) => (
+            <div
+              key={child.key}
+              className="inline-flex flex-wrap items-center gap-1.5 rounded-md border border-solid border-border/70 bg-card px-2 py-1 font-sans text-caption"
+            >
+              <Badge tone="leaf" data-testid="proposal-auto-created-badge">
+                {t("studio.toolProposalAutoCreated")}
+              </Badge>
+              <span className="font-medium text-foreground">
+                {child.workspaceName}
+              </span>
+              {child.formationDepthHint !== undefined ? (
+                <Badge
+                  tone={
+                    child.formationDepthHint === "Recursive" ? "sky" : "muted"
+                  }
+                  data-testid="proposal-depth-hint-badge"
+                >
+                  {child.formationDepthHint === "Recursive"
+                    ? t("studio.toolProposalDepthRecursive")
+                    : t("studio.toolProposalDepthSingle")}
+                </Badge>
+              ) : null}
+              {onEnterChildWorkspace !== undefined ? (
+                <Button
+                  type="button"
+                  variant="quiet"
+                  className="min-h-6 h-6 px-2 py-0 text-caption text-primary"
+                  onClick={() => onEnterChildWorkspace(child.workspaceId)}
+                >
+                  {t("studio.toolProposalEnterChild")}
+                </Button>
+              ) : null}
+            </div>
+          ))}
+        </div>
+      ) : null}
 
       {expanded ? (
         <div className="ml-2 flex w-full max-w-full min-w-0 flex-col gap-2 border-0 border-l-2 border-solid border-border/75 py-0.5 pl-3">

@@ -33,6 +33,10 @@ import { SessionContext } from "../session/SessionContext.js";
 import { EnumBadge, TimeText } from "../views/shared.js";
 
 import {
+  BatchProposalActionBar,
+  type BatchProposalTarget,
+} from "./BatchProposalActionBar.js";
+import {
   extractTransparentApprovalDetails,
   maskKnownSecrets,
   type TransparentApprovalDetails,
@@ -614,12 +618,54 @@ export function InlineApprovalCard({
     return out;
   }, [inbox.data]);
 
+  const pendingProposalTargets = useMemo<ReadonlyArray<BatchProposalTarget>>(
+    () =>
+      pendingItems.flatMap((item) =>
+        item.kind === "decision"
+          ? [
+              {
+                id: item.entryKey,
+                proposalId: item.target.proposalId,
+                proposalRevision: item.target.proposalRevision,
+                label:
+                  resolvedProposals.get(item.target.proposalId)
+                    ?.workspaceName ??
+                  extractProposalNameFromSummary(item.summary) ??
+                  item.target.proposalId,
+              },
+            ]
+          : [],
+      ),
+    [pendingItems, resolvedProposals],
+  );
+
   if (pendingItems.length === 0) {
     return null;
   }
 
   return (
     <div className="flex flex-col gap-3">
+      <BatchProposalActionBar
+        proposals={pendingProposalTargets}
+        projectId={projectId}
+        actor={session?.actor ?? "user:local"}
+        token={session?.token ?? undefined}
+        onUnauthenticated={session?.reportUnauthenticated}
+        onCompleted={() => {
+          void queryClient?.invalidateQueries({
+            queryKey: ["view", "inbox-view"],
+          });
+          void queryClient?.invalidateQueries({
+            queryKey: ["view", "responsibility-tree"],
+          });
+          void queryClient?.invalidateQueries({
+            queryKey: ["view", "attention"],
+          });
+          void queryClient?.invalidateQueries({
+            queryKey: ["workspace-permission-mode"],
+          });
+        }}
+      />
       {pendingItems.map((item) =>
         item.kind === "decision" ? (
           <ProposalDecisionItemCard
