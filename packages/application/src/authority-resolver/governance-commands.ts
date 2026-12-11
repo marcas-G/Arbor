@@ -442,8 +442,9 @@ export const governanceCommandFact = (
     }
     case "CreateChildWorkspace": {
       const parentWorkspaceId =
+        (payloadString(payload, "parentWorkspaceId") as WorkspaceId | null) ??
         input.canonicalFacts.workspace?.parentWorkspaceId ??
-        (payloadString(payload, "parentWorkspaceId") as WorkspaceId | null);
+        null;
       const error = guarded("CreateChildWorkspace", parentWorkspaceId);
       if (error !== null || parentWorkspaceId === null) {
         return Effect.fail(

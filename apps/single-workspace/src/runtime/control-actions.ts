@@ -23,7 +23,9 @@ import {
   InboxProjectionStore,
   LocalPlanStore,
   MessageStore,
+  OwnershipWriteService,
   PermissionGrantRepository,
+  ProjectEnvironmentPort,
   ProjectRepository,
   ProviderTurnStore,
   RecoveryAttentionFactStore,
@@ -161,7 +163,9 @@ export {
 export {
   type AllocateWorkspaceSandboxDependencies,
   allocateWorkspaceSandboxHandler,
+  MAX_DIRECT_CHILDREN_PER_LEVEL,
   type ProposeChildDependencies,
+  proposeChildWorkspaceHandler,
   type WorkspacePlacementDependencies,
 } from "./control-actions/workspace.js";
 
@@ -624,6 +628,8 @@ const makeSingleWorkspaceControlActionHandlersLayer = (
       const currentAuthoritySnapshot = yield* Effect.serviceOption(
         CurrentSandboxAuthoritySnapshotPort,
       );
+      const ownershipWrite = yield* Effect.serviceOption(OwnershipWriteService);
+      const environment = yield* Effect.serviceOption(ProjectEnvironmentPort);
       const scheduler = yield* Effect.serviceOption(ExecutionScheduler);
       const sqlOpt = yield* Effect.serviceOption(SqlClient);
       return SingleWorkspaceControlActionHandlers.of(
@@ -706,6 +712,12 @@ const makeSingleWorkspaceControlActionHandlersLayer = (
             : {}),
           ...(Option.isSome(currentAuthoritySnapshot)
             ? { currentAuthoritySnapshot: currentAuthoritySnapshot.value }
+            : {}),
+          ...(Option.isSome(ownershipWrite)
+            ? { ownershipWrite: ownershipWrite.value }
+            : {}),
+          ...(Option.isSome(environment)
+            ? { environment: environment.value }
             : {}),
           ...(Option.isSome(scheduler) ? { scheduler: scheduler.value } : {}),
           w2wWaits: waits,

@@ -104,6 +104,11 @@ export interface ChildWorkspaceProposalPayload {
   readonly name: string;
   readonly responsibilityDraft: ResponsibilityDefinitionPayload;
   readonly resourceBoundaryDraft: ResourceBoundaryPayload;
+  readonly responsibilityScope?:
+    | {
+        readonly allowedWriteGlobs: ReadonlyArray<string>;
+      }
+    | undefined;
   readonly resourceOwnershipDelegation?:
     | {
         readonly addresses: ReadonlyArray<ResourceAddressPayload>;
@@ -113,6 +118,7 @@ export interface ChildWorkspaceProposalPayload {
   readonly initialPrompt?: string | undefined;
   readonly initialWork?: WorkContractSnapshotPayload | undefined;
   readonly formationDepthHint?: "Single" | "Recursive" | undefined;
+  readonly plannedSubdivisions?: ReadonlyArray<string> | undefined;
 }
 
 export type ExecutionEpisodeBindingPayload =

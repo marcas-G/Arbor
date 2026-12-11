@@ -7,6 +7,7 @@ import { withSerializedSqliteRead } from "@arbor/persistence-sqlite";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/unstable/sql/SqlClient";
 import {
+  extractCreatedWorkspaceIdFromControlOutput,
   extractProposalDetails,
   extractProposalIdFromControlOutput,
   extractReadableReasoningChunk,
@@ -491,6 +492,11 @@ export const loadConversationTurnTraces = (
               sessionResult?.canonicalRefs,
               sessionResult?.outputText,
             );
+            const createdWorkspaceId =
+              extractCreatedWorkspaceIdFromControlOutput(
+                sessionResult?.canonicalRefs,
+                sessionResult?.outputText,
+              );
             const meta =
               proposalId !== undefined
                 ? proposalMetaById.get(proposalId)
@@ -498,7 +504,8 @@ export const loadConversationTurnTraces = (
             proposalDetails = extractProposalDetails(ev.toolName, argsJson, {
               proposalId: meta?.proposalId ?? proposalId,
               proposalState: meta?.proposalState,
-              childWorkspaceId: meta?.childWorkspaceId,
+              childWorkspaceId: meta?.childWorkspaceId ?? createdWorkspaceId,
+              createdWorkspaceId,
             });
           }
 

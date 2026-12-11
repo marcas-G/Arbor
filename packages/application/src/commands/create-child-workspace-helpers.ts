@@ -147,6 +147,18 @@ export const isResponsibilityScopeWithinCeiling = (
   return true;
 };
 
+export const findOutOfScopeChildGlobs = (
+  childScope: ResponsibilityScope,
+  parentScope: ResponsibilityScope,
+): ReadonlyArray<string> =>
+  childScope.allowedWriteGlobs.filter(
+    (glob) =>
+      !isResponsibilityScopeWithinCeiling(
+        { allowedWriteGlobs: [glob] },
+        parentScope,
+      ),
+  );
+
 const SAFE_SCOPE_GLOB_CHAR = /^[A-Za-z0-9._*?/@+-]+$/u;
 
 const unwrapQuotes = (raw: string): string => {

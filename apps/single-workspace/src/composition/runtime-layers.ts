@@ -380,6 +380,7 @@ export const assembleDaemonAndTransportLayers = (params: {
       workspacePlacement,
       scheduler as never,
       lifecycleHooksRuntimeLayer,
+      ownershipWrite as never,
     ),
   );
   const controlRegistry = Layer.provide(

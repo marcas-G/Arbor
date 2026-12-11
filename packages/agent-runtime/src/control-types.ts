@@ -272,10 +272,15 @@ export type AgentAction =
             | { readonly _tag: "GitWorktree"; readonly path: string }
           >;
         };
+        readonly responsibilityScope?: {
+          readonly allowedWriteGlobs: ReadonlyArray<string>;
+        };
         readonly resourceOwnershipDelegation?: {
           readonly addresses: ReadonlyArray<ResourceAddress>;
         };
         readonly initialPrompt?: string;
+        readonly formationDepthHint?: "Single" | "Recursive";
+        readonly plannedSubdivisions?: ReadonlyArray<string>;
         readonly initialWork?: {
           readonly objective: string;
           readonly why: string;

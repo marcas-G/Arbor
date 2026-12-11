@@ -193,10 +193,17 @@ const outboundMessage = union("kind", {
   }),
 });
 const responsibilityDraft = responsibilityDefinition;
+const responsibilityScope = object({
+  allowedWriteGlobs: array(trimmedNonEmptyString, {
+    minItems: 1,
+    maxItems: 64,
+  }),
+});
 const childWorkspaceProposal = object({
   name: string,
   responsibilityDraft,
   resourceBoundaryDraft: resourceBoundary,
+  responsibilityScope: optional(responsibilityScope),
   resourceOwnershipDelegation: optional(
     object({
       addresses: array(resourceAddress, { minItems: 1, maxItems: 16 }),
@@ -214,6 +221,7 @@ const childWorkspaceProposal = object({
     }),
   ),
   formationDepthHint: optional(enumRule("Single", "Recursive")),
+  plannedSubdivisions: optional(array(trimmedNonEmptyString, { maxItems: 12 })),
 });
 
 const wakeCondition = union("_tag", {
@@ -416,6 +424,7 @@ export const payloadRules: Readonly<Record<RegisteredCommandType, Rule>> = {
     workspacePolicy: record,
     workspacePolicyRevision: revision,
     revision,
+    responsibilityScope: optional(responsibilityScope),
     ownershipDelegationApproval: optional(
       object({
         delegationSourceId: string,
