@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import type { ProjectDirectoryItem } from "@arbor/api-contracts";
 import { PersistenceHealthProbe } from "@arbor/ports";
 import { Effect } from "effect";
 import { makeExternalServiceSettings } from "../settings/external-service-settings.js";
@@ -12,6 +13,10 @@ import {
   isJsonContentTypeAcceptable,
   sendMethodNotAllowed,
 } from "./http-standards.js";
+import {
+  applyProjectDirectoryEnrichment,
+  loadProjectDirectoryEnrichment,
+} from "./server/project-directory-enrichment.js";
 import {
   handleBatch4PlatformRoute,
   isBatch4PlatformRoute,
@@ -47,6 +52,7 @@ import {
   bearerToken,
   isLoopbackListenerHost,
   readJsonBody,
+  runSerializedSqlRead,
   safeDecodePathSegment,
   sendJson,
   sendProblem,
@@ -56,6 +62,10 @@ import {
   handleTrustedDirectoriesRequest,
   TRUSTED_DIRECTORIES_V1_PATH,
 } from "./v1-trusted-directories-handlers.js";
+import {
+  handleWorkspaceBlockerDismissRoute,
+  isWorkspaceBlockerDismissRoute,
+} from "./v1-workspace-blocker-handlers.js";
 import {
   handleWorkspaceFilesFinOpsRoute,
   isWorkspaceFilesFinOpsRoute,
@@ -286,6 +296,99 @@ export const handleV1Request = async (
     return;
   }
 
+  if (dispatchMethod === "GET" && path === "/api/v1/projects") {
+    let baseProjects: ReadonlyArray<ProjectDirectoryItem>;
+    try {
+      if (config.projectDirectory !== undefined) {
+        const listed = await Effect.runPromise(config.projectDirectory.list());
+        const paths = new Map<string, string | undefined>();
+        if (
+          config.projectDirectories !== undefined &&
+          config.sql !== undefined
+        ) {
+          const boundaries = await runSerializedSqlRead(
+            config.sql,
+            config.sql.unsafe<{
+              readonly project_id: string;
+              readonly resource_boundary: string;
+            }>(
+              "SELECT p.project_id, w.resource_boundary FROM projects p JOIN workspaces w ON w.workspace_id = p.root_workspace_id",
+            ),
+          );
+          for (const row of boundaries) {
+            try {
+              const boundary = JSON.parse(row.resource_boundary) as {
+                addresses?: ReadonlyArray<{ _tag?: string; path?: string }>;
+              };
+              const filePath = boundary?.addresses?.find(
+                (address) =>
+                  address._tag === "FileTree" &&
+                  typeof address.path === "string",
+              )?.path;
+              paths.set(row.project_id, filePath);
+            } catch {
+              paths.set(row.project_id, undefined);
+            }
+          }
+        }
+        baseProjects = listed.map((row) => ({
+          projectId: row.projectId,
+          name: row.name,
+          lifecycle: row.lifecycle,
+          rootWorkspaceId: row.rootWorkspaceId,
+          revision: row.revision,
+          updatedAt: row.updatedAt,
+          resourceSource: row.resourceSource,
+          ...(config.projectDirectories === undefined
+            ? {}
+            : { directoryPath: paths.get(row.projectId) ?? null }),
+        }));
+      } else if (config.sql !== undefined) {
+        const rows = await runSerializedSqlRead(
+          config.sql,
+          config.sql.unsafe<{
+            readonly project_id: string;
+            readonly name: string;
+            readonly lifecycle: "Open" | "Closed";
+            readonly root_workspace_id: string;
+            readonly revision: number;
+            readonly updated_at: string;
+          }>(
+            "SELECT project_id, name, lifecycle, root_workspace_id, revision, updated_at FROM projects ORDER BY updated_at DESC, project_id ASC",
+          ),
+        );
+        baseProjects = rows.map((row) => ({
+          projectId: row.project_id,
+          name: row.name,
+          lifecycle: row.lifecycle,
+          rootWorkspaceId: row.root_workspace_id,
+          revision: Number(row.revision),
+          updatedAt: row.updated_at,
+          resourceSource: { _tag: "LegacyUnknown" as const },
+        }));
+      } else {
+        baseProjects = [];
+      }
+    } catch {
+      sendProblem(
+        response,
+        makeProblem("persistence/unavailable", "unavailable", "retryable", {
+          detail: "failed to load project directory",
+        }),
+      );
+      return;
+    }
+    const enrichment = await loadProjectDirectoryEnrichment(config.sql);
+    sendJson(response, 200, {
+      ok: true,
+      status: 200,
+      body: {
+        projects: applyProjectDirectoryEnrichment(baseProjects, enrichment),
+      },
+    });
+    return;
+  }
+
   if (dispatchMethod === "GET" && path === "/api/v1/environment") {
     if (config.environmentService !== undefined) {
       await handleWave2V1Route(request, response, path, dispatchMethod, config);
@@ -475,6 +578,18 @@ export const handleV1Request = async (
       path,
       dispatchMethod,
       config,
+    );
+    if (handled) return;
+  }
+
+  if (isWorkspaceBlockerDismissRoute(path)) {
+    const handled = await handleWorkspaceBlockerDismissRoute(
+      request,
+      response,
+      path,
+      dispatchMethod,
+      config,
+      { alreadyAuthorized: true },
     );
     if (handled) return;
   }

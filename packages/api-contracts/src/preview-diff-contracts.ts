@@ -106,6 +106,8 @@ export const WorkspaceVerifyResSchema = Schema.Struct({
   command: Schema.NullOr(Schema.String),
   exitCode: Schema.NullOr(Schema.Int),
   summary: Schema.String,
+  summaryCode: Schema.optional(Schema.String),
+  mode: Schema.optional(Schema.Literals(["agent", "command"])),
   output: Schema.String,
   changedPaths: Schema.Array(Schema.String),
   checkedAt: Schema.NullOr(Schema.String),

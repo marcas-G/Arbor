@@ -140,6 +140,7 @@ interface TreeViewWireNode {
   readonly parentWorkspaceId: WorkspaceId | null;
   readonly name: string;
   readonly status: import("@arbor/domain").WorkspaceStatusLabel;
+  readonly responsibilitySummary?: string | undefined;
   readonly isExecuting?: boolean;
   readonly currentWork?: {
     readonly workId: WorkId;
@@ -247,6 +248,9 @@ const planView = (
                 ...(row.diagnosticSummary === undefined
                   ? {}
                   : { safeDiagnostic: row.diagnosticSummary }),
+                ...(row.blockerId === undefined
+                  ? {}
+                  : { blockerId: row.blockerId }),
                 ...(row.conversationAttention === undefined
                   ? {}
                   : { conversationAttention: row.conversationAttention }),

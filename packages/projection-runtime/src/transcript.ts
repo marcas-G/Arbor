@@ -60,6 +60,23 @@ export type ConversationResponseStatusView =
       readonly reason: string;
     };
 
+export interface ToolProposalDetailsView {
+  readonly proposalId?: string;
+  readonly proposalState?: string;
+  readonly childWorkspaceId?: string;
+  readonly workspaceName?: string;
+  readonly purpose?: string;
+  readonly ownedResponsibilities?: ReadonlyArray<string>;
+  readonly includes?: ReadonlyArray<string>;
+  readonly excludes?: ReadonlyArray<string>;
+  readonly rationale?: string;
+  readonly initialPrompt?: string;
+}
+
+export type ConversationTurnTraceStepView =
+  | { readonly kind: "thinking"; readonly text: string }
+  | { readonly kind: "tool"; readonly toolIndex: number };
+
 export interface ConversationToolCallTraceView {
   readonly callId: string;
   readonly toolName: string;
@@ -67,6 +84,10 @@ export interface ConversationToolCallTraceView {
   readonly summary?: string;
   readonly argumentsPreview?: string;
   readonly durationMs?: number;
+  readonly resultPreview?: string;
+  readonly filePath?: string;
+  readonly exitCode?: number | null;
+  readonly proposalDetails?: ToolProposalDetailsView;
 }
 
 export interface ConversationTurnTraceView {
@@ -75,7 +96,16 @@ export interface ConversationTurnTraceView {
   readonly reasoningDurationMs?: number;
   readonly reasoningTokens?: number;
   readonly toolCalls: ReadonlyArray<ConversationToolCallTraceView>;
+  readonly steps?: ReadonlyArray<ConversationTurnTraceStepView>;
 }
+
+export type HumanConversationSenderKindView =
+  | "Human"
+  | "ParentWorkspace"
+  | "human"
+  | "parent_workspace"
+  | "child_report"
+  | "system";
 
 export type ConversationTurnView =
   | {
@@ -84,7 +114,7 @@ export type ConversationTurnView =
       readonly body: string;
       readonly occurredAt: string;
       readonly responseStatus?: ConversationResponseStatusView;
-      readonly senderKind?: "Human" | "ParentWorkspace";
+      readonly senderKind?: HumanConversationSenderKindView;
       readonly senderLabel?: string;
       readonly humanPrincipal?: string;
     }

@@ -35,6 +35,15 @@ import {
 
 const IGNORED_DIRS = new Set([
   ".git",
+  ".arbor",
+  ".dev-data",
+  ".ci-tmp",
+  ".test-results",
+  ".functional-test-results",
+  ".tooling",
+  "corepack",
+  "pnpm-home",
+  "pnpm-store",
   "node_modules",
   "dist",
   ".turbo",
@@ -42,6 +51,9 @@ const IGNORED_DIRS = new Set([
   "coverage",
   ".cache",
 ]);
+
+const isAlwaysIgnoredMentionEntry = (name: string): boolean =>
+  IGNORED_DIRS.has(name) || name.startsWith(".arbor");
 const MAX_MENTION_CANDIDATES = 40;
 const MAX_MENTION_FILE_BYTES = 32 * 1024;
 const MAX_GIT_POINTER_BYTES = 4096;
@@ -131,6 +143,9 @@ export const collectWorkspaceMentionCandidates = (
     return candidates;
   }
 
+  const includeDotEntries =
+    normalizedQuery.startsWith(".") || normalizedQuery.includes("/.");
+
   const queue: Array<{ dir: string; depth: number }> = [
     { dir: rootReal, depth: 0 },
   ];
@@ -154,7 +169,8 @@ export const collectWorkspaceMentionCandidates = (
     for (const entry of entries) {
       visited += 1;
       if (entry.isSymbolicLink()) continue;
-      if (entry.isDirectory() && IGNORED_DIRS.has(entry.name)) continue;
+      if (isAlwaysIgnoredMentionEntry(entry.name)) continue;
+      if (!includeDotEntries && entry.name.startsWith(".")) continue;
       const fullPath = join(current.dir, entry.name);
       const relPath = relative(rootReal, fullPath).replaceAll("\\", "/");
       if (
@@ -257,7 +273,7 @@ const resolveGitMentionBlock = (
       }
     }
     const topFiles = readdirSync(rootReal)
-      .filter((name) => !IGNORED_DIRS.has(name))
+      .filter((name) => !isAlwaysIgnoredMentionEntry(name))
       .sort()
       .slice(0, 40)
       .join(", ");
@@ -302,7 +318,7 @@ export const resolveWorkspaceMentions = (
       if (!isWithinRoot(rootReal, candidateReal)) continue;
       if (mention.kind === "folder") {
         const listing = readdirSync(candidateReal)
-          .filter((name) => !IGNORED_DIRS.has(name))
+          .filter((name) => !isAlwaysIgnoredMentionEntry(name))
           .sort()
           .slice(0, 120)
           .join("\n");

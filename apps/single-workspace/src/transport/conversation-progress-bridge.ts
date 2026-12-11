@@ -2,7 +2,9 @@ import type { ActionFinishedProgressEvent } from "@arbor/agent-runtime";
 import type { ConversationStreamEvent } from "@arbor/api-contracts";
 import type { ProviderRuntimeProgress } from "@arbor/ports";
 import {
+  extractProposalDetails,
   extractReadableReasoningChunk,
+  extractToolFilePath,
   formatToolArgumentsPreview,
   summarizeToolArguments,
 } from "../runtime/projection-query/conversation-turn-trace.js";
@@ -194,8 +196,19 @@ const translate = (
           : [base];
       }
       if (event.event._tag === "ToolCallProposed") {
-        const summary = summarizeToolArguments(event.event.argumentsJson);
+        const summary = summarizeToolArguments(
+          event.event.argumentsJson,
+          event.event.toolName,
+        );
         const argumentsPreview = formatToolArgumentsPreview(
+          event.event.argumentsJson,
+        );
+        const filePath = extractToolFilePath(
+          event.event.toolName,
+          event.event.argumentsJson,
+        );
+        const proposalDetails = extractProposalDetails(
+          event.event.toolName,
           event.event.argumentsJson,
         );
         return [
@@ -210,6 +223,8 @@ const translate = (
             toolName: event.event.toolName,
             ...(summary === undefined ? {} : { summary }),
             ...(argumentsPreview === undefined ? {} : { argumentsPreview }),
+            ...(filePath === undefined ? {} : { filePath }),
+            ...(proposalDetails === undefined ? {} : { proposalDetails }),
           },
         ];
       }

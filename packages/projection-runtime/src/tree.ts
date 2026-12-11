@@ -59,11 +59,25 @@ export const ZERO_USAGE_SUMMARY: UsageSummaryView = {
   turns: 0,
 };
 
+const MAX_RESPONSIBILITY_SUMMARY_CHARS = 200;
+
+const summarizeResponsibilityPurpose = (
+  purpose: string | undefined,
+): string | undefined => {
+  if (typeof purpose !== "string") return undefined;
+  const compact = purpose.replace(/\s+/gu, " ").trim();
+  if (compact.length === 0) return undefined;
+  return compact.length > MAX_RESPONSIBILITY_SUMMARY_CHARS
+    ? `${compact.slice(0, MAX_RESPONSIBILITY_SUMMARY_CHARS - 1)}…`
+    : compact;
+};
+
 export interface TreeViewNode {
   readonly workspaceId: WorkspaceId;
   readonly parentWorkspaceId: WorkspaceId | null;
   readonly name: string;
   readonly status: import("@arbor/domain").WorkspaceStatusLabel;
+  readonly responsibilitySummary?: string | undefined;
   readonly isExecuting?: boolean;
   readonly currentWork: CurrentWorkView | null;
   readonly subtreeAttention: SubtreeAttentionSummary;
@@ -335,11 +349,18 @@ export const buildTreeView = (
             )
           : [];
 
+        const responsibilitySummary = summarizeResponsibilityPurpose(
+          workspace.responsibilityDefinition?.purpose,
+        );
+
         return {
           workspaceId: workspace.workspaceId,
           parentWorkspaceId: workspace.parentWorkspaceId,
           name: workspace.name,
           status,
+          ...(responsibilitySummary === undefined
+            ? {}
+            : { responsibilitySummary }),
           isExecuting: activeMain,
           currentWork,
           subtreeAttention:

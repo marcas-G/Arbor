@@ -313,9 +313,10 @@ export const buildIntegrityAndBaseReaders = (ctx: ProjectionQueryServices) => {
             workspace_id: string;
             settlement_json: string | null;
             settled_at: string | null;
+            admitted_at: string | null;
             settlement_kind: string | null;
           }>(
-            "SELECT execution_id, workspace_id, settlement_json, settled_at, settlement_kind FROM executions WHERE project_id = ? ORDER BY execution_id",
+            "SELECT execution_id, workspace_id, settlement_json, settled_at, admitted_at, settlement_kind FROM executions WHERE project_id = ? ORDER BY execution_id",
             [projectId],
           ),
         );
@@ -337,6 +338,7 @@ export const buildIntegrityAndBaseReaders = (ctx: ProjectionQueryServices) => {
             workspaceId: row.workspace_id as WorkspaceId,
             settlement,
             settledAt: row.settled_at,
+            admittedAt: row.admitted_at,
             settlementKind: row.settlement_kind,
             settlementMalformed,
           };

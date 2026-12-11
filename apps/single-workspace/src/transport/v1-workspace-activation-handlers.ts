@@ -26,6 +26,7 @@ const isForbiddenPathSegment = (relPath: string): boolean =>
 export interface WorkspaceHostLocation {
   readonly workspaceId: string;
   readonly workspaceName: string;
+  readonly lifecycle?: string | undefined;
   readonly isChildWorkspace: boolean;
   readonly rawAddressPath: string | undefined;
   readonly resolvedHostPath: string | undefined;
@@ -45,11 +46,12 @@ export const inspectWorkspaceHostLocation = async (
     config.sql.unsafe<{
       workspace_id: string;
       name: string;
+      lifecycle?: string | null;
       parent_workspace_id: string | null;
       resource_boundary: string;
       root_resource_boundary: string | null;
     }>(
-      `SELECT w.workspace_id, w.name, w.parent_workspace_id, w.resource_boundary,
+      `SELECT w.workspace_id, w.name, w.lifecycle, w.parent_workspace_id, w.resource_boundary,
               rw.resource_boundary AS root_resource_boundary
        FROM workspaces w
        LEFT JOIN projects p ON p.project_id = w.project_id
@@ -137,6 +139,7 @@ export const inspectWorkspaceHostLocation = async (
   return {
     workspaceId: row.workspace_id,
     workspaceName: row.name,
+    ...(typeof row.lifecycle === "string" ? { lifecycle: row.lifecycle } : {}),
     isChildWorkspace,
     rawAddressPath,
     resolvedHostPath,

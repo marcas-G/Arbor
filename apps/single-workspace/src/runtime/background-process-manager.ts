@@ -31,6 +31,7 @@ interface TrackedProcessEntry {
 const MAX_OUTPUT_TAIL_CHARS = 16_000;
 const MAX_RETAINED_FINISHED_PER_WORKSPACE = 100;
 const MAX_ACTIVE_PROCESSES_PER_WORKSPACE = 16;
+export const DEFAULT_FOREGROUND_TERMINAL_TIMEOUT_MS = 120_000;
 
 const appendTail = (current: string, chunk: string): string => {
   const combined = current + chunk;
@@ -153,7 +154,8 @@ export const makeWorkspaceBackgroundProcessManager =
             args: ["-c", input.command],
             cwd: { mount: "workspace", path: cwd },
             ambientEnvironment: {},
-            requestedTimeoutMs: input.timeoutMs ?? 30_000,
+            requestedTimeoutMs:
+              input.timeoutMs ?? DEFAULT_FOREGROUND_TERMINAL_TIMEOUT_MS,
           }),
         );
         const onAbort = () => {

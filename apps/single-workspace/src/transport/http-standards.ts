@@ -233,6 +233,7 @@ export const allowedMethodsForKnownV1Path = (
     path === "/api/v1/runtime" ||
     path === "/api/v1/health" ||
     path === "/api/v1/environment" ||
+    path === "/api/v1/projects" ||
     path === "/api/v1/settings/external-services" ||
     path === "/api/v1/settings/ollama"
   ) {
@@ -323,7 +324,10 @@ export const allowedMethodsForKnownV1Path = (
     /^\/api\/v1\/workspaces\/[^/]+\/(?:terminal|attachments\/upload|resources\/activate|resolve-mentions|session-action|clarifications\/answer)$/u.test(
       path,
     ) ||
-    /^\/api\/v1\/workspaces\/[^/]+\/clarifications\/[^/]+\/answer$/u.test(path)
+    /^\/api\/v1\/workspaces\/[^/]+\/clarifications\/[^/]+\/answer$/u.test(
+      path,
+    ) ||
+    /^\/api\/v1\/workspaces\/[^/]+\/blockers\/[^/]+\/dismiss$/u.test(path)
   ) {
     return ["POST"];
   }
