@@ -1,11 +1,18 @@
-import type { AgentActionHandler } from "@arbor/agent-runtime";
+import type {
+  AgentActionHandler,
+  AgentActionOutcome,
+} from "@arbor/agent-runtime";
 import {
   type AuthorizeWorkspaceSandboxPayload,
   type CommandGatewayService,
   type CommandHandlerRegistryService,
   deriveFormationIds,
+  findOutOfScopeChildGlobs,
+  formationPathOf,
   isChildWorkspaceProposal,
+  isResponsibilityScopeWithinCeiling,
   newFormationProposalId,
+  resolveChildResponsibilityScope,
   resolveCurrentWorkspaceSandboxAuthorization,
   semanticRequestFingerprint,
   type WorkspaceSandboxAuthorizationResult,
@@ -17,6 +24,7 @@ import {
   encodeNetworkPolicyV1,
   encodeSandboxEnforcementRuleSetV2,
   formatW2WProtocolError,
+  MAX_WORKSPACE_DEPTH,
   sandboxEnforcementRuleSetV2ForProvider,
 } from "@arbor/domain";
 import {
@@ -27,6 +35,8 @@ import {
   type FormationFulfillmentStoreService,
   type FormationProposalStoreService,
   type InboxProjectionStoreService,
+  type OwnershipWriteServiceService,
+  type ProjectEnvironmentPortService,
   type ProviderTurnStoreService,
   type SessionRepositoryService,
   sha256Hex,
@@ -36,6 +46,7 @@ import {
   type WorkspaceSandboxAuthorizationStoreService,
 } from "@arbor/ports";
 import { Effect, Option } from "effect";
+import { executeDeepLayerFormation } from "../deep-layer-formation.js";
 import { commitDurableControlActionEffect } from "../durable-control-action-effect.js";
 import {
   actionError,
@@ -43,6 +54,9 @@ import {
   findPriorCommandReceipt,
   generationScopedCommandId,
 } from "./command-receipts.js";
+
+/** Maximum active direct children + pending proposals allowed at one layer. */
+export const MAX_DIRECT_CHILDREN_PER_LEVEL = 6;
 
 export interface WorkspacePlacementDependencies {
   readonly placement: WorkspacePlacementPortService;
@@ -71,6 +85,11 @@ export interface ProposeChildDependencies {
   readonly clock: ClockService;
   readonly workspaces: WorkspaceRepositoryService;
   readonly tx: TransactionPortService;
+  readonly gateway?: CommandGatewayService;
+  readonly ownershipWrite?: Partial<
+    Pick<OwnershipWriteServiceService, "activatePendingWorkspaceResource">
+  >;
+  readonly environment?: Pick<ProjectEnvironmentPortService, "resolve">;
   readonly loopSteps?: AgentLoopStepStoreService;
   readonly providerTurns?: Pick<
     ProviderTurnStoreService,
@@ -462,11 +481,17 @@ export const readWorkspaceHandler = (
     }).pipe(Effect.mapError(actionOperationalFailure("ReadWorkspace"))),
 });
 
-/** ACR-8 (DID v1.19): P6 formation semantics are closed. The handler
- * persists a Pending proposal only — the human RecordDecision gate (and the
- * formation consumer that creates the child on Approve) stays untouched.
- * `basisResponsibilityRevision` is bound from the workspace's current
- * responsibility revision (trusted Runtime fact, never model-supplied). */
+const proposeObservation = (text: string): AgentActionOutcome => ({
+  _tag: "Observation",
+  source: "Runtime",
+  observation: { text, truncated: false },
+});
+
+/** Dual-path formation handler (H-ReAct Wave A):
+ * - FirstLayer (Root L0 -> L1): persists Pending proposal + AwaitingDecision
+ *   fulfillment + `gov:<proposalId>:<rev>` inbox entry for human RecordDecision.
+ * - DeepLayer (L1+ -> L2+): executes bounded autonomous formation via
+ *   `executeDeepLayerFormation` under the parent workspace's ceiling. */
 export const proposeChildWorkspaceHandler = (
   dependencies: ProposeChildDependencies,
 ): AgentActionHandler => ({
@@ -481,50 +506,170 @@ export const proposeChildWorkspaceHandler = (
           ),
         );
       }
-      const persistProposal = () =>
+      const preflight = yield* dependencies.tx.transact(
         Effect.gen(function* () {
           const sender = yield* dependencies.workspaces.findById(
             execution.workspaceId,
           );
-          if (Option.isNone(sender)) {
+          if (Option.isNone(sender)) return null;
+          const activeChildren =
+            typeof dependencies.workspaces.listActiveChildren === "function"
+              ? yield* dependencies.workspaces.listActiveChildren(
+                  execution.workspaceId,
+                )
+              : [];
+          const existingProposals =
+            typeof dependencies.proposals.listByParent === "function"
+              ? yield* dependencies.proposals.listByParent(
+                  execution.workspaceId,
+                )
+              : [];
+          return {
+            sender: sender.value,
+            activeCount: activeChildren.length,
+            pendingCount: existingProposals.filter((p) => p.state === "Pending")
+              .length,
+          };
+        }),
+      );
+      if (preflight === null) {
+        return yield* Effect.fail(
+          actionError("proposing Workspace is missing"),
+        );
+      }
+      const { sender, activeCount, pendingCount } = preflight;
+      const proposal: ChildWorkspaceProposal = {
+        name: action.proposal.name,
+        rationale: action.proposal.rationale,
+        responsibilityDraft: action.proposal.responsibilityDraft,
+        resourceBoundaryDraft: {
+          basisResponsibilityRevision: sender.responsibilityRevision,
+          addresses: action.proposal.resourceBoundaryDraft.addresses,
+        },
+        ...(action.proposal.responsibilityScope === undefined
+          ? {}
+          : { responsibilityScope: action.proposal.responsibilityScope }),
+        ...(action.proposal.resourceOwnershipDelegation === undefined
+          ? {}
+          : {
+              resourceOwnershipDelegation:
+                action.proposal.resourceOwnershipDelegation,
+            }),
+        ...(action.proposal.initialPrompt === undefined
+          ? {}
+          : { initialPrompt: action.proposal.initialPrompt }),
+        ...(action.proposal.initialWork === undefined
+          ? {}
+          : { initialWork: action.proposal.initialWork }),
+        ...(action.proposal.formationDepthHint === undefined
+          ? {}
+          : { formationDepthHint: action.proposal.formationDepthHint }),
+        ...(action.proposal.plannedSubdivisions === undefined
+          ? {}
+          : { plannedSubdivisions: action.proposal.plannedSubdivisions }),
+      };
+      if (!isChildWorkspaceProposal(proposal)) {
+        return yield* Effect.fail(
+          actionOperationalFailure("ProposeChildWorkspace.domainGuard")(
+            "decoded proposal failed the domain proposal guard",
+          ),
+        );
+      }
+
+      const nextDepth = (sender.depth ?? 0) + 1;
+      if (nextDepth > MAX_WORKSPACE_DEPTH) {
+        return proposeObservation(
+          `WorkspaceDepthLimitExceeded(depth=${nextDepth}, max=${MAX_WORKSPACE_DEPTH}): Maximum workspace hierarchy depth (${MAX_WORKSPACE_DEPTH}) reached; cannot subdivide further.`,
+        );
+      }
+      if (activeCount + pendingCount >= MAX_DIRECT_CHILDREN_PER_LEVEL) {
+        return proposeObservation(
+          `SpanOfControlLimitReached(limit=${MAX_DIRECT_CHILDREN_PER_LEVEL}, active=${activeCount}, pending=${pendingCount}): Do not flatten more than ${MAX_DIRECT_CHILDREN_PER_LEVEL} direct child workspaces at one layer. Consolidate into 3-5 cohesive higher-level domain workspaces (formationDepthHint="Recursive") and let each domain subdivide L2+ on demand.`,
+        );
+      }
+      const childScope = resolveChildResponsibilityScope({
+        payloadScope: proposal.responsibilityScope,
+        responsibilityDefinition: proposal.responsibilityDraft,
+        parentScope: sender.responsibilityScope,
+      });
+      if (
+        sender.responsibilityScope !== undefined &&
+        !isResponsibilityScopeWithinCeiling(
+          childScope,
+          sender.responsibilityScope,
+        )
+      ) {
+        const outOfScope = findOutOfScopeChildGlobs(
+          childScope,
+          sender.responsibilityScope,
+        );
+        const globsText =
+          outOfScope.length > 0
+            ? outOfScope.join(", ")
+            : childScope.allowedWriteGlobs.join(", ");
+        return proposeObservation(
+          `ResponsibilityScopeViolation(outOfScopeGlobs=[${globsText}]): Proposed child responsibilityScope exceeds parent workspace ceiling ([${sender.responsibilityScope.allowedWriteGlobs.join(", ")}]). Narrow responsibilityScope.allowedWriteGlobs and responsibilityDraft.includes to stay within the parent scope.`,
+        );
+      }
+
+      if (
+        formationPathOf(sender) === "DeepLayer" &&
+        dependencies.gateway !== undefined
+      ) {
+        return yield* executeDeepLayerFormation({
+          handlerInput: input,
+          sender,
+          proposal,
+          rawActionProposal: action.proposal,
+          nextDepth,
+          dependencies: {
+            gateway: dependencies.gateway,
+            workspaces: dependencies.workspaces,
+            tx: dependencies.tx,
+            clock: dependencies.clock,
+            ...(dependencies.ownershipWrite === undefined
+              ? {}
+              : { ownershipWrite: dependencies.ownershipWrite }),
+            ...(dependencies.environment === undefined
+              ? {}
+              : { environment: dependencies.environment }),
+            ...(dependencies.loopSteps === undefined
+              ? {}
+              : { loopSteps: dependencies.loopSteps }),
+            ...(dependencies.providerTurns === undefined
+              ? {}
+              : { providerTurns: dependencies.providerTurns }),
+            ...(dependencies.sessions === undefined
+              ? {}
+              : { sessions: dependencies.sessions }),
+          },
+        });
+      }
+
+      const persistProposal = () =>
+        Effect.gen(function* () {
+          const currentSender = yield* dependencies.workspaces.findById(
+            execution.workspaceId,
+          );
+          if (Option.isNone(currentSender)) {
             return yield* Effect.fail(
               actionError("proposing Workspace is missing"),
             );
           }
-          const proposal: ChildWorkspaceProposal = {
-            name: action.proposal.name,
-            rationale: action.proposal.rationale,
-            responsibilityDraft: action.proposal.responsibilityDraft,
+          const latestProposal: ChildWorkspaceProposal = {
+            ...proposal,
             resourceBoundaryDraft: {
-              basisResponsibilityRevision: sender.value.responsibilityRevision,
-              addresses: action.proposal.resourceBoundaryDraft.addresses,
+              basisResponsibilityRevision:
+                currentSender.value.responsibilityRevision,
+              addresses: proposal.resourceBoundaryDraft.addresses,
             },
-            ...(action.proposal.resourceOwnershipDelegation === undefined
-              ? {}
-              : {
-                  resourceOwnershipDelegation:
-                    action.proposal.resourceOwnershipDelegation,
-                }),
-            ...(action.proposal.initialPrompt === undefined
-              ? {}
-              : { initialPrompt: action.proposal.initialPrompt }),
-            ...(action.proposal.initialWork === undefined
-              ? {}
-              : { initialWork: action.proposal.initialWork }),
           };
-          if (!isChildWorkspaceProposal(proposal)) {
-            return yield* Effect.fail(
-              actionOperationalFailure("ProposeChildWorkspace.domainGuard")(
-                "decoded proposal failed the domain proposal guard",
-              ),
-            );
-          }
           const record = admitFormationProposal({
             proposalId: newFormationProposalId(
               `${execution.executionId}:${JSON.stringify(action.proposal)}`,
             ),
             parentWorkspaceId: execution.workspaceId,
-            proposal,
+            proposal: latestProposal,
           });
           const admittedAt = yield* dependencies.clock.now();
           const formationIds = deriveFormationIds(
@@ -596,13 +741,8 @@ export const proposeChildWorkspaceHandler = (
         );
       }
       const record = yield* dependencies.tx.transact(persistProposal());
-      return {
-        _tag: "Observation" as const,
-        source: "Runtime" as const,
-        observation: {
-          text: `ProposalRecorded(${record.proposalId}); awaiting a human RecordDecision (Approve/Reject/Modify)`,
-          truncated: false,
-        },
-      };
+      return proposeObservation(
+        `ProposalRecorded(${record.proposalId}); awaiting a human RecordDecision (Approve/Reject/Modify)`,
+      );
     }).pipe(Effect.mapError(actionOperationalFailure("ProposeChildWorkspace"))),
 });

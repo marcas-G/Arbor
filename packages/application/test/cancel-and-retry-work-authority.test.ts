@@ -220,4 +220,54 @@ describe("CancelWork and RetryWorkExecution authority resolution", () => {
       expect(nonHuman.error._tag).toBe("NoApplicableGrant");
     }
   });
+
+  it("CreateChildWorkspace resolves parentWorkspaceId from payload rather than canonicalFacts.workspace.parentWorkspaceId (grandparent)", async () => {
+    const grandparentRootId =
+      "ws_018f1f62-7b3c-7abc-8def-012345678900" as WorkspaceId;
+    const l1ParentId = "ws_018f1f62-7b3c-7abc-8def-012345678901" as WorkspaceId;
+    const l2ChildId = "ws_018f1f62-7b3c-7abc-8def-012345678902" as WorkspaceId;
+    const result = await resolveWith({
+      principal: "user:local" as Principal,
+      submissionContext: {
+        _tag: "External",
+        principal: "user:local" as Principal,
+      },
+      envelope: {
+        commandType: "CreateChildWorkspace",
+        commandId,
+        projectId,
+        actor: "user:local" as never,
+        issuedAt: "2026-12-11T08:30:00.000Z" as never,
+        payload: {
+          parentWorkspaceId: l1ParentId,
+          workspaceId: l2ChildId,
+        },
+      },
+      semanticRequestFingerprint: fingerprint,
+      canonicalFacts: {
+        projectId,
+        workspace: {
+          workspaceId: l1ParentId,
+          projectId,
+          parentWorkspaceId: grandparentRootId,
+          lifecycle: "Active",
+        },
+      },
+      grants: [],
+      governance: {
+        authenticatedHumans: ["user:local" as Principal],
+        directParentOf: [],
+      },
+      policy: emptyPolicy,
+    });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.value).toMatchObject({
+      _tag: "CreateChildWorkspaceAuthority",
+      principal: "user:local",
+      projectId,
+      parentWorkspaceId: l1ParentId,
+    });
+  });
 });

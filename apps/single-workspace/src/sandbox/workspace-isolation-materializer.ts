@@ -268,6 +268,7 @@ export const makeProductionWorkspaceIsolationMaterializer = (
               repoRoot: detectedGit.repoRoot,
               worktreePath: expectedTreePath,
               headSha: detectedGit.headSha,
+              sourcePath: parentReal,
             });
             return {
               _tag: "IsolatedGitWorktree",

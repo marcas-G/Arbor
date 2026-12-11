@@ -8,23 +8,47 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { CommandGateway } from "@arbor/application";
 import {
+  ContextEpochNumber,
+  createSession,
+  createWorkspace,
   ExecutionId,
+  MAX_WORKSPACE_DEPTH,
   networkBrokerControlsV2ForMode,
   ProjectId,
   parse,
+  responsibilityBound,
   VerificationId,
   WorkId,
   WorkRevision,
   WorkspaceId,
   workspaceIsolationTreePath,
 } from "@arbor/domain";
-import type {
-  SandboxProcessPortService,
-  SandboxProcessRequest,
+import { FormationProposalStoreLive } from "@arbor/persistence-sqlite";
+import {
+  Clock,
+  FormationProposalStore,
+  HumanMessageStore,
+  InboxProjectionStore,
+  type SandboxProcessPortService,
+  type SandboxProcessRequest,
+  SessionRepository,
+  TransactionPort,
+  WorkspacePermissionStore,
+  WorkspaceRepository,
 } from "@arbor/ports";
-import { Effect } from "effect";
-import { afterEach, describe, expect, it } from "vitest";
+import { Effect, Layer, Option } from "effect";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { createCurrentSchemaTestDatabaseFactory } from "../../../tests/support/schema44-database.js";
+import {
+  MAX_DIRECT_CHILDREN_PER_LEVEL,
+  proposeChildWorkspaceHandler,
+} from "../src/runtime/control-actions/workspace.js";
+import {
+  extractCreatedWorkspaceIdFromControlOutput,
+  extractProposalDetails,
+} from "../src/runtime/projection-query/conversation-turn-trace-helpers.js";
 import type { PreparedVerificationCommandEnvironment } from "../src/sandbox/verification-command-environment.js";
 import { makeVerificationCopyLeaseCache } from "../src/sandbox/verification-copy-cache.js";
 import {
@@ -33,6 +57,16 @@ import {
   makeProductionWorkspaceIsolationMaterializer,
 } from "../src/sandbox/workspace-isolation-materializer.js";
 import { runCommandInSandboxCopy } from "../src/transport/v1-workspace-verify-sandbox.js";
+import { buildTestSingleWorkspaceLayer } from "./support/test-composition.js";
+import {
+  createWaveAL1Workspace,
+  initWaveAGitRepo,
+  makeWaveAExec,
+  makeWaveAProposal,
+  makeWaveAProposeInput,
+  seedWaveARootWorkspace,
+  WAVE_A_IDS,
+} from "./support/wave-a-hier-support.js";
 
 const tempDirs: string[] = [];
 const makeTempDir = (prefix: string): string => {
@@ -399,4 +433,267 @@ describe("runCommandInSandboxCopy — qualified proof networkMode binding", () =
       expect(policy.qualificationEvidenceRef).toBe("qual://ws-write-disabled");
     }
   });
+});
+
+describe("Wave A: dual-path hierarchical formation, span-of-control guard & L1->L2 git inheritance", () => {
+  let dbFactory:
+    | Awaited<ReturnType<typeof createCurrentSchemaTestDatabaseFactory>>
+    | undefined;
+  const activeDbFixtures: Array<{ readonly cleanup: () => void }> = [];
+
+  beforeAll(async () => {
+    dbFactory = await createCurrentSchemaTestDatabaseFactory({
+      prefix: ".arbor-wave-a-hier-",
+    });
+  }, 120_000);
+  afterEach(() => {
+    for (const fixture of activeDbFixtures.splice(0)) fixture.cleanup();
+  });
+  afterAll(() => {
+    dbFactory?.cleanup();
+    dbFactory = undefined;
+  });
+
+  it("enforces L0 span-of-control (rejects 7th L1) and runs autonomous L1->L2 with uncommitted git edit inheritance, scope & depth guards", async () => {
+    const repoDir = makeTempDir("arbor-wave-a-repo-");
+    initWaveAGitRepo(repoDir);
+    if (dbFactory === undefined) {
+      throw new Error("Schema factory not initialized");
+    }
+    const dbFixture = dbFactory.create();
+    activeDbFixtures.push(dbFixture);
+    const baseLayer = buildTestSingleWorkspaceLayer({
+      databaseFile: dbFixture.databaseFilename,
+    });
+    const appLayer = Layer.merge(
+      baseLayer,
+      Layer.provide(FormationProposalStoreLive, baseLayer),
+    );
+
+    await Effect.runPromise(
+      Effect.provide(
+        Effect.gen(function* () {
+          yield* seedWaveARootWorkspace(repoDir);
+          const tx = yield* TransactionPort;
+          const gateway = yield* CommandGateway;
+          const workspaces = yield* WorkspaceRepository;
+          const proposals = yield* FormationProposalStore;
+          const inbox = yield* InboxProjectionStore;
+          const clock = yield* Clock;
+          const permissions = yield* WorkspacePermissionStore;
+          const humanMessages = yield* HumanMessageStore;
+          const sessions = yield* SessionRepository;
+          const handler = proposeChildWorkspaceHandler({
+            gateway,
+            workspaces,
+            proposals,
+            inbox,
+            clock,
+            tx,
+          });
+
+          // 1. L0 span-of-control guard: 6 proposals succeed, 7th returns SpanOfControlLimitReached
+          const rootExec = makeWaveAExec(
+            WAVE_A_IDS.EXEC_ROOT,
+            WAVE_A_IDS.ROOT_WS,
+            WAVE_A_IDS.ROOT_SES,
+          );
+          for (let i = 1; i <= MAX_DIRECT_CHILDREN_PER_LEVEL; i += 1) {
+            const out = yield* handler.handle(
+              makeWaveAProposeInput(
+                rootExec,
+                makeWaveAProposal(
+                  `domain-${i}`,
+                  [`src/domain-${i}/**`],
+                  repoDir,
+                  {
+                    formationDepthHint: "Recursive",
+                    plannedSubdivisions: [`sub-${i}a`],
+                  },
+                ),
+              ),
+            );
+            expect(
+              out._tag === "Observation" && out.observation.text,
+            ).toContain("ProposalRecorded(");
+          }
+          const seventh = yield* handler.handle(
+            makeWaveAProposeInput(
+              rootExec,
+              makeWaveAProposal("domain-7", ["src/domain-7/**"], repoDir),
+            ),
+          );
+          expect(
+            seventh._tag === "Observation" && seventh.observation.text,
+          ).toContain("SpanOfControlLimitReached");
+          expect(
+            yield* tx.transact(proposals.listByParent(WAVE_A_IDS.ROOT_WS)),
+          ).toHaveLength(MAX_DIRECT_CHILDREN_PER_LEVEL);
+
+          // 2. Materialize real L1 IsolatedGitWorktree (permission mode = Plan) with uncommitted edit + untracked junk
+          const { l1Tree } = yield* createWaveAL1Workspace(repoDir);
+          writeFileSync(
+            join(l1Tree, "src", "auth", "service.ts"),
+            "export const version = 2; // uncommitted L1 edit\n",
+          );
+          mkdirSync(join(l1Tree, "node_modules", "junk"), { recursive: true });
+          writeFileSync(
+            join(l1Tree, "node_modules", "junk", "index.js"),
+            "junk",
+          );
+          writeFileSync(join(l1Tree, ".arbor-scratch"), "scratch");
+
+          // 3. L1 -> L2 rejects out-of-scope responsibilityScope
+          const l1Exec = makeWaveAExec(
+            WAVE_A_IDS.EXEC_L1,
+            WAVE_A_IDS.L1_WS,
+            WAVE_A_IDS.L1_SES,
+          );
+          const outOfScope = yield* handler.handle(
+            makeWaveAProposeInput(
+              l1Exec,
+              makeWaveAProposal(
+                "billing-escape",
+                ["src/billing/**"],
+                "src/auth",
+                {
+                  responsibilityScope: {
+                    allowedWriteGlobs: ["src/billing/**"],
+                  },
+                },
+              ),
+            ),
+          );
+          expect(
+            outOfScope._tag === "Observation" && outOfScope.observation.text,
+          ).toContain("ResponsibilityScopeViolation");
+          expect(
+            outOfScope._tag === "Observation" && outOfScope.observation.text,
+          ).toContain("src/billing/**");
+
+          // 4. L1 -> L2 autonomous creation (no human RecordDecision) + git uncommitted edit + permission inheritance
+          const l2Proposal = makeWaveAProposal(
+            "auth-tokens",
+            ["src/auth/tokens/**"],
+            "src/auth/tokens",
+            {
+              responsibilityScope: {
+                allowedWriteGlobs: ["src/auth/tokens/**"],
+              },
+              formationDepthHint: "Single",
+              plannedSubdivisions: ["jwt"],
+              initialPrompt: "Implement token refresh inside src/auth/tokens.",
+            },
+          );
+          const l2Outcome = yield* handler.handle(
+            makeWaveAProposeInput(l1Exec, l2Proposal),
+          );
+          expect(l2Outcome._tag).toBe("Observation");
+          if (l2Outcome._tag !== "Observation") return;
+          expect(l2Outcome.observation.text).toContain(
+            'name="auth-tokens", depth=2, autonomous=true); initial instructions dispatched.',
+          );
+          const createdWorkspaceId = extractCreatedWorkspaceIdFromControlOutput(
+            undefined,
+            l2Outcome.observation.text,
+          );
+          expect(createdWorkspaceId).toMatch(/^ws_/);
+          expect(
+            extractProposalDetails(
+              "propose_workspace",
+              JSON.stringify(l2Proposal),
+              { createdWorkspaceId },
+            ),
+          ).toMatchObject({
+            createdWorkspaceId,
+            formationDepthHint: "Single",
+            plannedSubdivisions: ["jwt"],
+          });
+          expect(
+            yield* tx.transact(proposals.listByParent(WAVE_A_IDS.L1_WS)),
+          ).toHaveLength(0);
+
+          const l2WsId = parse(WorkspaceId)(createdWorkspaceId ?? "");
+          const l2WsOpt = yield* tx.transact(workspaces.findById(l2WsId));
+          if (
+            Option.isNone(l2WsOpt) ||
+            l2WsOpt.value.isolationRoot?._tag !== "IsolatedGitWorktree"
+          ) {
+            throw new Error("Expected L2 IsolatedGitWorktree");
+          }
+          expect(l2WsOpt.value.depth).toBe(2);
+          expect(l2WsOpt.value.parentWorkspaceId).toBe(WAVE_A_IDS.L1_WS);
+          expect(l2WsOpt.value.responsibilityScope).toEqual({
+            allowedWriteGlobs: ["src/auth/tokens/**"],
+          });
+          const l2Tree = l2WsOpt.value.isolationRoot.worktreePath;
+          expect(
+            readFileSync(join(l2Tree, "src", "auth", "service.ts"), "utf8"),
+          ).toContain("uncommitted L1 edit");
+          expect(existsSync(join(l2Tree, "node_modules"))).toBe(false);
+          expect(existsSync(join(l2Tree, ".arbor-scratch"))).toBe(false);
+
+          const l2Mode = yield* tx.transact(permissions.getMode(l2WsId));
+          expect(Option.isSome(l2Mode) ? l2Mode.value.mode : undefined).toBe(
+            "Plan",
+          );
+          const l2Messages = yield* tx.transact(
+            humanMessages.listForWorkspace(l2WsId),
+          );
+          expect(l2Messages).toHaveLength(1);
+          expect(l2Messages[0]?.humanPrincipal).toBe(
+            `workspace:${WAVE_A_IDS.L1_WS}`,
+          );
+          expect(l2Messages[0]?.bodyRef).toBe(
+            "Implement token refresh inside src/auth/tokens.",
+          );
+
+          // 5. Reject depth > MAX_WORKSPACE_DEPTH
+          yield* tx.transact(
+            Effect.gen(function* () {
+              yield* sessions.create(
+                createSession({
+                  sessionId: WAVE_A_IDS.L4_SES,
+                  binding: {
+                    _tag: "WorkspacePrimary",
+                    workspaceId: WAVE_A_IDS.L4_WS,
+                  },
+                  contextEpoch: parse(ContextEpochNumber)(0),
+                }),
+              );
+              yield* workspaces.create(
+                createWorkspace({
+                  ...l2WsOpt.value,
+                  workspaceId: WAVE_A_IDS.L4_WS,
+                  parentWorkspaceId: l2WsId,
+                  name: "leaf-l4",
+                  agentBinding: responsibilityBound(WAVE_A_IDS.L4_WS),
+                  primarySessionId: WAVE_A_IDS.L4_SES,
+                  depth: MAX_WORKSPACE_DEPTH,
+                }),
+              );
+            }),
+          );
+          const depthRejected = yield* handler.handle(
+            makeWaveAProposeInput(
+              makeWaveAExec(
+                WAVE_A_IDS.EXEC_L4,
+                WAVE_A_IDS.L4_WS,
+                WAVE_A_IDS.L4_SES,
+              ),
+              { ...l2Proposal, name: "too-deep-l5" },
+            ),
+          );
+          expect(
+            depthRejected._tag === "Observation" &&
+              depthRejected.observation.text,
+          ).toContain("WorkspaceDepthLimitExceeded");
+          expect(
+            yield* tx.transact(workspaces.listActiveChildren(WAVE_A_IDS.L4_WS)),
+          ).toHaveLength(0);
+        }),
+        appLayer,
+      ),
+    );
+  }, 120_000);
 });

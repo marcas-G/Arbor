@@ -282,6 +282,7 @@ export const extractProposalDetails = (
     readonly proposalId?: string | undefined;
     readonly proposalState?: string | undefined;
     readonly childWorkspaceId?: string | undefined;
+    readonly createdWorkspaceId?: string | undefined;
   },
 ): ToolProposalDetails | undefined => {
   if (!isProposeWorkspaceTool(toolName)) return undefined;
@@ -303,14 +304,22 @@ export const extractProposalDetails = (
   const excludes = readStringArray(draft?.excludes ?? parsed?.excludes);
   const rationale = readTrimmedString(parsed?.rationale);
   const initialPrompt = readTrimmedString(parsed?.initialPrompt);
+  const formationDepthHint =
+    parsed?.formationDepthHint === "Single" ||
+    parsed?.formationDepthHint === "Recursive"
+      ? parsed.formationDepthHint
+      : undefined;
+  const plannedSubdivisions = readStringArray(parsed?.plannedSubdivisions);
   const proposalId = readTrimmedString(linked?.proposalId);
   const proposalState = readTrimmedString(linked?.proposalState);
   const childWorkspaceId = readTrimmedString(linked?.childWorkspaceId);
+  const createdWorkspaceId = readTrimmedString(linked?.createdWorkspaceId);
 
   const details: ToolProposalDetails = {
     ...(proposalId === undefined ? {} : { proposalId }),
     ...(proposalState === undefined ? {} : { proposalState }),
     ...(childWorkspaceId === undefined ? {} : { childWorkspaceId }),
+    ...(createdWorkspaceId === undefined ? {} : { createdWorkspaceId }),
     ...(workspaceName === undefined ? {} : { workspaceName }),
     ...(purpose === undefined ? {} : { purpose }),
     ...(ownedResponsibilities === undefined ? {} : { ownedResponsibilities }),
@@ -318,9 +327,29 @@ export const extractProposalDetails = (
     ...(excludes === undefined ? {} : { excludes }),
     ...(rationale === undefined ? {} : { rationale }),
     ...(initialPrompt === undefined ? {} : { initialPrompt }),
+    ...(formationDepthHint === undefined ? {} : { formationDepthHint }),
+    ...(plannedSubdivisions === undefined ? {} : { plannedSubdivisions }),
   };
 
   return Object.keys(details).length > 0 ? details : undefined;
+};
+
+export const extractCreatedWorkspaceIdFromControlOutput = (
+  canonicalRefs: ReadonlyArray<string> | undefined,
+  outputText: string | undefined,
+): string | undefined => {
+  if (canonicalRefs !== undefined) {
+    for (const ref of canonicalRefs) {
+      if (ref.startsWith("ws_")) return ref;
+    }
+  }
+  if (typeof outputText === "string" && outputText.length > 0) {
+    const match = /ChildWorkspaceCreated\((ws_[A-Za-z0-9_-]+)/u.exec(
+      outputText,
+    );
+    if (match?.[1] !== undefined) return match[1];
+  }
+  return undefined;
 };
 
 export const extractProposalIdFromControlOutput = (

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, lstatSync } from "node:fs";
+import { existsSync, lstatSync, statSync } from "node:fs";
 import { mkdir, rm } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { normalizeWorkspaceRelativePath } from "@arbor/domain";
@@ -163,6 +163,7 @@ export const createDetachedGitWorktree = async (input: {
   readonly repoRoot: string;
   readonly worktreePath: string;
   readonly headSha: string;
+  readonly sourcePath?: string;
 }): Promise<void> => {
   const containerDir = dirname(input.worktreePath);
   await mkdir(containerDir, { recursive: true, mode: 0o700 });
@@ -187,6 +188,44 @@ export const createDetachedGitWorktree = async (input: {
     throw new Error(
       `Failed to create git worktree at "${input.worktreePath}": ${addRes.stderr}`,
     );
+  }
+  const sourcePath = input.sourcePath ?? input.repoRoot;
+  const quietDiff = await runGitAsync(sourcePath, [
+    "diff",
+    "--quiet",
+    input.headSha,
+  ]);
+  if (!quietDiff.ok) {
+    const patchFilePath = join(
+      containerDir,
+      `.arbor-parent-diff-${process.pid}-${Date.now()}.patch`,
+    );
+    try {
+      const diffRes = await runGitAsync(sourcePath, [
+        "diff",
+        "--binary",
+        `--output=${patchFilePath}`,
+        input.headSha,
+      ]);
+      if (
+        diffRes.ok &&
+        existsSync(patchFilePath) &&
+        statSync(patchFilePath).size > 0
+      ) {
+        const applyRes = await runGitAsync(input.worktreePath, [
+          "apply",
+          "--whitespace=nowarn",
+          patchFilePath,
+        ]);
+        if (!applyRes.ok) {
+          throw new Error(
+            `Failed to apply uncommitted parent diff into "${input.worktreePath}": ${applyRes.stderr}`,
+          );
+        }
+      }
+    } finally {
+      await rm(patchFilePath, { force: true });
+    }
   }
 };
 

@@ -36,7 +36,9 @@ export interface ChildWorkspaceProposal {
         readonly verificationMission: VerificationMission;
       }
     | undefined;
-  readonly formationDepthHint?: "Single" | "Recursive";
+  readonly formationDepthHint?: "Single" | "Recursive" | undefined;
+  /** Concise labels/descriptions of planned L2+ child domains when formationDepthHint === "Recursive". */
+  readonly plannedSubdivisions?: ReadonlyArray<string> | undefined;
 }
 
 /** Bounded explicit ownership delegation carried by a formation proposal.

@@ -1,9 +1,16 @@
+import {
+  isAbsolute,
+  relative as relativePath,
+  resolve as resolvePath,
+} from "node:path";
 import type {
   Actor,
   FormationProposalId,
   FormationProposalRecord,
   Principal,
   ProjectId,
+  ResourceAddress,
+  Workspace,
 } from "@arbor/domain";
 import { regionContains } from "@arbor/domain";
 import type {
@@ -127,6 +134,138 @@ const sameAddresses = (
   right: ReadonlyArray<unknown>,
 ): boolean => JSON.stringify(left) === JSON.stringify(right);
 
+const isPathWithinBase = (baseDir: string, candidatePath: string): boolean => {
+  const resolvedBase = resolvePath(baseDir);
+  const resolvedCandidate = resolvePath(candidatePath);
+  const rel = relativePath(resolvedBase, resolvedCandidate);
+  if (rel === "") return true;
+  if (isAbsolute(rel)) return false;
+  const firstSegment = rel.split(/[/\\]/u)[0];
+  return firstSegment !== "..";
+};
+
+const resolveParentBaseDir = (
+  parent: Pick<Workspace, "isolationRoot" | "resourceBoundary">,
+): string | undefined => {
+  if (parent.isolationRoot !== undefined) {
+    switch (parent.isolationRoot._tag) {
+      case "ProjectRootDirect":
+        return parent.isolationRoot.hostRealPath.length > 0
+          ? parent.isolationRoot.hostRealPath
+          : undefined;
+      case "IsolatedGitWorktree":
+        return parent.isolationRoot.worktreePath.length > 0
+          ? parent.isolationRoot.worktreePath
+          : undefined;
+      case "IsolatedSnapshotCopy":
+        return parent.isolationRoot.copyPath.length > 0
+          ? parent.isolationRoot.copyPath
+          : undefined;
+    }
+  }
+  const absAddress = parent.resourceBoundary.addresses.find(
+    (
+      addr,
+    ): addr is Extract<
+      ResourceAddress,
+      { readonly _tag: "FileTree" | "GitWorktree" }
+    > =>
+      (addr._tag === "FileTree" || addr._tag === "GitWorktree") &&
+      isAbsolute(addr.path),
+  );
+  return absAddress?.path;
+};
+
+export type AnchorDraftAddressesResult =
+  | {
+      readonly ok: true;
+      readonly parentBaseDir: string | undefined;
+      readonly addresses: ReadonlyArray<ResourceAddress>;
+    }
+  | {
+      readonly ok: false;
+      readonly reason: string;
+      readonly offendingPath: string;
+    };
+
+/** Anchor relative FileTree/GitWorktree draft addresses to the parent workspace's
+ * physical root (isolationRoot or first absolute parent boundary path), rejecting
+ * path traversal outside parentBaseDir. */
+export const anchorDraftAddressesToParent = (
+  parent: Pick<Workspace, "isolationRoot" | "resourceBoundary">,
+  addresses: ReadonlyArray<ResourceAddress>,
+): AnchorDraftAddressesResult => {
+  const rawBaseDir = resolveParentBaseDir(parent);
+  const parentBaseDir =
+    rawBaseDir === undefined ? undefined : resolvePath(rawBaseDir);
+  const anchored: ResourceAddress[] = [];
+  for (const addr of addresses) {
+    if (
+      (addr._tag === "FileTree" || addr._tag === "GitWorktree") &&
+      !isAbsolute(addr.path) &&
+      parentBaseDir !== undefined
+    ) {
+      const resolved = resolvePath(parentBaseDir, addr.path);
+      if (!isPathWithinBase(parentBaseDir, resolved)) {
+        return {
+          ok: false,
+          reason: `resource address path "${addr.path}" traverses outside parent workspace root "${parentBaseDir}"`,
+          offendingPath: addr.path,
+        };
+      }
+      anchored.push({ ...addr, path: resolved });
+    } else {
+      anchored.push(addr);
+    }
+  }
+  return { ok: true, parentBaseDir, addresses: anchored };
+};
+
+export const isAnchoredBoundaryWithinParent = (
+  parent: Pick<Workspace, "isolationRoot" | "resourceBoundary">,
+  anchoredAddresses: ReadonlyArray<ResourceAddress>,
+  parentBaseDir: string | undefined,
+): boolean => {
+  const parentAbsFsPaths = parent.resourceBoundary.addresses
+    .filter(
+      (
+        addr,
+      ): addr is Extract<
+        ResourceAddress,
+        { readonly _tag: "FileTree" | "GitWorktree" }
+      > =>
+        (addr._tag === "FileTree" || addr._tag === "GitWorktree") &&
+        isAbsolute(addr.path),
+    )
+    .map((addr) => resolvePath(addr.path));
+  const effectiveFsRoots =
+    parentAbsFsPaths.length > 0
+      ? parentAbsFsPaths
+      : parentBaseDir !== undefined
+        ? [resolvePath(parentBaseDir)]
+        : [];
+  const parentKeys = new Set(
+    parent.resourceBoundary.addresses.map((addr) => JSON.stringify(addr)),
+  );
+  for (const addr of anchoredAddresses) {
+    if (addr._tag === "FileTree" || addr._tag === "GitWorktree") {
+      if (effectiveFsRoots.length > 0) {
+        if (
+          !isAbsolute(addr.path) ||
+          !effectiveFsRoots.some((root) => isPathWithinBase(root, addr.path))
+        ) {
+          return false;
+        }
+      } else if (!parentKeys.has(JSON.stringify(addr))) {
+        return false;
+      }
+    } else if (!parentKeys.has(JSON.stringify(addr))) {
+      return false;
+    }
+  }
+  return true;
+};
+
 /** P6 `01` §4.2 (D1): the approve consumer turns a DecisionRecorded
  * governance fact into the canonical CreateChildWorkspace (+ AssignWork)
  * commands — governance fact and canonical mutation remain two steps.
@@ -227,6 +366,47 @@ export const runFormationConsumer = (
         );
         continue;
       }
+      const ids = deriveFormationIds(snapshot.proposalId, snapshot.revision);
+      const attemptedAt = event.occurredAt ?? new Date().toISOString();
+      const fulfillment = (
+        state: FormationFulfillmentRecord["state"],
+        revision: number,
+        typedBlock: string | null = null,
+      ): FormationFulfillmentRecord => ({
+        proposalId: snapshot.proposalId,
+        proposalRevision: snapshot.revision,
+        expectedChildWorkspaceId: ids.workspaceId,
+        expectedInitialWorkId:
+          snapshot.proposal.initialWork === undefined ? null : ids.workId,
+        state,
+        typedBlock,
+        lastAttemptAt: attemptedAt,
+        revision,
+      });
+      const recordBoundaryBlocked = () =>
+        dependencies.fulfillments === undefined
+          ? Effect.void
+          : dependencies.fulfillments.put(
+              fulfillment(
+                "Blocked",
+                2,
+                "FormationBoundaryOutsideParentCeiling",
+              ),
+            );
+
+      const anchored = anchorDraftAddressesToParent(
+        parent.value,
+        snapshot.proposal.resourceBoundaryDraft.addresses,
+      );
+      if (!anchored.ok) {
+        console.error(
+          "[formation-consumer] relative resource boundary draft traverses outside parent root:",
+          String(snapshot.proposalId),
+          anchored.reason,
+        );
+        yield* recordBoundaryBlocked();
+        continue;
+      }
       // The gated path re-checks the ceiling at execution time too: the
       // parent boundary may have moved since admission (P6 `03` §2).
       let canonicalBoundarySubsetVerified = false;
@@ -237,10 +417,7 @@ export const runFormationConsumer = (
               projectId,
               parent.value.resourceBoundary.addresses,
             ),
-            dependencies.environment.resolve(
-              projectId,
-              snapshot.proposal.resourceBoundaryDraft.addresses,
-            ),
+            dependencies.environment.resolve(projectId, anchored.addresses),
           ],
           { concurrency: 1 },
         );
@@ -261,12 +438,30 @@ export const runFormationConsumer = (
             "[formation-consumer] canonical resource boundary draft escapes parent boundary:",
             String(snapshot.proposalId),
           );
+          yield* recordBoundaryBlocked();
+          continue;
+        }
+      } else if (anchored.parentBaseDir !== undefined) {
+        canonicalBoundarySubsetVerified = isAnchoredBoundaryWithinParent(
+          parent.value,
+          anchored.addresses,
+          anchored.parentBaseDir,
+        );
+        if (!canonicalBoundarySubsetVerified) {
+          console.error(
+            "[formation-consumer] anchored resource boundary draft escapes parent boundary:",
+            String(snapshot.proposalId),
+          );
+          yield* recordBoundaryBlocked();
           continue;
         }
       }
       const ceilingError = validateCapabilityCeiling({
         parentBoundary: parent.value.resourceBoundary,
-        draftBoundary: snapshot.proposal.resourceBoundaryDraft,
+        draftBoundary: {
+          ...snapshot.proposal.resourceBoundaryDraft,
+          addresses: anchored.addresses,
+        },
         canonicalBoundarySubsetVerified,
       });
       if (ceilingError !== null) {
@@ -274,26 +469,10 @@ export const runFormationConsumer = (
           "[formation-consumer] capability ceiling rejected the draft:",
           JSON.stringify(ceilingError).slice(0, 220),
         );
+        yield* recordBoundaryBlocked();
         continue;
       }
       const principal = decision.decidedBy as unknown as Principal;
-      const ids = deriveFormationIds(snapshot.proposalId, snapshot.revision);
-      const attemptedAt = event.occurredAt;
-      const fulfillment = (
-        state: FormationFulfillmentRecord["state"],
-        revision: number,
-        typedBlock: string | null = null,
-      ): FormationFulfillmentRecord => ({
-        proposalId: snapshot.proposalId,
-        proposalRevision: snapshot.revision,
-        expectedChildWorkspaceId: ids.workspaceId,
-        expectedInitialWorkId:
-          snapshot.proposal.initialWork === undefined ? null : ids.workId,
-        state,
-        typedBlock,
-        lastAttemptAt: attemptedAt,
-        revision,
-      });
       if (dependencies.fulfillments !== undefined) {
         yield* dependencies.fulfillments.put(
           fulfillment("PendingApplication", 1),

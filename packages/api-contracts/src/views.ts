@@ -555,6 +555,7 @@ export interface ToolProposalDetails {
   readonly proposalId?: string;
   readonly proposalState?: string;
   readonly childWorkspaceId?: string;
+  readonly createdWorkspaceId?: string;
   readonly workspaceName?: string;
   readonly purpose?: string;
   readonly ownedResponsibilities?: ReadonlyArray<string>;
@@ -562,6 +563,8 @@ export interface ToolProposalDetails {
   readonly excludes?: ReadonlyArray<string>;
   readonly rationale?: string;
   readonly initialPrompt?: string;
+  readonly formationDepthHint?: "Single" | "Recursive";
+  readonly plannedSubdivisions?: ReadonlyArray<string>;
 }
 
 export type ConversationTurnTraceStep =

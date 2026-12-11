@@ -14,6 +14,7 @@ import {
   type ResourceAddress,
   ResourceBoundaryRevision,
   ResponsibilityRevision,
+  type ResponsibilityScope,
   Revision,
   responsibilityBound,
   SessionId,
@@ -106,6 +107,7 @@ export interface FormationCreatePlan {
     readonly workspacePolicy: ReturnType<typeof makeWorkspacePolicy>;
     readonly workspacePolicyRevision: Revision;
     readonly revision: Revision;
+    readonly responsibilityScope?: ResponsibilityScope;
     readonly ownershipDelegationApproval?: FormationDelegationApproval;
   };
   readonly authority: VerifiedCommandAuthority;
@@ -158,6 +160,9 @@ export const formationCreatePlan = (args: {
     workspacePolicy: makeWorkspacePolicy(),
     workspacePolicyRevision: parse(Revision)(0),
     revision: parse(Revision)(0),
+    ...(args.snapshot.proposal.responsibilityScope === undefined
+      ? {}
+      : { responsibilityScope: args.snapshot.proposal.responsibilityScope }),
     ...(args.ownershipDelegationApproval === undefined
       ? {}
       : { ownershipDelegationApproval: args.ownershipDelegationApproval }),
@@ -474,6 +479,45 @@ export const isChildWorkspaceProposal = (
     (typeof candidate.initialPrompt === "string" &&
       candidate.initialPrompt.trim().length > 0 &&
       candidate.initialPrompt.length <= 8192);
+  const validResponsibilityScope = (() => {
+    if (candidate.responsibilityScope === undefined) return true;
+    if (
+      typeof candidate.responsibilityScope !== "object" ||
+      candidate.responsibilityScope === null ||
+      Array.isArray(candidate.responsibilityScope)
+    ) {
+      return false;
+    }
+    const scope = candidate.responsibilityScope as Record<string, unknown>;
+    if (
+      Object.keys(scope).some((key) => key !== "allowedWriteGlobs") ||
+      !Array.isArray(scope.allowedWriteGlobs) ||
+      scope.allowedWriteGlobs.length === 0 ||
+      scope.allowedWriteGlobs.length > 64
+    ) {
+      return false;
+    }
+    return scope.allowedWriteGlobs.every(
+      (glob) =>
+        typeof glob === "string" &&
+        glob.trim().length > 0 &&
+        glob.length <= 512,
+    );
+  })();
+  const validFormationDepthHint =
+    candidate.formationDepthHint === undefined ||
+    candidate.formationDepthHint === "Single" ||
+    candidate.formationDepthHint === "Recursive";
+  const validPlannedSubdivisions =
+    candidate.plannedSubdivisions === undefined ||
+    (Array.isArray(candidate.plannedSubdivisions) &&
+      candidate.plannedSubdivisions.length <= 12 &&
+      candidate.plannedSubdivisions.every(
+        (item) =>
+          typeof item === "string" &&
+          item.trim().length > 0 &&
+          item.length <= 200,
+      ));
   return (
     typeof candidate.name === "string" &&
     candidate.name.length > 0 &&
@@ -484,6 +528,9 @@ export const isChildWorkspaceProposal = (
     candidate.resourceBoundaryDraft !== null &&
     validInitialPrompt &&
     validInitialWork &&
-    validOwnershipDelegation
+    validOwnershipDelegation &&
+    validResponsibilityScope &&
+    validFormationDepthHint &&
+    validPlannedSubdivisions
   );
 };

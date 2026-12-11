@@ -357,6 +357,34 @@ export const PROPOSE_CHILD_WORKSPACE_SCHEMA = JSON.stringify({
         },
       },
     },
+    responsibilityScope: {
+      type: "object",
+      additionalProperties: false,
+      required: ["allowedWriteGlobs"],
+      description:
+        "Explicit repo-relative write glob ceiling for the child workspace (must stay within parent's scope).",
+      properties: {
+        allowedWriteGlobs: {
+          type: "array",
+          minItems: 1,
+          maxItems: 64,
+          items: { type: "string", minLength: 1, maxLength: 512 },
+        },
+      },
+    },
+    formationDepthHint: {
+      type: "string",
+      enum: ["Single", "Recursive"],
+      description:
+        "Use Single for leaf domain workspaces or Recursive when this domain workspace will subdivide L2+ children autonomously.",
+    },
+    plannedSubdivisions: {
+      type: "array",
+      maxItems: 8,
+      items: { type: "string", minLength: 1, maxLength: 160 },
+      description:
+        "Short labels of planned L2+ child domains when formationDepthHint is Recursive.",
+    },
     resourceOwnershipDelegation: {
       type: "object",
       additionalProperties: false,

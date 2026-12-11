@@ -13,7 +13,7 @@ import type {
   ControlToolInvocation,
 } from "./control-types.js";
 
-const decodeChildWorkspaceProposal = (
+export const decodeChildWorkspaceProposal = (
   invocation: ToolInvocation,
   object: Record<string, unknown>,
 ): Effect.Effect<
@@ -27,9 +27,12 @@ const decodeChildWorkspaceProposal = (
         "rationale",
         "responsibilityDraft",
         "resourceBoundaryDraft",
+        "responsibilityScope",
         "resourceOwnershipDelegation",
         "initialPrompt",
         "initialWork",
+        "formationDepthHint",
+        "plannedSubdivisions",
       ]) ||
       typeof object.name !== "string" ||
       object.name.length === 0 ||
@@ -127,6 +130,69 @@ const decodeChildWorkspaceProposal = (
           readonly path: string;
         },
     );
+    let responsibilityScope:
+      | { readonly allowedWriteGlobs: ReadonlyArray<string> }
+      | undefined;
+    if (object.responsibilityScope !== undefined) {
+      const rawScope = object.responsibilityScope;
+      if (
+        typeof rawScope !== "object" ||
+        rawScope === null ||
+        Array.isArray(rawScope)
+      ) {
+        return yield* invalidControlArguments(
+          invocation.toolName,
+          "responsibilityScope must be an object",
+        );
+      }
+      const scope = rawScope as Record<string, unknown>;
+      const globs = stringList(scope.allowedWriteGlobs);
+      if (
+        !hasOnlyControlFields(scope, ["allowedWriteGlobs"]) ||
+        globs === null ||
+        globs.length === 0 ||
+        globs.length > 64 ||
+        globs.some((glob) => glob.trim().length === 0 || glob.length > 512)
+      ) {
+        return yield* invalidControlArguments(
+          invocation.toolName,
+          "responsibilityScope.allowedWriteGlobs must contain 1 to 64 non-empty glob strings",
+        );
+      }
+      responsibilityScope = {
+        allowedWriteGlobs: globs.map((glob) => glob.trim()),
+      };
+    }
+    let formationDepthHint: "Single" | "Recursive" | undefined;
+    if (object.formationDepthHint !== undefined) {
+      if (
+        object.formationDepthHint !== "Single" &&
+        object.formationDepthHint !== "Recursive"
+      ) {
+        return yield* invalidControlArguments(
+          invocation.toolName,
+          'formationDepthHint must be "Single" or "Recursive"',
+        );
+      }
+      formationDepthHint = object.formationDepthHint;
+    }
+    let plannedSubdivisions: ReadonlyArray<string> | undefined;
+    if (object.plannedSubdivisions !== undefined) {
+      const subdivisions = stringList(object.plannedSubdivisions);
+      if (
+        subdivisions === null ||
+        subdivisions.length > 8 ||
+        subdivisions.some(
+          (item) => item.trim().length === 0 || item.length > 160,
+        )
+      ) {
+        return yield* invalidControlArguments(
+          invocation.toolName,
+          "plannedSubdivisions must be an array of at most 8 non-empty short labels",
+        );
+      }
+      plannedSubdivisions = subdivisions.map((item) => item.trim());
+    }
     let resourceOwnershipDelegation:
       | { readonly addresses: ReadonlyArray<(typeof addresses)[number]> }
       | undefined;
@@ -314,11 +380,14 @@ const decodeChildWorkspaceProposal = (
         interfaces,
       },
       resourceBoundaryDraft: { addresses },
+      ...(responsibilityScope === undefined ? {} : { responsibilityScope }),
       ...(resourceOwnershipDelegation === undefined
         ? {}
         : { resourceOwnershipDelegation }),
       ...(initialPrompt === undefined ? {} : { initialPrompt }),
       ...(initialWork === undefined ? {} : { initialWork }),
+      ...(formationDepthHint === undefined ? {} : { formationDepthHint }),
+      ...(plannedSubdivisions === undefined ? {} : { plannedSubdivisions }),
     };
   });
 

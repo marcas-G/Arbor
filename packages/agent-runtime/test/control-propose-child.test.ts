@@ -197,4 +197,61 @@ describe("propose_workspace codec", () => {
     );
     expect(exit._tag).toBe("Failure");
   });
+
+  it("decodes responsibilityScope, formationDepthHint, and plannedSubdivisions", async () => {
+    const registry = makeControlToolRegistry([stubHandler]);
+    const decoded = await Effect.runPromise(
+      registry.decode(
+        invocation(
+          JSON.stringify({
+            ...fullProposal,
+            responsibilityScope: {
+              allowedWriteGlobs: [
+                " services/pipeline/** ",
+                "tests/pipeline/**",
+              ],
+            },
+            formationDepthHint: "Recursive",
+            plannedSubdivisions: ["ingest", "transform", "load"],
+          }),
+        ),
+      ),
+    );
+    expect(decoded.action._tag).toBe("ProposeChildWorkspace");
+    if (decoded.action._tag !== "ProposeChildWorkspace") return;
+    expect(decoded.action.proposal.responsibilityScope).toEqual({
+      allowedWriteGlobs: ["services/pipeline/**", "tests/pipeline/**"],
+    });
+    expect(decoded.action.proposal.formationDepthHint).toBe("Recursive");
+    expect(decoded.action.proposal.plannedSubdivisions).toEqual([
+      "ingest",
+      "transform",
+      "load",
+    ]);
+  });
+
+  it("rejects invalid responsibilityScope, formationDepthHint, or plannedSubdivisions", async () => {
+    const registry = makeControlToolRegistry([stubHandler]);
+    const invalidCases = [
+      { ...fullProposal, responsibilityScope: { allowedWriteGlobs: [] } },
+      { ...fullProposal, responsibilityScope: { allowedWriteGlobs: ["  "] } },
+      {
+        ...fullProposal,
+        responsibilityScope: { allowedWriteGlobs: ["src/**"], extra: true },
+      },
+      { ...fullProposal, formationDepthHint: "Deep" },
+      {
+        ...fullProposal,
+        plannedSubdivisions: Array.from({ length: 9 }, (_, i) => `sub-${i}`),
+      },
+      { ...fullProposal, plannedSubdivisions: ["ok", ""] },
+      { ...fullProposal, plannedSubdivisions: ["x".repeat(161)] },
+    ];
+    for (const candidate of invalidCases) {
+      const exit = await Effect.runPromise(
+        Effect.exit(registry.decode(invocation(JSON.stringify(candidate)))),
+      );
+      expect(exit._tag).toBe("Failure");
+    }
+  });
 });

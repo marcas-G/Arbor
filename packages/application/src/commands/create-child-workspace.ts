@@ -42,6 +42,7 @@ import { resolveCurrentWorkspaceSandboxAuthorization } from "../workspace-sandbo
 import {
   buildWorkspaceCreatedEvents,
   extractIsolationTreePath,
+  findOutOfScopeChildGlobs,
   isResponsibilityScopeWithinCeiling,
   isValidDelegationApproval,
   type PreparedChildIsolation,
@@ -64,6 +65,11 @@ export type {
   WorkspaceIsolationCleaner,
   WorkspaceIsolationMaterializationError,
   WorkspaceIsolationMaterializer,
+};
+export {
+  findOutOfScopeChildGlobs,
+  isResponsibilityScopeWithinCeiling,
+  resolveChildResponsibilityScope,
 };
 
 export interface CreateChildWorkspacePayload {
