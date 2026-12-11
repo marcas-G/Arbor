@@ -64,6 +64,10 @@ import {
   handleWorkspaceInteractionRoute,
   isWorkspaceInteractionRoute,
 } from "./v1-workspace-interactions-handlers.js";
+import {
+  handleWorkspaceMergeVerifyRoute,
+  isWorkspaceMergeVerifyRoute,
+} from "./v1-workspace-merge-verify-handlers.js";
 
 export {
   authorizeV1,
@@ -434,6 +438,18 @@ export const handleV1Request = async (
       path,
       dispatchMethod,
       config,
+    );
+    if (handled) return;
+  }
+
+  if (isWorkspaceMergeVerifyRoute(path)) {
+    const handled = await handleWorkspaceMergeVerifyRoute(
+      request,
+      response,
+      path,
+      dispatchMethod,
+      config,
+      { alreadyAuthorized: true },
     );
     if (handled) return;
   }

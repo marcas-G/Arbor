@@ -167,6 +167,7 @@ const conversationControls = new Set([
   "core.control.guide-child",
   "core.control.review-delivery",
   "core.control.cancel-child-work",
+  "core.control.escalate",
   "core.control.list-workspaces",
   "core.control.read-workspace",
   "core.control.propose-workspace",
@@ -306,7 +307,7 @@ export const makeTurnProfileResolver = (dependencies: {
             !mutatingControlsBlockedInPlan.has(tool.stableId)) &&
           !(
             isRootWorkspace &&
-            purpose === "WorkspaceWork" &&
+            (purpose === "WorkspaceWork" || purpose === "RootConversation") &&
             tool.stableId === "core.control.escalate"
           ) &&
           !(

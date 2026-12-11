@@ -65,6 +65,7 @@ import {
   publishConversationSettled,
   registerExecutionMessageLink,
 } from "../transport/conversation-progress-bridge.js";
+import { deliverChildConversationReports } from "./child-conversation-report.js";
 import type { ProductionDaemonConfig } from "./daemon-types.js";
 import {
   type ProductionPreflightExecutor,
@@ -506,6 +507,12 @@ export const processConversationProjectsTick = <R = never>(deps: {
           projectId,
         ),
       );
+      yield* deliverChildConversationReports(sweepRecords, {
+        sql: deps.sql,
+        gateway: deps.gateway,
+        clock: deps.clock,
+        principal: deps.config.principal,
+      });
       if (
         sweepTarget !== undefined &&
         sweepRecords.includes(`answered:${sweepTarget.message_id}`) &&

@@ -64,6 +64,7 @@ export interface TreeViewNode {
   readonly parentWorkspaceId: WorkspaceId | null;
   readonly name: string;
   readonly status: import("@arbor/domain").WorkspaceStatusLabel;
+  readonly isExecuting?: boolean;
   readonly currentWork: CurrentWorkView | null;
   readonly subtreeAttention: SubtreeAttentionSummary;
   readonly usageSummary?: UsageSummaryView;
@@ -339,6 +340,7 @@ export const buildTreeView = (
           parentWorkspaceId: workspace.parentWorkspaceId,
           name: workspace.name,
           status,
+          isExecuting: activeMain,
           currentWork,
           subtreeAttention:
             subtreeAttention.get(workspace.workspaceId) ??

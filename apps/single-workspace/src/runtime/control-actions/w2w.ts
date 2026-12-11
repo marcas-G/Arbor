@@ -4,6 +4,7 @@ import {
   type AcceptWorkOutcomeResult,
   type CancelWorkPayload,
   type CancelWorkResult,
+  type ChildWorkspaceBaselineSynchronizer,
   type CommandGatewayService,
   type CommandHandlerRegistryService,
   deliverWakeSignal,
@@ -21,6 +22,7 @@ import {
   retireWorkspace,
   type Work,
   type WorkId,
+  type Workspace,
   type WorkspaceId,
 } from "@arbor/domain";
 import type {
@@ -38,6 +40,7 @@ import type {
 } from "@arbor/ports";
 import { Effect, Option } from "effect";
 import { buildChildChangesetForAcceptance } from "../../sandbox/workspace-isolation-materializer.js";
+import { dispatchGuideChildToUnifiedConversation } from "../w2w-guide-conversation.js";
 import {
   actionError,
   actionOperationalFailure,
@@ -64,6 +67,8 @@ export interface W2WActionDependencies {
   readonly inbox?: Pick<InboxProjectionStoreService, "listUnconsumed"> &
     Partial<Pick<InboxProjectionStoreService, "currentSequence">>;
   readonly scheduler?: Pick<ExecutionSchedulerService, "reevaluate">;
+  readonly isolationSynchronizer?: ChildWorkspaceBaselineSynchronizer;
+  readonly enableUnifiedChildConversation?: boolean;
   readonly clock: ClockService;
   readonly tx: TransactionPortService;
 }
@@ -85,7 +90,15 @@ const resolveTargetChildOpenWork = (
   targetWorkspaceRef: string,
   requestedWorkId: WorkId | undefined,
   actionLabel: string,
-) =>
+  allowNoOpenWork: boolean = false,
+): Effect.Effect<
+  {
+    readonly childWorkspace: Workspace;
+    readonly childWorkspaceId: WorkspaceId;
+    readonly targetWork: Work | null;
+  },
+  unknown
+> =>
   Effect.gen(function* () {
     const resolved = yield* dependencies.placement.resolveChildRef(
       parentWorkspaceId,
@@ -107,7 +120,7 @@ const resolveTargetChildOpenWork = (
       );
     }
     const childWorkspaceId = resolved.value.targetWorkspaceId;
-    const targetWork: Work = yield* dependencies.tx.transact(
+    return yield* dependencies.tx.transact(
       Effect.gen(function* () {
         const childOpt =
           yield* dependencies.workspaces.findById(childWorkspaceId);
@@ -129,6 +142,7 @@ const resolveTargetChildOpenWork = (
             ),
           );
         }
+        const childWorkspace = childOpt.value;
         if (requestedWorkId !== undefined) {
           const found = yield* dependencies.works.findById(requestedWorkId);
           if (
@@ -149,14 +163,18 @@ const resolveTargetChildOpenWork = (
               ),
             );
           }
-          return found.value;
+          return { childWorkspace, childWorkspaceId, targetWork: found.value };
         }
-        if (childOpt.value.currentWorkId !== null) {
+        if (childWorkspace.currentWorkId !== null) {
           const current = yield* dependencies.works.findById(
-            childOpt.value.currentWorkId,
+            childWorkspace.currentWorkId,
           );
           if (Option.isSome(current) && current.value.lifecycle === "Open") {
-            return current.value;
+            return {
+              childWorkspace,
+              childWorkspaceId,
+              targetWork: current.value,
+            };
           }
         }
         const openWorks = yield* dependencies.works.listByWorkspace(
@@ -164,7 +182,10 @@ const resolveTargetChildOpenWork = (
           "Open",
         );
         if (openWorks.length === 1 && openWorks[0] !== undefined) {
-          return openWorks[0];
+          return { childWorkspace, childWorkspaceId, targetWork: openWorks[0] };
+        }
+        if (openWorks.length === 0 && allowNoOpenWork) {
+          return { childWorkspace, childWorkspaceId, targetWork: null };
         }
         return yield* Effect.fail(
           actionError(
@@ -186,7 +207,6 @@ const resolveTargetChildOpenWork = (
         );
       }),
     );
-    return { childWorkspaceId, targetWork };
   });
 
 const wakeChildAfterParentGuidance = (
@@ -244,14 +264,37 @@ export const guideChildHandler = (
           ),
         );
       }
-      const { childWorkspaceId, targetWork } =
+      const unifiedConversationWired =
+        dependencies.enableUnifiedChildConversation !== false &&
+        (dependencies.commandHandlerRegistry === undefined ||
+          Option.isSome(
+            dependencies.commandHandlerRegistry.lookup("SubmitHumanMessage"),
+          ));
+      const { childWorkspace, childWorkspaceId, targetWork } =
         yield* resolveTargetChildOpenWork(
           dependencies,
           execution.workspaceId,
           action.targetWorkspaceRef,
           action.workId,
           "guide_child",
+          unifiedConversationWired,
         );
+      if (targetWork === null) {
+        return yield* dispatchGuideChildToUnifiedConversation({
+          childWorkspace,
+          guidance: action.guidance,
+          invocation,
+          execution,
+          context,
+          gateway: dependencies.gateway,
+          workspaces: dependencies.workspaces,
+          ...(dependencies.isolationSynchronizer === undefined
+            ? {}
+            : { isolationSynchronizer: dependencies.isolationSynchronizer }),
+          clock: dependencies.clock,
+          tx: dependencies.tx,
+        });
+      }
       const occurrence = `${invocation.providerTurnId}:${invocation.outputPosition}`;
       const commandId = generationScopedCommandId(
         "guide-child-command",
@@ -630,6 +673,11 @@ export const cancelChildWorkHandler = (
           action.workId,
           "cancel_child_work",
         );
+      if (targetWork === null) {
+        return yield* Effect.fail(
+          actionError("cancel_child_work requires an Open Work"),
+        );
+      }
       const occurrence = `${invocation.providerTurnId}:${invocation.outputPosition}`;
       const commandId = generationScopedCommandId(
         "cancel-child-work-command",

@@ -488,4 +488,133 @@ describe("approve consumer (D1)", () => {
     expect(result.consumed.ownershipActivations).toEqual([]);
     expect(result.workspaces).toBe(1);
   });
+
+  it("dispatches SubmitHumanMessage with workspace:<parentId> when proposal uses initialPrompt without initialWork", async () => {
+    const proposalWithPrompt = {
+      ...minimalProposal(),
+      initialWork: undefined,
+      initialPrompt: "Implement the OAuth callback handler and add unit tests.",
+    };
+    const snapshot = {
+      ...admitFormationProposal({
+        proposalId: FPR_1,
+        parentWorkspaceId: p6RootWorkspace,
+        proposal: proposalWithPrompt,
+      }),
+      revision: 2,
+      state: "Approved" as const,
+    };
+
+    const captured: Array<{
+      readonly envelope: {
+        readonly commandType: string;
+        readonly commandId: string;
+        readonly payload: Record<string, unknown>;
+      };
+      readonly context: { readonly _tag: string; readonly principal: string };
+      readonly authority: Record<string, unknown>;
+    }> = [];
+    const fulfillments: Array<{
+      readonly state: string;
+      readonly expectedInitialWorkId: string | null;
+    }> = [];
+
+    const dependencies = {
+      gateway: {
+        execute: (
+          envelope: {
+            readonly commandType: string;
+            readonly commandId: string;
+            readonly payload: Record<string, unknown>;
+          },
+          context: { readonly _tag: string; readonly principal: string },
+          authority: Record<string, unknown>,
+        ) => {
+          captured.push({ envelope, context, authority });
+          return Effect.succeed({
+            resolution: { _tag: "Committed" as const, result: {} },
+          });
+        },
+      } as never,
+      workspaces: {
+        findById: () =>
+          Effect.succeed(
+            Option.some({
+              resourceBoundary: proposalWithPrompt.resourceBoundaryDraft,
+            } as never),
+          ),
+      },
+      proposals: {
+        findById: () => Effect.succeed(Option.some(snapshot)),
+      },
+      fulfillments: {
+        findByProposalId: () => Effect.succeed(Option.none()),
+        put: (record: {
+          readonly state: string;
+          readonly expectedInitialWorkId: string | null;
+        }) =>
+          Effect.sync(() => {
+            fulfillments.push(record);
+          }),
+      },
+      ownershipWrite: {
+        activateDelegatedOwnership: () =>
+          Effect.succeed({ _tag: "Activated" } as never),
+      } as never,
+    };
+
+    const event = {
+      eventType: "DecisionRecorded",
+      eventId: "evt-decision-initial-prompt",
+      occurredAt: "2026-12-11T00:00:00.000Z",
+      payload: {
+        proposalId: FPR_1,
+        proposalRevision: 2,
+        decision: "Approve" as const,
+        decidedBy: p6TestActor,
+      },
+    };
+
+    const first = await Effect.runPromise(
+      runFormationConsumer([event], dependencies, p6Project),
+    );
+    expect(first).toEqual(["CreateChildWorkspace", "SubmitHumanMessage"]);
+    expect(captured.map((c) => c.envelope.commandType)).toEqual([
+      "CreateChildWorkspace",
+      "SubmitHumanMessage",
+    ]);
+
+    const submitCall = captured[1];
+    expect(submitCall?.context._tag).toBe("System");
+    expect(submitCall?.context.principal).toBe(
+      `workspace:${String(p6RootWorkspace)}`,
+    );
+    expect(submitCall?.authority).toMatchObject({
+      _tag: "SubmitHumanMessageAuthority",
+      principal: `workspace:${String(p6RootWorkspace)}`,
+      submissionOrigin: "System",
+      senderWorkspaceId: p6RootWorkspace,
+    });
+    expect(submitCall?.envelope.payload.bodyRef).toBe(
+      "Implement the OAuth callback handler and add unit tests.",
+    );
+    expect(String(submitCall?.envelope.payload.messageId)).toMatch(/^msg_/);
+    expect(fulfillments.at(-1)).toMatchObject({
+      state: "Applied",
+      expectedInitialWorkId: null,
+    });
+
+    // Replay yields the exact same deterministic commandId and messageId
+    captured.length = 0;
+    const second = await Effect.runPromise(
+      runFormationConsumer([event], dependencies, p6Project),
+    );
+    expect(second).toEqual(["CreateChildWorkspace", "SubmitHumanMessage"]);
+    expect(captured[1]?.envelope.commandId).toBe(
+      submitCall?.envelope.commandId,
+    );
+    expect(captured[1]?.envelope.payload.messageId).toBe(
+      submitCall?.envelope.payload.messageId,
+    );
+  });
 });

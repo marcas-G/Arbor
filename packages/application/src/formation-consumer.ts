@@ -21,6 +21,7 @@ import {
   type FormationDelegationApproval,
   formationAssignPlan,
   formationCreatePlan,
+  formationInitialPromptPlan,
 } from "./formation-plan.js";
 import type { CommandGatewayService } from "./gateway.js";
 
@@ -453,8 +454,47 @@ export const runFormationConsumer = (
             ),
           );
         }
-      } else if (dependencies.fulfillments !== undefined) {
-        yield* dependencies.fulfillments.put(fulfillment("Applied", 3));
+      } else {
+        const initialPrompt = formationInitialPromptPlan({
+          snapshot,
+          ids,
+          projectId,
+        });
+        if (initialPrompt !== null) {
+          const promptReceipt = yield* dependencies.gateway.execute(
+            {
+              commandType: "SubmitHumanMessage",
+              commandId: ids.initialPromptCommandId,
+              projectId,
+              actor: initialPrompt.actor,
+              issuedAt: event.occurredAt,
+              causationRef: event.eventId,
+              payload: initialPrompt.payload,
+            },
+            {
+              _tag: "System",
+              principal: initialPrompt.principal,
+              causationRef: `formation-consumer:${event.eventId}`,
+            },
+            initialPrompt.authority,
+          );
+          if (promptReceipt.resolution._tag === "Committed") {
+            executed.push("SubmitHumanMessage");
+            if (dependencies.fulfillments !== undefined) {
+              yield* dependencies.fulfillments.put(fulfillment("Applied", 3));
+            }
+          } else if (dependencies.fulfillments !== undefined) {
+            yield* dependencies.fulfillments.put(
+              fulfillment(
+                "Blocked",
+                3,
+                JSON.stringify(promptReceipt.resolution).slice(0, 300),
+              ),
+            );
+          }
+        } else if (dependencies.fulfillments !== undefined) {
+          yield* dependencies.fulfillments.put(fulfillment("Applied", 3));
+        }
       }
     }
     return executed;

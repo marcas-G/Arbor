@@ -199,11 +199,12 @@ const resolver = makeTurnProfileResolver({
 
 describe("TurnProfileResolver", () => {
   it.effect(
-    "gives Root Conversation admitted read-only executable tools and placement, authorization and work-initiation controls (BE-P1-10)",
+    "gives Root Conversation admitted executable tools and placement, authorization, work-initiation, and child-only escalate controls (BE-P1-10)",
     () =>
       Effect.gen(function* () {
-        const profile = yield* resolver.resolve({
+        const rootProfile = yield* resolver.resolve({
           conversation: true,
+          isRootWorkspace: true,
           execution: {
             ...base,
             binding: {
@@ -213,15 +214,15 @@ describe("TurnProfileResolver", () => {
             },
           },
         });
-        expect(profile).toMatchObject({
+        expect(rootProfile).toMatchObject({
           purpose: "RootConversation",
           outputContractRef: "tool-invocation-v1",
           fingerprint: expect.stringMatching(/^tpf_/),
         });
-        expect(profile.executableTools.map((tool) => tool.name)).toEqual([
+        expect(rootProfile.executableTools.map((tool) => tool.name)).toEqual([
           "read",
         ]);
-        expect(profile.controlTools.map((tool) => tool.name)).toEqual([
+        expect(rootProfile.controlTools.map((tool) => tool.name)).toEqual([
           "assign_work",
           "list_workspaces",
           "read_workspace",
@@ -230,6 +231,30 @@ describe("TurnProfileResolver", () => {
           "guide_child",
           "review_delivery",
           "cancel_child_work",
+        ]);
+
+        const childProfile = yield* resolver.resolve({
+          conversation: true,
+          isRootWorkspace: false,
+          execution: {
+            ...base,
+            binding: {
+              _tag: "WorkspaceExecution",
+              workspaceId,
+              focus: { _tag: "Coordination" },
+            },
+          },
+        });
+        expect(childProfile.controlTools.map((tool) => tool.name)).toEqual([
+          "assign_work",
+          "list_workspaces",
+          "read_workspace",
+          "allocate_workspace_sandbox",
+          "propose_workspace",
+          "guide_child",
+          "review_delivery",
+          "cancel_child_work",
+          "escalate",
         ]);
       }),
   );

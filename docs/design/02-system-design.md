@@ -46,7 +46,7 @@
 系统复用同一套底层 Agent Loop 与工具管线，仅区分两类执行绑定：
 
 1. **工作区主角色（`Workspace-bound Role`）**：绑定至具体 `Workspace`，读写该工作区的长期 `Primary Session` 与隔离环境。其运行片段封闭为三类主 Episode：
-   - **`ConversationResponseEpisode`**：响应用户在任意活跃 `Workspace` 对话框发起的消息，直接获得该工作区沙箱上限与当前 `permissionMode`（`Plan` / `Ask` / `Bypass`）准入的全部工具能力——`Plan` 模式严格只读（仅 `ReadOnly` 工具，过滤一切写工具与变更控制）、`Ask` 模式（默认）直接开放读写/命令/联网（启用时）/MCP 工具并在需要确认时于同一对话流内挂起 `ExecutableApproval` 批准后原位继续、`Bypass` 模式在工作区沙箱上限内直通执行；`assign_work` / `Work` 聚焦于 **Parent → Child Workspace 跨工作区委派与交付验收**，单工作区编辑文件或执行命令无需再向自身派发独立 `Work`；
+   - **`ConversationResponseEpisode`**：**Root 与 Child 工作区统一采用单一对话执行模型**（面向用户不再拆分“对话”与“当前 Work / `SteerWork`”两套体验）。响应人类用户或直接父工作区（通过 `initialPrompt` / `guide_child`，保留 `ParentWorkspace` 发送方溯源）在任意活跃 `Workspace` 发起的消息，直接获得该工作区沙箱上限与当前 `permissionMode`（`Plan` / `Ask` / `Bypass`）准入的全部工具能力——`Plan` 模式严格只读（仅 `ReadOnly` 工具，过滤一切写工具与变更控制）、`Ask` 模式（默认）直接开放读写/命令/联网（启用时）/MCP 工具并在需要确认时于同一对话流内挂起 `ExecutableApproval` 批准后原位继续、`Bypass` 模式在工作区沙箱上限内直通执行；子工作区在对话回合内还可调用 `escalate` 向直接父工作区求助，并在父级派发回合结算后自动向父工作区回报结果。工作区级 Diff、合入父工作区（Merge-to-Parent）与按需临时副本验证直接在 `Workspace` 作用域运行，无需先创建 `Open Work`；传统 `Work` / `AssignWork` / `SteerWork` 路径仅为存量与显式 `Open Work` 契约保留向后兼容；
    - **`WorkEpisode`**：围绕当前选中的 `Open Work` 执行规划（`LocalPlan`）、文件读写、沙箱命令执行、自检、调用只读临时子代理（`spawn_agent`）及声明完成（`claim_completion`）；
    - **`InboxEpisode`**：在无活跃 `WorkEpisode` 或安全边界上，集中消费来自父/子工作区的消息、阻塞求助与待验收交付结果（`accept_result`）。
 2. **执行期绑定临时角色（`Execution-bound Role`）**：不拥有长期 `Workspace` 身份与独立持久授权，生命周期随父/宿主流程收敛：
@@ -84,14 +84,14 @@
      `effectiveCapability(Child) ⊆ effectiveCapability(Parent)` 且 `effectivePermissionMode(Child) <= effectivePermissionMode(Parent)`。
    - 创立子工作区时同时声明其**责任路径范围（`ResponsibilityScope`，如 `packages/auth/**`）**。在运行期内，子工作区可在自身隔离 worktree/副本中正常读写编译缓存或临时运行构建，但最终交付时必须通过严格的变更范围校验（见 §2.3）。
 
-### 2.3 基于不可变变更集（`Changeset`）的交付、范围校验与验收合并
+### 2.3 基于不可变变更集（`Changeset`）的工作区级 Diff、验证、范围校验与合并
 
-1. **变更集绑定**：当 `Child Workspace` 完成任务并经其自身独立验证 `PASS` 后，生成的 `Deliverable` 精确绑定其隔离环境相对基准状态的不可变变更集（`baseSnapshot → headSnapshot`、完整 Unified Diff 及 `changedPaths[]`）。
-2. **责任范围守卫（Scope Guard）**：
-   - 若 `changedPaths[]` 完全落在子工作区获授的 `ResponsibilityScope` 之内，直接进入父工作区 `Inbox` 等待父工作区语义验收（`accept_result`）；
-   - 若 `changedPaths[]` 包含超出 `ResponsibilityScope` 的改动（例如修改了根级 `package.json`、共享构建配置或其他模块文件），系统明确标记 **`OutOfScopeChanges`**，必须经父工作区或人类显式治理确认后方可合入，严禁静默覆盖范围外文件。
-3. **显式验收合并与零污染回收**：
-   - 父工作区调用 `accept_result` 验收通过时，系统在父工作区隔离边界内执行原子合并/补丁应用（若父工作区在此期间已推进产生冲突，则明确报告合并冲突交由父工作区处理或要求子工作区基于新基准重整）；
+1. **工作区级直接 Diff、按需验证与合并（不依赖 `Open Work`）**：在单一统一工作区对话执行模型下，任意活跃子工作区可直接基于自身隔离根（含 `IsolatedGitWorktree.baseCommitSha` 相对父基线的已提交与未提交改动）提供工作区级 Diff、在 `${ARBOR_DATA_DIR}/verification-runs` 临时副本上执行按需只读+测试命令验证（绝不新建 `Open Work` 或篡改活工作区），以及经范围守卫（`ResponsibilityScope`）校验后执行合入父工作区（Merge-to-Parent）；历史或显式 `Work` 交付仍可按原有 `Deliverable` 路径绑定变更集。
+2. **变更集与责任范围守卫（Scope Guard）**：
+   - 若 `changedPaths[]` 完全落在子工作区获授的 `ResponsibilityScope` 之内，可由父工作区直接合并（或在传统 `Work` 路径下进入父工作区 `Inbox` 等待 `accept_result`）；
+   - 若 `changedPaths[]` 包含超出 `ResponsibilityScope` 的改动（例如修改了根级 `package.json`、共享构建配置或其他模块文件），系统明确标记 **`OutOfScopeChanges`**（API 返回 `OutOfScope`），必须经父工作区或人类显式确认（如 `allowOutOfScope: true` 或治理决策）后方可合入，严禁静默覆盖范围外文件。
+3. **显式合并与零污染回收**：
+   - 经工作区级 Merge-to-Parent 或 `accept_result` 验收合入时，系统在父工作区隔离边界内执行原子合并/补丁应用（若父工作区在此期间已推进产生冲突，则明确报告合并冲突或暂存冲突文件交由父工作区/人类处理）；
    - 若子工作区被撤权、拒绝或退役（`Retire`），直接清理销毁 `${ARBOR_DATA_DIR}/workspaces/<workspaceId>/` 隔离环境（历史事件与审计记录保留只读可查），父工作区目录零残留。
 
 ---
@@ -144,9 +144,12 @@
 
 ### 4.1 根对话探索与 `Work` 推进衔接
 
-1. **统一工作区对话执行模型（`RootConversation` 工具面）**：在任意工作区对话回合（`ConversationResponseEpisode`）中，模型直接获得该工作区沙箱上限与当前 `permissionMode` 准入的全部工具（本地文件读写、`shell@3`、工作区允许联网时的 `fetch@1` 与已配置时的 `websearch@1` 及已接通 MCP 工具）与子工作区治理控制工具（`assign_work`、`propose_workspace`、`guide_child`、`review_delivery`、`cancel_child_work`、`list_workspaces`、`read_workspace`、`allocate_workspace_sandbox`、`spawn_agent`、`ask_question`）：`Plan` 模式严格只读；`Ask` 模式（默认）直接执行并在命中需审批操作时于同一对话流内挂起 `ExecutableApproval`，批准后原位恢复；`Bypass` 模式在工作区沙箱上限内直通执行。`assign_work` / `Work` 聚焦于 **Parent → Child Workspace 跨工作区委派、交付与验收**，单工作区探索、代码修改、命令运行与验证均在当前对话回合直接完成，无需先向自身派发独立 `Work`。
-2. **`Work` 契约与自然语言增量纠偏（`SteerWork`）**：
-   - 用户可直接输入自然语言纠偏指令，无需手填多字段全量替换表单；
+1. **全工作区统一对话执行模型（Root + Child `RootConversation` 工具面）**：Root 与所有 Child 工作区统一通过对话回合（`ConversationResponseEpisode`）执行探索、编码、命令运行、子工作区委派与验证，面向用户彻底消除“对话”与“当前 Work / `SteerWork`”的双轨割裂：
+   - 任意活跃工作区在对话回合中直接获得该工作区沙箱上限与当前 `permissionMode` 准入的全部工具（本地文件读写、`shell@3`、工作区允许联网时的 `fetch@1` 与已配置时的 `websearch@1` 及已接通 MCP 工具）与控制工具（`assign_work`、`propose_workspace`、`guide_child`、`review_delivery`、`cancel_child_work`、`list_workspaces`、`read_workspace`、`allocate_workspace_sandbox`、`spawn_agent`、`ask_question`，以及**仅限子工作区暴露的 `escalate`**）：`Plan` 模式严格只读；`Ask` 模式（默认）直接执行并在命中需审批操作时于同一对话流内挂起 `ExecutableApproval`，批准后原位恢复；`Bypass` 模式在工作区沙箱上限内直通执行。
+   - **Parent → Child 直接对话委派与溯源**：父工作区创建子工作区时优先通过 `FormationProposal.initialPrompt` 发起初始指令，后续通过 `guide_child` 下达指导；当子工作区无活跃 `Open Work` 时，两者直接路由至子工作区统一对话流（`SubmitHumanMessage`，`principal = "workspace:<parentWorkspaceId>"`），并在投影中显式标注 `senderKind: "ParentWorkspace"` 与父工作区名称，Root 与多个子工作区并行推进互不阻塞；子工作区完成或进入待关注时幂等向直接父工作区回报（`Report`）。
+   - **工作区级直接 Diff、合入与按需验证**：工作区 Diff、Merge-to-Parent 与按需临时副本验证直接面向 `Workspace` 生效，不再要求先建立 `Open Work`。
+2. **存量 `Work` 契约与自然语言增量纠偏（`SteerWork`，向后兼容）**：
+   - 当某工作区因历史数据或显式委派存在活跃 `Open Work` 时，保留既有 `Work` 生命周期与自然语言 `SteerWork` 兼容路径；
    - 系统明确区分两类纠偏语义：
      - **非规范性方向提示（`DirectionGuidance`）**：补充调试线索、实现偏好或步骤建议，**不改变 `Work` 的验收标准，不递增规范契约版本（或保持当前验证绑定有效），绝不作废正在运行或已通过的独立验证**；
      - **规范性需求变更（`ContractAmendment`）**：由用户自然语言提出或确认的产出目标、硬性约束或验收标准变更，由系统生成结构化修订并推进 `WorkRevision`（`r -> r+1`），旧版本的验证结果不再用于新版本的验收。
@@ -180,7 +183,7 @@ Producer 自检（WorkEpisode 内编译/测试自查）
 
 ### 5.2 独立验证的硬性安全与高可用规则
 
-1. **临时副本防篡改**：独立验证器在 `${ARBOR_DATA_DIR}/verification-runs/<verificationId>/` 下基于当前工作区精确输入快照运行（严禁使用 `/tmp`，严禁静默吞没准备异常）。**验证器的工具集严格锁定为只读文件检索工具 + 受控测试 `shell`，物理剥夺一切写文件工具（`write`/`edit`/`patch`/`delete`/`move`）**，防止验证器修改待检代码或篡改断言制造假 `Pass`。
+1. **临时副本防篡改（支持 `Work` 验证与工作区级按需验证）**：独立验证（无论绑定 `Work` 还是直接面向活跃 `Workspace` 触发按需验证）均在 `${ARBOR_DATA_DIR}/verification-runs/<runId>/` 下基于当前工作区精确输入快照运行（严禁使用 `/tmp`，严禁静默吞没准备异常，工作区级按需验证不创建 `Open Work` 行、不修改活工作区并在完成后清理临时副本）。**验证器的工具集严格锁定为只读文件检索工具 + 受控测试 `shell`，物理剥夺一切写文件工具（`write`/`edit`/`patch`/`delete`/`move`）**，防止验证器修改待检代码或篡改断言制造假 `Pass`。
 2. **按风险与规模分级验证（Tiered Verification）**：
    - **标准独立验证（默认）**：启动独立 `Verifier` 在临时副本中核对需求约束、执行构建与测试套件、检查边界反例并产出结构化证据；
    - **轻量快速验证（`FastCheck`）**：针对纯文档微调或用户显式指定快速模式的低风险任务，可在临时快照上直接执行确定性命令检查与 Diff 完整性核验，降低不必要的多轮推理延迟与重复拷贝开销。

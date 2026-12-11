@@ -248,6 +248,10 @@ export interface TreeViewNode {
   readonly parentWorkspaceId: WorkspaceId | null;
   readonly name: string;
   readonly status: WorkspaceStatusLabel;
+  /** Live execution presence projected directly from activeMainExecution before
+   * attention overlay, so conversation execution stays visible even when
+   * attention > 0 and currentWork is absent. */
+  readonly isExecuting?: boolean;
   readonly currentWork?: CurrentWorkSummary | undefined;
   readonly subtreeAttention: SubtreeAttention;
   readonly usageSummary?: UsageSummary | undefined;
@@ -561,6 +565,9 @@ export type TranscriptEntry =
       readonly body: string;
       readonly occurredAt: string;
       readonly responseStatus?: ConversationResponseStatus;
+      readonly senderKind?: "Human" | "ParentWorkspace";
+      readonly senderLabel?: string;
+      readonly humanPrincipal?: string;
     }
   | {
       readonly kind: "AssistantConversationTurn";

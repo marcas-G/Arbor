@@ -110,6 +110,7 @@ export interface ChildWorkspaceProposalPayload {
       }
     | undefined;
   readonly rationale: string;
+  readonly initialPrompt?: string | undefined;
   readonly initialWork?: WorkContractSnapshotPayload | undefined;
   readonly formationDepthHint?: "Single" | "Recursive" | undefined;
 }

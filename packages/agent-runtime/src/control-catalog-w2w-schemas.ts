@@ -14,14 +14,14 @@ export const GUIDE_CHILD_SCHEMA = JSON.stringify({
       type: "string",
       enum: ["ReplyOrGuidance", "ContractAmendment"],
       description:
-        "Use ReplyOrGuidance to answer an escalation or give hints without incrementing WorkRevision; use ContractAmendment when modifying objective, constraints, or verificationMission (increments WorkRevision).",
+        "Use ReplyOrGuidance to send a direct directive into the child Workspace's unified conversation (when no Open Work exists) or answer an escalation / give hints on an Open Work without incrementing WorkRevision; use ContractAmendment when modifying an Open Work's objective, constraints, or verificationMission.",
     },
     guidance: {
       type: "string",
       minLength: 1,
       maxLength: 8192,
       description:
-        "Direct answer, unblocking decision, or guidance for the child Workspace.",
+        "Direct directive, answer, unblocking decision, or guidance for the child Workspace (routed into the child's unified conversation when no Open Work exists).",
     },
     workId: {
       type: "string",

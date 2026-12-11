@@ -122,6 +122,8 @@ const makeHarness = (): Harness => {
     rootWorkspaceOf: () => Effect.succeed(ROOT),
     isProjectActiveWorkspace: (_projectId, workspaceId) =>
       Effect.succeed(workspaceId === ROOT || workspaceId === CHILD),
+    isDirectChildOf: (_projectId, parentWorkspaceId, targetWorkspaceId) =>
+      Effect.succeed(parentWorkspaceId === ROOT && targetWorkspaceId === CHILD),
   });
   return { handler, rows, jobs, inbox };
 };
@@ -322,6 +324,149 @@ describe("SubmitHumanMessage", () => {
       expect(outcome.ok).toBe(false);
       expect(outcome.error._tag).toBe("ResourceExhausted");
     }),
+  );
+
+  it.effect(
+    "parent-to-child unified delegation: allows System & ExecutionOrigin with workspace:<parentId> targeting direct child, and rejects External spoofing or non-parent",
+    () =>
+      Effect.gen(function* () {
+        const parentPrincipal = parse(Principal)(`workspace:${ROOT}`);
+        const childPrincipal = parse(Principal)(`workspace:${CHILD}`);
+
+        const systemEnv = {
+          ...(envelope({
+            messageId: "msg_parent_sys_1",
+            targetWorkspaceId: CHILD,
+            bodyRef: "implement auth endpoint",
+            commandId: "cmd_parent_sys_1",
+          }) as unknown as Record<string, unknown>),
+          resolvedAuthority: {
+            _tag: "SubmitHumanMessageAuthority",
+            principal: parentPrincipal,
+            commandId: "cmd_parent_sys_1",
+            semanticRequestFingerprint: "fp-1",
+            projectId: PROJECT,
+            targetWorkspaceId: CHILD,
+            messageId: "msg_parent_sys_1",
+            submissionOrigin: "System",
+            senderWorkspaceId: ROOT,
+          },
+        };
+        const sysOutcome = (yield* run(
+          harness.handler.execute(systemEnv as never, {
+            _tag: "System",
+            principal: parentPrincipal,
+            causationRef: "formation:initial-prompt",
+          }) as never,
+        )) as never as {
+          ok: boolean;
+          value: { result: { state: string } };
+        };
+        expect(sysOutcome.ok).toBe(true);
+        expect(harness.rows.get("msg_parent_sys_1")?.humanPrincipal).toBe(
+          parentPrincipal,
+        );
+        expect(harness.jobs.get("msg_parent_sys_1")?.rootWorkspaceId).toBe(
+          CHILD,
+        );
+
+        const execEnv = {
+          ...(envelope({
+            messageId: "msg_parent_exec_1",
+            targetWorkspaceId: CHILD,
+            bodyRef: "switch to strict schema validation",
+            commandId: "cmd_parent_exec_1",
+          }) as unknown as Record<string, unknown>),
+          resolvedAuthority: {
+            _tag: "SubmitHumanMessageAuthority",
+            principal: parentPrincipal,
+            commandId: "cmd_parent_exec_1",
+            semanticRequestFingerprint: "fp-2",
+            projectId: PROJECT,
+            targetWorkspaceId: CHILD,
+            messageId: "msg_parent_exec_1",
+            submissionOrigin: "ExecutionOrigin",
+            senderWorkspaceId: ROOT,
+          },
+        };
+        const execOutcome = (yield* run(
+          harness.handler.execute(
+            execEnv as never,
+            {
+              _tag: "ExecutionOrigin",
+              principal: parentPrincipal,
+              executionId: "exe_018f2b3c-4d5e-7abc-8def-0123456789ab",
+              workspaceId: ROOT,
+            } as never,
+          ) as never,
+        )) as never as { ok: boolean };
+        expect(execOutcome.ok).toBe(true);
+        expect(harness.rows.get("msg_parent_exec_1")?.humanPrincipal).toBe(
+          parentPrincipal,
+        );
+
+        // External transport must never spoof workspace:<id> principal
+        const spoofedExternal = (yield* submit(
+          harness,
+          {
+            messageId: "msg_spoof_ext",
+            targetWorkspaceId: CHILD,
+            bodyRef: "spoofed",
+          },
+          parentPrincipal,
+        )) as never as { ok: boolean; error: { _tag: string } };
+        expect(spoofedExternal.ok).toBe(false);
+        expect(spoofedExternal.error._tag).toBe("AuthorityDenied");
+
+        // Non-parent (child targeting root) must be denied under System origin
+        const nonParent = (yield* run(
+          harness.handler.execute(
+            envelope({
+              messageId: "msg_non_parent",
+              targetWorkspaceId: ROOT,
+              bodyRef: "reverse direction",
+            }),
+            {
+              _tag: "System",
+              principal: childPrincipal,
+              causationRef: "test",
+            },
+          ) as never,
+        )) as never as { ok: boolean; error: { _tag: string } };
+        expect(nonParent.ok).toBe(false);
+        expect(nonParent.error._tag).toBe("AuthorityDenied");
+
+        // Mismatched authority senderWorkspaceId must be denied
+        const mismatchedAuth = (yield* run(
+          harness.handler.execute(
+            {
+              ...(envelope({
+                messageId: "msg_mismatch_sender",
+                targetWorkspaceId: CHILD,
+                bodyRef: "mismatch",
+              }) as unknown as Record<string, unknown>),
+              resolvedAuthority: {
+                _tag: "SubmitHumanMessageAuthority",
+                principal: parentPrincipal,
+                commandId: "cmd_mismatch",
+                semanticRequestFingerprint: "fp-3",
+                projectId: PROJECT,
+                targetWorkspaceId: CHILD,
+                messageId: "msg_mismatch_sender",
+                submissionOrigin: "System",
+                senderWorkspaceId: CHILD,
+              },
+            } as never,
+            {
+              _tag: "System",
+              principal: parentPrincipal,
+              causationRef: "test",
+            },
+          ) as never,
+        )) as never as { ok: boolean; error: { _tag: string } };
+        expect(mismatchedAuth.ok).toBe(false);
+        expect(mismatchedAuth.error._tag).toBe("AuthorityDenied");
+      }),
   );
 });
 

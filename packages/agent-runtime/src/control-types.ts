@@ -270,6 +270,7 @@ export type AgentAction =
         readonly resourceOwnershipDelegation?: {
           readonly addresses: ReadonlyArray<ResourceAddress>;
         };
+        readonly initialPrompt?: string;
         readonly initialWork?: {
           readonly objective: string;
           readonly why: string;

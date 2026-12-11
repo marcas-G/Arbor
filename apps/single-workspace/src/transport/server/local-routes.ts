@@ -189,7 +189,8 @@ export const streamConversationProgress = async (
     });
     return;
   }
-  if (row.human_principal !== String(principal)) {
+  const isParentWorkspaceTurn = row.human_principal.startsWith("workspace:");
+  if (row.human_principal !== String(principal) && !isParentWorkspaceTurn) {
     sendJson(response, 403, {
       ok: false,
       problem: { code: "conversation-progress/forbidden" },

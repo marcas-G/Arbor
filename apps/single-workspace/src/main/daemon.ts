@@ -2,6 +2,7 @@ import { Principal, parse, WorkspaceId } from "@arbor/domain";
 import { startupRecovery } from "@arbor/execution-runtime";
 import { withSerializedSqliteRead } from "@arbor/persistence-sqlite";
 import {
+  BlobStorePort,
   Clock,
   ExecutableApprovalStore,
   HealthPort,
@@ -10,6 +11,7 @@ import {
   ProjectResourceProfilePort,
   SandboxProcessPort,
   TransactionPort,
+  WorkspaceRepository,
 } from "@arbor/ports";
 import { Effect, Option } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
@@ -23,12 +25,18 @@ import {
 } from "../production.js";
 import { McpToolBridgeService } from "../runtime/mcp-tool-bridge.js";
 import { RuntimeIdentity } from "../runtime/runtime-info.js";
-import { makeDaemonWorkDiffProvider } from "../runtime/work-diff-provider.js";
+import {
+  makeDaemonWorkDiffProvider,
+  makeDaemonWorkspaceDiffProvider,
+} from "../runtime/work-diff-provider.js";
 import { makeWorkspaceTerminalRunnerFactory } from "../runtime/workspace-terminal-runner.js";
 import { makeExternalServiceSettings } from "../settings/external-service-settings.js";
 import { probeV1DeploymentConnection } from "../settings/provider-adapters-v1.js";
 import { defaultArborConfigPath } from "../settings/provider-config.js";
-import { resolveDaemonRuntimePaths } from "../settings/runtime-context.js";
+import {
+  resolveDaemonRuntimePaths,
+  resolveVerificationRuntimeDirectory,
+} from "../settings/runtime-context.js";
 import { startWebTransport } from "../transport/server.js";
 import { makeV1Wave4Handlers } from "../transport/v1-external-service-handlers.js";
 import {
@@ -176,6 +184,8 @@ export const runProductionDaemon = (
       });
       const sandboxProcessPortOpt =
         yield* Effect.serviceOption(SandboxProcessPort);
+      const workspacesOpt = yield* Effect.serviceOption(WorkspaceRepository);
+      const blobsOpt = yield* Effect.serviceOption(BlobStorePort);
       const mcpToolBridgeOpt =
         yield* Effect.serviceOption(McpToolBridgeService);
       const healthOpt = yield* Effect.serviceOption(HealthPort);
@@ -185,6 +195,7 @@ export const runProductionDaemon = (
       const wave4Handlers = makeV1Wave4Handlers(externalServiceSettings);
       const environmentService = createEnvironmentRecheckService();
       const workDiffProvider = makeDaemonWorkDiffProvider(sql);
+      const workspaceDiffProvider = makeDaemonWorkspaceDiffProvider(sql);
       const terminalRunnerForWorkspace = Option.isSome(sandboxProcessPortOpt)
         ? makeWorkspaceTerminalRunnerFactory({
             sql,
@@ -228,6 +239,17 @@ export const runProductionDaemon = (
             ...(await environmentService.probeEnvironment()),
           }),
           workDiffProvider,
+          workspaceDiffProvider,
+          ...(Option.isSome(workspacesOpt)
+            ? { workspaces: workspacesOpt.value }
+            : {}),
+          tx,
+          ...(Option.isSome(blobsOpt) ? { blobs: blobsOpt.value } : {}),
+          ...(Option.isSome(sandboxProcessPortOpt)
+            ? { sandboxProcessPort: sandboxProcessPortOpt.value }
+            : {}),
+          verificationRuntimeDirectory:
+            resolveVerificationRuntimeDirectory(databaseFile),
           ...(terminalRunnerForWorkspace !== undefined
             ? { terminalRunnerForWorkspace }
             : {}),

@@ -6,6 +6,7 @@ import {
   type WorkDiffFileEntry,
   type WorkDiffRes,
   WorkIdSchema,
+  type WorkspaceDiffRes,
   WorkspaceIdSchema,
 } from "@arbor/api-contracts";
 import { newUuid7 } from "@arbor/application";
@@ -20,6 +21,7 @@ import {
 import { withSerializedSqliteRead } from "@arbor/persistence-sqlite";
 import { Effect, Exit, Schema } from "effect";
 import type { SqlClient } from "effect/unstable/sql/SqlClient";
+import { makeDaemonWorkspaceDiffProvider } from "../runtime/work-diff-provider.js";
 import { LOCAL_PRINCIPAL } from "./auth.js";
 import { failureResponse, makeProblem } from "./errors.js";
 import type { HttpShell } from "./http.js";
@@ -29,15 +31,20 @@ import { safeDecodePathSegment } from "./v1-transport-common.js";
 const PERMISSION_MODE_PATTERN =
   /^\/api\/v1\/workspaces\/([^/]+)\/permission-mode$/u;
 const WORK_DIFF_PATTERN = /^\/api\/v1\/works\/([^/]+)\/diff$/u;
+const WORKSPACE_DIFF_PATTERN = /^\/api\/v1\/workspaces\/([^/]+)\/diff$/u;
 const MAX_V1_BODY_BYTES = 1024 * 1024;
 const MAX_DIFF_FILES = 200;
 
 export type WorkDiffProvider = (workId: string) => Promise<WorkDiffRes | null>;
+export type WorkspaceDiffProvider = (
+  workspaceId: string,
+) => Promise<WorkspaceDiffRes | null>;
 
 export interface Wave3TransportConfig {
   readonly sql?: SqlClient | undefined;
   readonly http?: HttpShell | undefined;
   readonly workDiffProvider?: WorkDiffProvider | undefined;
+  readonly workspaceDiffProvider?: WorkspaceDiffProvider | undefined;
 }
 
 interface WorkspaceLineageRow {
@@ -95,7 +102,10 @@ export const isWave3V1Route = (path: string, method: string): boolean => {
   if (PERMISSION_MODE_PATTERN.test(path) && (m === "GET" || m === "PUT")) {
     return true;
   }
-  return WORK_DIFF_PATTERN.test(path) && m === "GET";
+  return (
+    (WORK_DIFF_PATTERN.test(path) || WORKSPACE_DIFF_PATTERN.test(path)) &&
+    m === "GET"
+  );
 };
 
 const handleGetPermissionMode = async (
@@ -523,6 +533,47 @@ const handleGetWorkDiff = async (
   sendJson(response, 200, { ok: true, status: 200, body });
 };
 
+const handleGetWorkspaceDiff = async (
+  response: ServerResponse,
+  workspaceId: string,
+  config: Wave3TransportConfig,
+): Promise<void> => {
+  const provider =
+    config.workspaceDiffProvider ??
+    (config.sql !== undefined
+      ? makeDaemonWorkspaceDiffProvider(config.sql)
+      : undefined);
+  if (provider === undefined) {
+    sendProblem(
+      response,
+      makeProblem("transport/unavailable", "unavailable", "retryable", {
+        detail: "SQL persistence unavailable",
+      }),
+    );
+    return;
+  }
+  try {
+    const provided = await provider(workspaceId);
+    if (provided === null) {
+      sendProblem(
+        response,
+        makeProblem("transport/not-found", "not-found", "non-retryable", {
+          workspaceId,
+        }),
+      );
+      return;
+    }
+    sendJson(response, 200, { ok: true, status: 200, body: provided });
+  } catch {
+    sendProblem(
+      response,
+      makeProblem("persistence/unavailable", "unavailable", "retryable", {
+        detail: "failed to read workspace diff",
+      }),
+    );
+  }
+};
+
 export const handleWave3V1Request = async (
   request: IncomingMessage,
   response: ServerResponse,
@@ -576,6 +627,28 @@ export const handleWave3V1Request = async (
       return true;
     }
     await handleGetWorkDiff(response, workId, config);
+    return true;
+  }
+
+  const wsDiffMatch = WORKSPACE_DIFF_PATTERN.exec(path);
+  if (wsDiffMatch !== null && m === "GET") {
+    const workspaceId = decodeSegment(wsDiffMatch[1] ?? "");
+    if (
+      workspaceId === null ||
+      !Exit.isSuccess(Schema.decodeUnknownExit(WorkspaceIdSchema)(workspaceId))
+    ) {
+      sendProblem(
+        response,
+        makeProblem(
+          "transport/invalid-request",
+          "validation",
+          "non-retryable",
+          { detail: "invalid workspaceId" },
+        ),
+      );
+      return true;
+    }
+    await handleGetWorkspaceDiff(response, workspaceId, config);
     return true;
   }
 

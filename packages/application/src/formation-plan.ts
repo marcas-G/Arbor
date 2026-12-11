@@ -1,13 +1,14 @@
 import { createHash } from "node:crypto";
 import {
-  type Actor,
+  Actor,
   type ChildWorkspaceProposal,
   CommandId,
   ContextEpochNumber,
   FormationProposalId,
   type FormationProposalRecord,
+  MessageId,
   makeWorkspacePolicy,
-  type Principal,
+  Principal,
   type ProjectId,
   parse,
   type ResourceAddress,
@@ -61,6 +62,8 @@ export interface FormationIds {
   readonly workId: WorkId;
   readonly createCommandId: CommandId;
   readonly assignCommandId: CommandId;
+  readonly initialPromptMessageId: MessageId;
+  readonly initialPromptCommandId: CommandId;
 }
 
 /** Deterministic identity set for a formation plan (caller-preallocated). */
@@ -79,6 +82,10 @@ export const deriveFormationIds = (
     workId: parse(WorkId)(`wrk_${uuid}`),
     createCommandId: cmd("create"),
     assignCommandId: cmd("assign"),
+    initialPromptMessageId: parse(MessageId)(
+      `msg_${deterministicUuid(`formation:initial-prompt-msg:${proposalId}:${revision}`)}`,
+    ),
+    initialPromptCommandId: cmd("initial-prompt"),
   };
 };
 
@@ -245,6 +252,65 @@ export const formationAssignPlan = (args: {
   };
 };
 
+export interface FormationInitialPromptPlan {
+  readonly payload: {
+    readonly messageId: MessageId;
+    readonly targetWorkspaceId: WorkspaceId;
+    readonly bodyRef: string;
+  };
+  readonly principal: Principal;
+  readonly actor: PendingDomainEvent["actor"];
+  readonly authority: VerifiedCommandAuthority;
+}
+
+/** Unified conversation formation kickoff: when `initialPrompt` is present and
+ * legacy `initialWork` is omitted, dispatches the parent's initial directive
+ * directly into the new Child Workspace's unified conversation stream with
+ * `workspace:<parentWorkspaceId>` provenance. */
+export const formationInitialPromptPlan = (args: {
+  readonly snapshot: FormationProposalRecord;
+  readonly ids: FormationIds;
+  readonly projectId: ProjectId;
+}): FormationInitialPromptPlan | null => {
+  if (args.snapshot.proposal.initialWork !== undefined) {
+    return null;
+  }
+  const initialPrompt = args.snapshot.proposal.initialPrompt;
+  if (typeof initialPrompt !== "string" || initialPrompt.trim().length === 0) {
+    return null;
+  }
+  const parentIdentity = `workspace:${String(args.snapshot.parentWorkspaceId)}`;
+  const principal = parse(Principal)(parentIdentity);
+  const actor = parse(Actor)(parentIdentity);
+  const payload = {
+    messageId: args.ids.initialPromptMessageId,
+    targetWorkspaceId: args.ids.workspaceId,
+    bodyRef: initialPrompt,
+  };
+  return {
+    payload,
+    principal,
+    actor,
+    authority: {
+      _tag: "SubmitHumanMessageAuthority",
+      submissionOrigin: "System",
+      senderWorkspaceId: args.snapshot.parentWorkspaceId,
+      principal,
+      commandId: args.ids.initialPromptCommandId,
+      semanticRequestFingerprint: semanticRequestFingerprint({
+        commandType: "SubmitHumanMessage",
+        projectId: args.projectId,
+        actor,
+        schemaVersion: "1",
+        payload,
+      }),
+      projectId: args.projectId,
+      targetWorkspaceId: args.ids.workspaceId,
+      messageId: args.ids.initialPromptMessageId,
+    },
+  };
+};
+
 /** P6 `01` §4: deterministic depth computation — pure structure, no model.
  * `FirstLayer` means the proposer IS the root workspace (S1.4 step 4). */
 export type FormationPath = "FirstLayer" | "DeepLayer";
@@ -403,6 +469,11 @@ export const isChildWorkspaceProposal = (
       )
     );
   })();
+  const validInitialPrompt =
+    candidate.initialPrompt === undefined ||
+    (typeof candidate.initialPrompt === "string" &&
+      candidate.initialPrompt.trim().length > 0 &&
+      candidate.initialPrompt.length <= 8192);
   return (
     typeof candidate.name === "string" &&
     candidate.name.length > 0 &&
@@ -411,6 +482,7 @@ export const isChildWorkspaceProposal = (
     candidate.responsibilityDraft !== null &&
     typeof candidate.resourceBoundaryDraft === "object" &&
     candidate.resourceBoundaryDraft !== null &&
+    validInitialPrompt &&
     validInitialWork &&
     validOwnershipDelegation
   );
