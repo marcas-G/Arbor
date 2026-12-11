@@ -196,7 +196,7 @@ export const stopSystemdUnitWithDeps = async (deps: {
 };
 
 const SYSTEMD_SUPERVISOR_LINE =
-  /^(?:Running as unit: arbor-sandbox-[^\r\n]*|Finished with result: (?:success|exit-code|timeout|signal)|Main processes terminated with: code=(?:exited|killed)(?:, status=|\/)[^\r\n]*|Service runtime: [^\r\n]*|CPU time consumed: [^\r\n]*|Memory peak: [^\r\n]*)$/u;
+  /^(?:Running as unit: arbor-sandbox-[^\r\n]*|Finished with result: (?:success|exit-code)|Main processes terminated with: code=exited(?:, status=|\/)[^\r\n]*|Service runtime: [^\r\n]*|CPU time consumed: [^\r\n]*|Memory peak: [^\r\n]*)$/u;
 
 export const stripSystemdSupervisorStderr = (rawStderr: string): string => {
   if (rawStderr.length === 0) return "";

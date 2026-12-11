@@ -210,6 +210,103 @@ const resolveEffectivePermissionAndRules = (input: {
       );
   });
 
+const ASK_MODE_APPROVAL_WRITE_TOOLS: ReadonlySet<string> = new Set([
+  "write",
+  "edit",
+  "multi_edit",
+  "patch",
+  "delete",
+  "move",
+]);
+
+const HIGH_RISK_SHELL_TAGS: ReadonlySet<string> = new Set([
+  "PrivilegeOrDestructive",
+  "OutboundWrite",
+  "PackagePublish",
+  "NetworkTransfer",
+]);
+
+const resolveEffectiveNeedsApproval = (input: {
+  readonly executor: ToolExecutor;
+  readonly intent: ToolIntent;
+  readonly context: ToolExecutionContext;
+  readonly hasWorkspacePermissions: boolean;
+  readonly effectiveMode: WorkspacePermissionMode;
+  readonly rememberedShellPatterns: ReadonlyArray<string>;
+  readonly rememberedToolNames: ReadonlySet<string>;
+}): boolean => {
+  const {
+    executor,
+    intent,
+    context,
+    hasWorkspacePermissions,
+    effectiveMode,
+    rememberedShellPatterns,
+    rememberedToolNames,
+  } = input;
+  let needsApproval = executor.requiresApproval(intent);
+  if (
+    !needsApproval &&
+    hasWorkspacePermissions &&
+    effectiveMode === "Ask" &&
+    context.independentVerificationTarget === undefined &&
+    context.executionEpisodeBinding?._tag !== "WorkEpisode" &&
+    ASK_MODE_APPROVAL_WRITE_TOOLS.has(intent.toolName)
+  ) {
+    needsApproval = true;
+  }
+  if (
+    !needsApproval ||
+    context.executableApproval !== undefined ||
+    intent.approvalId !== null
+  ) {
+    return needsApproval;
+  }
+  if (effectiveMode === "Bypass") {
+    return false;
+  }
+  if (
+    context.independentVerificationTarget !== undefined &&
+    intent.toolName === "shell"
+  ) {
+    const command = extractShellCommand(intent.argumentsJson);
+    if (command !== null) {
+      const classified = classifyShellCommand(command, { mode: "Ask" });
+      const isHighRisk = classified.riskTags.some((tag) =>
+        HIGH_RISK_SHELL_TAGS.has(tag),
+      );
+      if (classified.decision !== "Deny" && !isHighRisk) {
+        return false;
+      }
+    }
+    return true;
+  }
+  if (
+    effectiveMode === "Ask" &&
+    intent.toolName === "shell" &&
+    rememberedShellPatterns.length > 0
+  ) {
+    const command = extractShellCommand(intent.argumentsJson);
+    if (
+      command !== null &&
+      classifyShellCommand(command, {
+        mode: "Ask",
+        rememberedPatterns: rememberedShellPatterns,
+      }).decision === "Allow"
+    ) {
+      return false;
+    }
+  }
+  if (
+    effectiveMode === "Ask" &&
+    isValidMcpRememberToolName(intent.toolName) &&
+    rememberedToolNames.has(intent.toolName)
+  ) {
+    return false;
+  }
+  return needsApproval;
+};
+
 /** Check existing invocation authority and approval, without consuming a new approval. */
 export const resolveInvocationAuthority = (
   intent: ToolIntent,
@@ -330,69 +427,15 @@ export const resolveInvocationAuthority = (
       };
     }
 
-    let needsApproval = executor.requiresApproval(intent);
-    if (
-      !needsApproval &&
-      Option.isSome(workspacePermissions) &&
-      effectiveMode === "Ask" &&
-      context.independentVerificationTarget === undefined &&
-      (intent.toolName === "write" ||
-        intent.toolName === "edit" ||
-        intent.toolName === "multi_edit" ||
-        intent.toolName === "patch" ||
-        intent.toolName === "delete" ||
-        intent.toolName === "move")
-    ) {
-      needsApproval = true;
-    }
-    if (
-      needsApproval &&
-      context.executableApproval === undefined &&
-      intent.approvalId === null
-    ) {
-      if (effectiveMode === "Bypass") {
-        needsApproval = false;
-      } else if (
-        context.independentVerificationTarget !== undefined &&
-        intent.toolName === "shell"
-      ) {
-        const command = extractShellCommand(intent.argumentsJson);
-        if (command !== null) {
-          const classified = classifyShellCommand(command, { mode: "Ask" });
-          const isHighRisk = classified.riskTags.some(
-            (tag) =>
-              tag === "PrivilegeOrDestructive" ||
-              tag === "OutboundWrite" ||
-              tag === "PackagePublish" ||
-              tag === "NetworkTransfer",
-          );
-          if (classified.decision !== "Deny" && !isHighRisk) {
-            needsApproval = false;
-          }
-        }
-      } else if (
-        effectiveMode === "Ask" &&
-        intent.toolName === "shell" &&
-        rememberedShellPatterns.length > 0
-      ) {
-        const command = extractShellCommand(intent.argumentsJson);
-        if (
-          command !== null &&
-          classifyShellCommand(command, {
-            mode: "Ask",
-            rememberedPatterns: rememberedShellPatterns,
-          }).decision === "Allow"
-        ) {
-          needsApproval = false;
-        }
-      } else if (
-        effectiveMode === "Ask" &&
-        isValidMcpRememberToolName(intent.toolName) &&
-        rememberedToolNames.has(intent.toolName)
-      ) {
-        needsApproval = false;
-      }
-    }
+    const needsApproval = resolveEffectiveNeedsApproval({
+      executor,
+      intent,
+      context,
+      hasWorkspacePermissions: Option.isSome(workspacePermissions),
+      effectiveMode,
+      rememberedShellPatterns,
+      rememberedToolNames,
+    });
     let approvalAlreadyConsumedBySelf = false;
     let currentApprovalRecord: ExecutableApprovalRecord | undefined;
     if (hasVerifiedReplayBinding) {

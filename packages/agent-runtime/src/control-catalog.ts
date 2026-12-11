@@ -316,7 +316,7 @@ export const controlToolDefinitions =
         stableId: "core.control.merge-child",
         name: "merge_child",
         description:
-          "Merge verified changes from an active direct child Workspace's isolated working tree back into this Parent Workspace (enforces scope guard, 3-way conflict staging, and post-merge baseline sync; requires human approval in Ask mode, auto-executes in Bypass mode).",
+          "Merge an active direct child Workspace's isolated changes into Parent (scope guard, conflict staging, baseline sync).",
         schemaJson: MERGE_CHILD_SCHEMA,
         version: "1",
         requiredCapability: "agent:accept-result",

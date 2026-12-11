@@ -39,34 +39,42 @@ const resolveVerifyReportsFilePath = (
 
 const readPersistedVerifyReports = (
   filePath: string,
-): Record<string, WorkspaceVerifyReport> => {
+): Map<string, WorkspaceVerifyReport> => {
+  const map = new Map<string, WorkspaceVerifyReport>();
   try {
-    if (!existsSync(filePath)) return {};
+    if (!existsSync(filePath)) return map;
     const parsed: unknown = JSON.parse(readFileSync(filePath, "utf8"));
     if (
       typeof parsed !== "object" ||
       parsed === null ||
       Array.isArray(parsed)
     ) {
-      return {};
+      return map;
     }
-    return { ...(parsed as Record<string, WorkspaceVerifyReport>) };
+    for (const [key, value] of Object.entries(
+      parsed as Record<string, WorkspaceVerifyReport>,
+    )) {
+      if (key.startsWith("ws_")) {
+        map.set(key, value);
+      }
+    }
+    return map;
   } catch {
-    return {};
+    return map;
   }
 };
 
 const persistVerifyReportAtomically = (
   filePath: string,
-  workspaceId: string,
+  workspaceId: WorkspaceId,
   report: WorkspaceVerifyReport,
 ): void => {
   try {
     const dir = dirname(filePath);
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     const existing = readPersistedVerifyReports(filePath);
-    existing[workspaceId] = report;
-    const payload = `${JSON.stringify(existing, null, 2)}\n`;
+    existing.set(workspaceId, report);
+    const payload = `${JSON.stringify(Object.fromEntries(existing), null, 2)}\n`;
     const tmpPath = join(
       dir,
       `.workspace-verify-reports.${process.pid}.${randomUUID()}.tmp`,
@@ -114,7 +122,7 @@ export const loadWorkspaceVerifyReport = (
   if (cached !== undefined) return cached;
   const filePath = resolveVerifyReportsFilePath(options.databaseFile);
   if (filePath === null) return undefined;
-  const persisted = readPersistedVerifyReports(filePath)[workspaceId];
+  const persisted = readPersistedVerifyReports(filePath).get(workspaceId);
   if (persisted !== undefined) {
     cache.set(workspaceId, persisted);
   }

@@ -16,21 +16,29 @@ describe("stripSystemdSupervisorStderr (P0-4)", () => {
     expect(stripSystemdSupervisorStderr(raw)).toBe("");
   });
 
-  it("strips systemd 255 exit-code, killed, timeout, signal, and legacy slash formats", () => {
-    const raw = [
+  it("strips systemd 255 exit-code and legacy slash formats while preserving fatal signal/oom-kill lines", () => {
+    const normalExit = [
       "Running as unit: arbor-sandbox-99-1.service",
       "Finished with result: exit-code",
       "Main processes terminated with: code=exited, status=1/FAILURE",
-      "Finished with result: timeout",
-      "Main processes terminated with: code=killed, status=9/KILL",
-      "Finished with result: signal",
       "Main processes terminated with: code=exited/status=0",
       "Service runtime: 1.002s",
       "CPU time consumed: 42ms",
       "Memory peak: 12.4M",
     ].join("\r\n");
 
-    expect(stripSystemdSupervisorStderr(raw)).toBe("");
+    expect(stripSystemdSupervisorStderr(normalExit)).toBe("");
+
+    const fatalKill = [
+      "Running as unit: arbor-sandbox-99-2.service; invocation ID: abc123",
+      "Finished with result: oom-kill",
+      "Main processes terminated with: code=killed, status=9/KILL",
+      "Service runtime: 2.3s",
+    ].join("\n");
+
+    expect(stripSystemdSupervisorStderr(fatalKill)).toBe(
+      "Finished with result: oom-kill\nMain processes terminated with: code=killed, status=9/KILL",
+    );
   });
 
   it("preserves real user stderr lines intact while stripping surrounding systemd lines", () => {

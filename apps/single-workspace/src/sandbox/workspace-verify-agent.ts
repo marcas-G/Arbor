@@ -1,5 +1,13 @@
 import { randomUUID } from "node:crypto";
-import { lstatSync, readdirSync, readFileSync, realpathSync } from "node:fs";
+import {
+  closeSync,
+  constants,
+  fstatSync,
+  openSync,
+  readdirSync,
+  readSync,
+  realpathSync,
+} from "node:fs";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import { newUuid7 } from "@arbor/application";
 import { ProviderTurnId, parse, type WorkspaceId } from "@arbor/domain";
@@ -152,12 +160,20 @@ const runReadOnlyTool = (
         output: "Path not found or outside verification copy.",
       };
     }
+    let fd: number | undefined;
     try {
-      const st = lstatSync(resolved);
-      if (!st.isFile() || st.isSymbolicLink()) {
+      const openFlags =
+        constants.O_RDONLY |
+        (typeof constants.O_NOFOLLOW === "number" ? constants.O_NOFOLLOW : 0);
+      fd = openSync(resolved, openFlags);
+      const st = fstatSync(fd);
+      if (!st.isFile()) {
         return { ok: false, output: "Target is not a regular file." };
       }
-      const raw = readFileSync(resolved, "utf8").slice(0, MAX_READ_BYTES);
+      const toRead = Math.min(st.size, MAX_READ_BYTES);
+      const buffer = Buffer.alloc(toRead);
+      const bytesRead = toRead > 0 ? readSync(fd, buffer, 0, toRead, 0) : 0;
+      const raw = buffer.subarray(0, bytesRead).toString("utf8");
       const lines = raw.split(/\r?\n/u);
       const start =
         typeof args.startLine === "number" && args.startLine >= 1
@@ -177,6 +193,14 @@ const runReadOnlyTool = (
         ok: false,
         output: `Read failed: ${error instanceof Error ? error.message : String(error)}`,
       };
+    } finally {
+      if (fd !== undefined) {
+        try {
+          closeSync(fd);
+        } catch {
+          // ignore close error
+        }
+      }
     }
   }
   if (toolName === "list") {

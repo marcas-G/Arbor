@@ -147,13 +147,11 @@ export const MERGE_CHILD_SCHEMA = JSON.stringify({
     childWorkspaceId: {
       type: "string",
       pattern: "^ws_",
-      description:
-        "WorkspaceId (ws_...) of the active direct child Workspace whose verified changes should be merged into this Parent Workspace.",
+      description: "Direct child WorkspaceId (ws_...) to merge into Parent.",
     },
     allowOutOfScope: {
       type: "boolean",
-      description:
-        "Optional: set true only after explicit review when merging child changes outside its assigned ResponsibilityScope.",
+      description: "Optional: allow out-of-scope child changes.",
     },
   },
   required: ["childWorkspaceId"],

@@ -326,13 +326,12 @@ export const PROPOSE_CHILD_WORKSPACE_SCHEMA = JSON.stringify({
           type: "array",
           items: { type: "string" },
           description:
-            "Clean repository-relative file paths or glob patterns only (e.g. 'packages/auth/**'). Never append parenthetical prose or explanations.",
+            "Clean repo-relative path/glob patterns only (no prose).",
         },
         excludes: {
           type: "array",
           items: { type: "string" },
-          description:
-            "Clean repository-relative file paths or glob patterns excluded from this subsystem. Never append parenthetical prose or explanations.",
+          description: "Clean repo-relative excluded path/glob patterns only.",
         },
         interfaces: { type: "array", items: { type: "string" } },
       },
@@ -341,8 +340,7 @@ export const PROPOSE_CHILD_WORKSPACE_SCHEMA = JSON.stringify({
       type: "object",
       additionalProperties: false,
       required: ["addresses"],
-      description:
-        "Logical repository paths owned by this architectural subsystem. Use _tag: 'FileTree' (Runtime automatically materializes an isolated working tree for every approved child Workspace).",
+      description: "Subsystem FileTree paths (Runtime isolates automatically).",
       properties: {
         addresses: {
           type: "array",
@@ -364,7 +362,7 @@ export const PROPOSE_CHILD_WORKSPACE_SCHEMA = JSON.stringify({
       additionalProperties: false,
       required: ["addresses"],
       description:
-        "Optional explicit Parent-to-Child write-ownership delegation. Approved child Workspaces automatically receive an isolated working tree and write ownership governed by responsibilityScope, so resourceOwnershipDelegation is normally omitted.",
+        "Optional write delegation (normally omitted for isolated children).",
       properties: {
         addresses: {
           type: "array",
@@ -387,7 +385,7 @@ export const PROPOSE_CHILD_WORKSPACE_SCHEMA = JSON.stringify({
       minLength: 1,
       maxLength: 8192,
       description:
-        "Preferred initial directive dispatched directly into the new child Workspace's unified conversation stream after approval. Always prefer initialPrompt over legacy initialWork.",
+        "Preferred initial child conversation directive (over initialWork).",
     },
     initialWork: {
       type: "object",
