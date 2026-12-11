@@ -1,13 +1,13 @@
 import {
   type CommandGatewayService,
   newUuid7,
-  sendMessagePlan,
+  semanticRequestFingerprint,
 } from "@arbor/application";
 import {
   Actor,
   CommandId,
   MessageId,
-  type Principal,
+  Principal,
   type ProjectId,
   parse,
   type WorkspaceId,
@@ -17,8 +17,10 @@ import type { ClockService } from "@arbor/ports";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/unstable/sql/SqlClient";
 
-const PARENT_WORKSPACE_PRINCIPAL_PREFIX = "workspace:";
-const MAX_REPORT_BODY_CHARS = 3800;
+const WORKSPACE_PRINCIPAL_PREFIX = "workspace:";
+const CHILD_REPORT_PREFIX = "[Child Report]";
+const LEGACY_CHILD_REPORT_PREFIX = "[Child Conversation ";
+const MAX_REPORT_BODY_CHARS = 7800;
 
 interface SettledChildConversationRow {
   readonly message_id: string;
@@ -55,13 +57,26 @@ const settledMessageIdsFromSweep = (
   return result;
 };
 
+const isChildReportBody = (bodyRef: string): boolean => {
+  const trimmed = bodyRef.trimStart();
+  return (
+    trimmed.startsWith(CHILD_REPORT_PREFIX) ||
+    trimmed.startsWith(LEGACY_CHILD_REPORT_PREFIX)
+  );
+};
+
 const formatReportBody = (row: SettledChildConversationRow): string => {
   const outcome = row.job_state === "Answered" ? "Answered" : "NeedsAttention";
   const detail =
     row.job_state === "Answered"
       ? (row.response_body ?? "(empty response)")
       : `Attention required: ${row.attention_reason ?? "UnknownFailure"}`;
-  const raw = `[Child Conversation ${outcome}] ${row.child_name} (${row.child_workspace_id}) finished directive ${row.message_id}:\n${detail}`;
+  const raw = [
+    `${CHILD_REPORT_PREFIX} ${row.child_name} (${row.child_workspace_id}) — ${outcome}`,
+    `Directive: ${row.message_id}`,
+    "",
+    detail,
+  ].join("\n");
   return raw.length <= MAX_REPORT_BODY_CHARS
     ? raw
     : `${raw.slice(0, MAX_REPORT_BODY_CHARS - 1)}…`;
@@ -70,12 +85,16 @@ const formatReportBody = (row: SettledChildConversationRow): string => {
 /**
  * After a child Workspace's ConversationResponseEpisode settles to `Answered`
  * or `NeedsAttention`, if the initiating message came from its direct Parent
- * (`human_principal = "workspace:<parentWorkspaceId>"`), deliver an idempotent
- * `SendMessage(kind: "Report")` back to the Parent Workspace.
+ * (`human_principal = "workspace:<parentWorkspaceId>"`), deliver its completion
+ * report as a visible parent conversation turn via `SubmitHumanMessage`
+ * (`humanPrincipal = "workspace:<childWorkspaceId>"`) with a structured
+ * `[Child Report]` body so the parent workspace wakes once to summarize or
+ * proceed.
  *
  * Uses deterministic `messageId` and `commandId` derived from `job.messageId`
- * so retries/replays converge with zero duplicate messages, and `kind: "Report"`
- * does not trigger unsolicited re-evaluation ping-pong loops.
+ * for idempotency across retries/replays, and enforces a strict loop guard:
+ * NEVER re-reports if the settled turn itself was a child report or did not
+ * originate from the child's direct parent.
  */
 export const deliverChildConversationReports = (
   sweepRecords: ReadonlyArray<string>,
@@ -83,7 +102,7 @@ export const deliverChildConversationReports = (
     readonly sql: SqlClient;
     readonly gateway: CommandGatewayService;
     readonly clock: Pick<ClockService, "now">;
-    readonly principal: Principal;
+    readonly principal?: Principal;
   },
 ): Effect.Effect<ReadonlyArray<string>, never, never> =>
   Effect.gen(function* () {
@@ -117,22 +136,27 @@ export const deliverChildConversationReports = (
       if (rowsResult._tag === "Failure") continue;
       const row = rowsResult.success[0];
       if (row === undefined) continue;
-      if (!row.human_principal.startsWith(PARENT_WORKSPACE_PRINCIPAL_PREFIX)) {
+      // Strict loop guard: never re-report a turn that is itself a child report.
+      if (isChildReportBody(row.body_ref)) {
+        continue;
+      }
+      if (!row.human_principal.startsWith(WORKSPACE_PRINCIPAL_PREFIX)) {
         continue;
       }
       const parentWorkspaceId = row.human_principal.slice(
-        PARENT_WORKSPACE_PRINCIPAL_PREFIX.length,
+        WORKSPACE_PRINCIPAL_PREFIX.length,
       ) as WorkspaceId;
+      const childWorkspaceId = row.child_workspace_id as WorkspaceId;
       if (
         row.parent_workspace_id === null ||
-        row.parent_workspace_id !== parentWorkspaceId
+        row.parent_workspace_id !== parentWorkspaceId ||
+        parentWorkspaceId === childWorkspaceId
       ) {
         continue;
       }
       if (row.job_state !== "Answered" && row.job_state !== "NeedsAttention") {
         continue;
       }
-      const childWorkspaceId = row.child_workspace_id as WorkspaceId;
       const projectId = row.project_id as ProjectId;
       const reportMessageId = parse(MessageId)(
         `msg_${newUuid7("child-conversation-report-msg", row.message_id)}`,
@@ -140,23 +164,15 @@ export const deliverChildConversationReports = (
       const reportCommandId = parse(CommandId)(
         `cmd_${newUuid7("child-conversation-report-cmd", row.message_id)}`,
       );
-      const actor = parse(Actor)(String(deps.principal));
-      const plan = sendMessagePlan({
+      const childPrincipal = parse(Principal)(
+        `${WORKSPACE_PRINCIPAL_PREFIX}${childWorkspaceId}`,
+      );
+      const childActor = parse(Actor)(String(childPrincipal));
+      const payload = {
         messageId: reportMessageId,
-        commandId: reportCommandId,
-        projectId,
-        senderWorkspaceId: childWorkspaceId,
-        principal: deps.principal,
-        actor,
-        message: {
-          kind: "Report",
-          recipientWorkspaceId: parentWorkspaceId,
-          bodyRef: formatReportBody(row),
-          correlationId: row.message_id,
-          causationId: row.message_id,
-          urgency: "Normal",
-        },
-      });
+        targetWorkspaceId: parentWorkspaceId,
+        bodyRef: formatReportBody(row),
+      };
       const nowResult = yield* deps.clock.now().pipe(Effect.result);
       const issuedAt =
         nowResult._tag === "Success"
@@ -165,21 +181,37 @@ export const deliverChildConversationReports = (
       const outcome = yield* deps.gateway
         .execute(
           {
-            commandType: "SendMessage",
+            commandType: "SubmitHumanMessage",
             commandId: reportCommandId,
             projectId,
-            actor,
+            actor: childActor,
             issuedAt,
             causationRef: row.message_id,
             correlationRef: row.message_id,
-            payload: plan.payload,
+            payload,
           },
           {
             _tag: "System",
-            principal: deps.principal,
+            principal: childPrincipal,
             causationRef: `child-conversation-report:${row.message_id}`,
           },
-          plan.authority,
+          {
+            _tag: "SubmitHumanMessageAuthority",
+            submissionOrigin: "System",
+            senderWorkspaceId: childWorkspaceId,
+            principal: childPrincipal,
+            commandId: reportCommandId,
+            semanticRequestFingerprint: semanticRequestFingerprint({
+              commandType: "SubmitHumanMessage",
+              projectId,
+              actor: childActor,
+              schemaVersion: "1",
+              payload,
+            }),
+            projectId,
+            targetWorkspaceId: parentWorkspaceId,
+            messageId: reportMessageId,
+          },
         )
         .pipe(Effect.result);
       if (

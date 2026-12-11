@@ -1,4 +1,4 @@
-import { mkdirSync, readdirSync, rmSync } from "node:fs";
+import { lstatSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import type {
@@ -7,7 +7,18 @@ import type {
   ToolRuntimeError,
 } from "@arbor/ports";
 import { Cause, Effect, Exit, Result } from "effect";
+import {
+  isActiveInFlightVerificationRun,
+  registerActiveVerificationRun,
+  unregisterActiveVerificationRun,
+} from "./active-verification-registry.js";
 import { VerificationCommandEnvironmentError } from "./verification-command-environment.js";
+
+export {
+  isActiveInFlightVerificationRun,
+  registerActiveVerificationRun,
+  unregisterActiveVerificationRun,
+};
 
 /** Maximum number of automatic startup retries for an orphaned verification
  * before escalating to human Attention (Domain 02 §4.4 / BE-P1-06). */
@@ -17,14 +28,23 @@ export const shouldAutoRetryOrphanedVerification = (
   priorOrphanRetryCount: number,
 ): boolean => priorOrphanRetryCount < MAX_ORPHAN_VERIFICATION_RETRIES;
 
+/** Grace window preventing orphan sweeps from deleting a newly created
+ * temporary verification copy before it finishes scanning or registers. */
+export const ORPHAN_VERIFICATION_GRACE_WINDOW_MS = 60_000;
+
 const isManagedVerificationRunDirName = (name: string): boolean =>
   name.startsWith("ver_") || name.startsWith("verification-");
 
 /** Remove stale verification run directories under `runtimeDirectory` that do
- * not belong to any currently active verification. Never follows symlinks. */
+ * not belong to any currently active verification, are not in-flight in this
+ * process, and are older than the grace window. Never follows symlinks. */
 export const cleanupOrphanVerificationDirectories = (
   runtimeDirectory: string,
   activeVerificationIds: ReadonlySet<string> = new Set(),
+  options?: {
+    readonly nowMs?: number;
+    readonly graceWindowMs?: number;
+  },
 ): ReadonlyArray<string> => {
   let entries: ReadonlyArray<import("node:fs").Dirent>;
   try {
@@ -34,12 +54,26 @@ export const cleanupOrphanVerificationDirectories = (
     if (code === "ENOENT") return [];
     throw error;
   }
+  const nowMs = options?.nowMs ?? Date.now();
+  const graceWindowMs =
+    options?.graceWindowMs ?? ORPHAN_VERIFICATION_GRACE_WINDOW_MS;
   const removed: string[] = [];
   for (const entry of entries) {
     if (entry.isSymbolicLink() || !entry.isDirectory()) continue;
     if (!isManagedVerificationRunDirName(entry.name)) continue;
     if (activeVerificationIds.has(entry.name)) continue;
-    rmSync(join(runtimeDirectory, entry.name), {
+    if (isActiveInFlightVerificationRun(entry.name)) continue;
+    const targetPath = join(runtimeDirectory, entry.name);
+    if (graceWindowMs > 0) {
+      try {
+        const st = lstatSync(targetPath);
+        if (st.isSymbolicLink() || !st.isDirectory()) continue;
+        if (nowMs - st.mtimeMs < graceWindowMs) continue;
+      } catch {
+        continue;
+      }
+    }
+    rmSync(targetPath, {
       recursive: true,
       force: true,
     });

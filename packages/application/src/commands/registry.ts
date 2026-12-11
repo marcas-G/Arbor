@@ -14,6 +14,7 @@ import type {
   SessionRepositoryService,
   WorkContractRevisionRepositoryService,
   WorkRepositoryService,
+  WorkspacePermissionStoreService,
   WorkspaceRepositoryService,
   WorkspaceResourceActivationStoreService,
   WorkspaceSandboxAuthorizationInitializationPortService,
@@ -67,6 +68,11 @@ export interface CommandExecutionDependencies {
     WorkspaceSandboxAuthorizationStoreService,
     "findCurrent"
   >;
+  readonly workspacePermissions?: Pick<
+    WorkspacePermissionStoreService,
+    "getMode" | "setMode"
+  > &
+    Partial<Pick<WorkspacePermissionStoreService, "listModesByProject">>;
   readonly dataDir?: string;
   readonly isolationMaterializer?: WorkspaceIsolationMaterializer;
   readonly isolationCleaner?: WorkspaceIsolationCleaner;

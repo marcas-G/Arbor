@@ -450,6 +450,9 @@ export const makeSingleWorkspaceCommandHandlerRegistryLive = (
           ...(Option.isSome(workspaceAuthorizations)
             ? { workspaceAuthorizations: workspaceAuthorizations.value }
             : {}),
+          ...(Option.isSome(workspacePermissionsService)
+            ? { workspacePermissions: workspacePermissionsService.value }
+            : {}),
           ...(Option.isSome(activations)
             ? { activations: activations.value }
             : {}),

@@ -8,14 +8,14 @@ import type { SqlClient } from "effect/unstable/sql/SqlClient";
  * the transcript read model a single-table read (human_messages) with no
  * read-time window joins.
  */
-export const RESPONSE_BODY_LIMIT = 4000;
+export const RESPONSE_BODY_LIMIT = 32000;
 
 interface ModelOutputRow {
   readonly payload_json: string;
   readonly entry_kind: string;
 }
 
-/** Bounded, whitespace-normalised aggregation of ModelOutput entries logged
+/** Bounded, Markdown-preserving aggregation of ModelOutput entries logged
  * for the message's claimed execution. Never throws — a missing execution or
  * absent entries yield null (the transcript then shows the turn without a
  * body). */
@@ -50,7 +50,10 @@ export const makeResponseBodyOf =
       for (let index = rows.length - 1; index >= 0; index -= 1) {
         const text = extractText(rows[index]?.payload_json ?? "");
         if (text !== null && text.trim().length > 0) {
-          const normalized = text.replace(/\s+/g, " ").trim();
+          const normalized = text
+            .replaceAll("\r\n", "\n")
+            .replaceAll("\r", "\n")
+            .trim();
           return normalized.length <= RESPONSE_BODY_LIMIT
             ? normalized
             : `${normalized.slice(0, RESPONSE_BODY_LIMIT - 1)}…`;

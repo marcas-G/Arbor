@@ -137,6 +137,7 @@ const SIMPLE_READ_ONLY_EXECUTABLES = new Set([
   "wc",
   "stat",
   "rg",
+  "grep",
   "jq",
   "find",
   "get-childitem",
@@ -144,6 +145,50 @@ const SIMPLE_READ_ONLY_EXECUTABLES = new Set([
   "get-item",
   "select-string",
   "test-path",
+]);
+
+const SAFE_READ_ONLY_GIT_SUBCOMMANDS = new Set([
+  "status",
+  "diff",
+  "log",
+  "show",
+  "rev-parse",
+  "ls-files",
+  "grep",
+]);
+
+const SAFE_GIT_BRANCH_SOLO_FLAGS = new Set([
+  "-a",
+  "--all",
+  "-r",
+  "--remotes",
+  "-v",
+  "-vv",
+  "--verbose",
+  "--show-current",
+  "--merged",
+  "--no-merged",
+  "--abbrev",
+  "--no-abbrev",
+  "--color",
+  "--no-color",
+  "--column",
+  "--no-column",
+  "-l",
+  "--list",
+]);
+
+const SAFE_GIT_BRANCH_VALUE_FLAGS = new Set([
+  "--merged",
+  "--no-merged",
+  "--contains",
+  "--no-contains",
+  "--points-at",
+  "--sort",
+  "--format",
+  "--abbrev",
+  "--color",
+  "--column",
 ]);
 
 const SAFE_TEST_RUNNERS = new Set([
@@ -163,15 +208,6 @@ const SAFE_PKG_SCRIPTS = new Set([
   "typecheck",
   "lint",
   "check",
-]);
-const SAFE_GIT_SUBCOMMANDS = new Set([
-  "status",
-  "diff",
-  "log",
-  "show",
-  "rev-parse",
-  "ls-files",
-  "grep",
 ]);
 
 const SAFE_READ_ONLY_EXACT_PATTERNS: ReadonlyArray<RegExp> = [
@@ -452,6 +488,69 @@ const parseSafeSimpleCommand = (
   return { executable: head.toLowerCase(), args };
 };
 
+const isSafeReadOnlyGitBranch = (
+  branchArgs: ReadonlyArray<string>,
+): boolean => {
+  let sawListFlag = false;
+  for (let i = 0; i < branchArgs.length; i += 1) {
+    const arg = branchArgs[i] as string;
+    if (arg === "--list" || arg === "-l") {
+      sawListFlag = true;
+      continue;
+    }
+    if (SAFE_GIT_BRANCH_SOLO_FLAGS.has(arg)) {
+      continue;
+    }
+    const eq = arg.indexOf("=");
+    if (eq > 0) {
+      const flag = arg.slice(0, eq);
+      if (SAFE_GIT_BRANCH_VALUE_FLAGS.has(flag)) {
+        continue;
+      }
+      return false;
+    }
+    if (SAFE_GIT_BRANCH_VALUE_FLAGS.has(arg)) {
+      const next = branchArgs[i + 1];
+      if (next === undefined || next.startsWith("-")) {
+        return false;
+      }
+      i += 1;
+      continue;
+    }
+    if (arg.startsWith("-")) {
+      return false;
+    }
+    // Positional argument without --list/-l creates a new branch (mutating).
+    if (!sawListFlag) {
+      return false;
+    }
+  }
+  return true;
+};
+
+const isSafeReadOnlyGitCommand = (args: ReadonlyArray<string>): boolean => {
+  const subcommand = args[0];
+  if (subcommand === undefined) return false;
+  if (
+    args.some(
+      (arg) =>
+        arg === "--output" ||
+        arg.startsWith("--output=") ||
+        arg === "--ext-diff" ||
+        arg === "-c" ||
+        arg.startsWith("-c") ||
+        arg === "--config-env" ||
+        arg.startsWith("--config-env="),
+    )
+  ) {
+    return false;
+  }
+  if (subcommand === "branch") {
+    return isSafeReadOnlyGitBranch(args.slice(1));
+  }
+  return SAFE_READ_ONLY_GIT_SUBCOMMANDS.has(subcommand);
+};
+
 const isSafeReadOnlyCommand = (command: string): boolean => {
   if (SAFE_READ_ONLY_EXACT_PATTERNS.some((pattern) => pattern.test(command))) {
     return true;
@@ -459,6 +558,9 @@ const isSafeReadOnlyCommand = (command: string): boolean => {
   const parsed = parseSafeSimpleCommand(command);
   if (parsed === null) return false;
   const { executable, args } = parsed;
+  if (executable === "git") {
+    return isSafeReadOnlyGitCommand(args);
+  }
   if (!SIMPLE_READ_ONLY_EXECUTABLES.has(executable)) return false;
   if (executable === "find") {
     return !args.some((arg) => UNSAFE_FIND_FLAGS.has(arg.toLowerCase()));
@@ -473,25 +575,6 @@ const isSafeLocalBuildOrTestCommand = (command: string): boolean => {
   const parsed = parseSafeSimpleCommand(command);
   if (parsed === null) return false;
   const { executable, args } = parsed;
-  if (executable === "git") {
-    const subcommand = args[0];
-    if (subcommand === undefined || !SAFE_GIT_SUBCOMMANDS.has(subcommand)) {
-      return false;
-    }
-    if (
-      args.some(
-        (arg) =>
-          arg === "--output" ||
-          arg.startsWith("--output=") ||
-          arg === "--ext-diff" ||
-          arg === "-c" ||
-          arg.startsWith("-c"),
-      )
-    ) {
-      return false;
-    }
-    return true;
-  }
   if (SAFE_PKG_MANAGERS.has(executable)) {
     let idx = 0;
     if (args[idx] === "--filter" && args[idx + 1] !== undefined) {
@@ -644,14 +727,7 @@ export const classifyShellCommand = (
     };
   }
 
-  if (isSafeLocalBuildOrTestCommand(normalized)) {
-    return {
-      decision: "Allow",
-      riskTags: ["LocalBuildOrTest"],
-      outboundTargets: [],
-      normalizedPattern,
-    };
-  }
+  const isLocalBuildOrTest = isSafeLocalBuildOrTestCommand(normalized);
 
   if (
     normalizedPattern !== null &&
@@ -661,8 +737,19 @@ export const classifyShellCommand = (
   ) {
     return {
       decision: "Allow",
-      riskTags: inspectOutboundRisk(normalized).riskTags,
+      riskTags: isLocalBuildOrTest
+        ? ["LocalBuildOrTest"]
+        : inspectOutboundRisk(normalized).riskTags,
       outboundTargets: extractOutboundTargets(normalized),
+      normalizedPattern,
+    };
+  }
+
+  if (isLocalBuildOrTest) {
+    return {
+      decision: "RequireApproval",
+      riskTags: ["LocalBuildOrTest"],
+      outboundTargets: [],
       normalizedPattern,
     };
   }

@@ -23,6 +23,7 @@ import type {
   ConversationResponseJobStoreService,
   ExecutionRepositoryError,
   ExecutionRepositoryService,
+  InboxProjectionStoreService,
   ProjectRepositoryError,
   ProjectRepositoryService,
   ProviderDeploymentBreakerService,
@@ -513,6 +514,7 @@ export interface ConversationResponseSweepDependencies {
   readonly responseBodyOf: (
     messageId: string,
   ) => Effect.Effect<string | null, never, never>;
+  readonly inbox?: Pick<InboxProjectionStoreService, "markConsumed">;
   readonly breaker?: ProviderDeploymentBreakerService;
   readonly bindingFingerprint?: string;
   readonly configurationRevision?: string;
@@ -573,6 +575,18 @@ export const runConversationResponseSettlementSweep = (
           expectedState: "Running",
           next,
         });
+        if (dependencies.inbox !== undefined) {
+          yield* dependencies.inbox
+            .markConsumed(job.rootWorkspaceId, `humanmsg:${job.messageId}`)
+            .pipe(
+              Effect.catchTags({
+                InboxProjectionStoreRevisionConflict: () => Effect.void,
+                PersistenceConstraintViolation: () => Effect.void,
+                PersistenceCorruption: () => Effect.void,
+                PersistenceUnavailable: () => Effect.void,
+              }),
+            );
+        }
         records.push(`attention:${job.messageId}`);
         continue;
       }
@@ -640,6 +654,23 @@ export const runConversationResponseSettlementSweep = (
         expectedState: "Running",
         next,
       });
+      if (
+        dependencies.inbox !== undefined &&
+        (next.state._tag === "Answered" ||
+          next.state._tag === "NeedsAttention" ||
+          next.state._tag === "Cancelled")
+      ) {
+        yield* dependencies.inbox
+          .markConsumed(job.rootWorkspaceId, `humanmsg:${job.messageId}`)
+          .pipe(
+            Effect.catchTags({
+              InboxProjectionStoreRevisionConflict: () => Effect.void,
+              PersistenceConstraintViolation: () => Effect.void,
+              PersistenceCorruption: () => Effect.void,
+              PersistenceUnavailable: () => Effect.void,
+            }),
+          );
+      }
       records.push(`${next.state._tag.toLowerCase()}:${job.messageId}`);
     }
     return records;

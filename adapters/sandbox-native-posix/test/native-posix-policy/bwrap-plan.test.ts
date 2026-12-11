@@ -63,12 +63,14 @@ describe("native POSIX sandbox policy plans", () => {
         ]);
       }
     }
-    expect(plan.env).toEqual({
-      PATH: "/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
-      LANG: "C",
-      HOME: "/tmp",
-      TMPDIR: "/tmp",
-    });
+    const safePathSuffix = "/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin";
+    expect(plan.env.PATH).toBeDefined();
+    expect(plan.env.PATH?.endsWith(safePathSuffix)).toBe(true);
+    expect(plan.env.PATH?.includes("/host/bin")).toBe(false);
+    expect(plan.env.LANG).toBe("C");
+    expect(plan.env.HOME).toBe("/tmp");
+    expect(plan.env.TMPDIR).toBe("/tmp");
+    expect(plan.env).not.toHaveProperty("SECRET_KEY");
     expect(plan.requestedLimits).toEqual(policy.limits);
     expect(
       plan.argv.slice(
@@ -249,12 +251,14 @@ describe("native POSIX sandbox policy plans", () => {
         AWS_SECRET_ACCESS_KEY: "secret",
       },
     });
-    expect(plan).toMatchObject({
-      _tag: "Ready",
-      env: { PATH: "/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin" },
-    });
-    if (plan._tag === "Ready")
+    expect(plan._tag).toBe("Ready");
+    if (plan._tag === "Ready") {
+      expect(
+        plan.env.PATH?.endsWith("/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"),
+      ).toBe(true);
+      expect(plan.env.PATH?.includes("/host/bin")).toBe(false);
       expect(plan.env).not.toHaveProperty("AWS_SECRET_ACCESS_KEY");
+    }
   });
 
   it.skipIf(process.platform !== "linux")(

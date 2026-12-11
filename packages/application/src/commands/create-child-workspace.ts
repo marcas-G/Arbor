@@ -2,6 +2,7 @@ import {
   type ContextEpochNumber,
   createSession,
   createWorkspace,
+  DEFAULT_WORKSPACE_PERMISSION_MODE,
   type GrantedWorkspaceSandboxAuthorization,
   MAX_WORKSPACE_DEPTH,
   Principal,
@@ -14,14 +15,19 @@ import {
   type ResponsibilityRevision,
   type ResponsibilityScope,
   type Revision,
+  resolveEffectiveWorkspacePermissionMode,
   type SessionId,
+  type Workspace,
   type WorkspaceId,
   type WorkspaceIsolationRoot,
+  type WorkspacePermissionLineageEntry,
+  type WorkspacePermissionMode,
   type WorkspacePolicy,
   workspaceIsolationTreePath,
 } from "@arbor/domain";
 import type {
   SessionRepositoryService,
+  WorkspacePermissionStoreService,
   WorkspaceRepositoryService,
   WorkspaceResourceActivationStoreService,
   WorkspaceSandboxAuthorizationInitializationPortService,
@@ -104,6 +110,11 @@ export interface CreateChildWorkspaceDependencies {
     WorkspaceSandboxAuthorizationStoreService,
     "findCurrent"
   >;
+  readonly workspacePermissions?: Pick<
+    WorkspacePermissionStoreService,
+    "getMode" | "setMode"
+  > &
+    Partial<Pick<WorkspacePermissionStoreService, "listModesByProject">>;
   readonly clock?: { readonly now: () => Effect.Effect<string> };
   readonly dataDir?: string;
   readonly isolationMaterializer?: WorkspaceIsolationMaterializer;
@@ -501,6 +512,71 @@ export const makeCreateChildWorkspaceHandler = (
             contextEpoch: payload.primarySession.contextEpoch,
           }),
         );
+        if (dependencies.workspacePermissions !== undefined) {
+          const perms = dependencies.workspacePermissions;
+          let inheritedMode: WorkspacePermissionMode =
+            DEFAULT_WORKSPACE_PERMISSION_MODE;
+          if (perms.listModesByProject !== undefined) {
+            const projectModes = yield* perms.listModesByProject(
+              envelope.projectId,
+            );
+            const modeMap = new Map(
+              projectModes.map((record) => [record.workspaceId, record.mode]),
+            );
+            const lineage: WorkspacePermissionLineageEntry[] = [];
+            const visited = new Set<WorkspaceId>();
+            let cursor: WorkspaceId | null = parentWorkspace.workspaceId;
+            let cachedWs: Workspace | undefined = parentWorkspace;
+            while (cursor !== null && !visited.has(cursor)) {
+              visited.add(cursor);
+              let wsEntry: Workspace;
+              if (cachedWs !== undefined) {
+                wsEntry = cachedWs;
+                cachedWs = undefined;
+              } else {
+                const found: Option.Option<Workspace> =
+                  yield* dependencies.workspaces.findById(cursor);
+                if (Option.isNone(found)) break;
+                wsEntry = found.value;
+              }
+              lineage.push({
+                workspaceId: wsEntry.workspaceId,
+                parentWorkspaceId: wsEntry.parentWorkspaceId,
+                mode:
+                  modeMap.get(wsEntry.workspaceId) ??
+                  DEFAULT_WORKSPACE_PERMISSION_MODE,
+              });
+              cursor = wsEntry.parentWorkspaceId;
+            }
+            if (lineage.length > 0) {
+              inheritedMode = resolveEffectiveWorkspacePermissionMode({
+                projectId: envelope.projectId,
+                workspaceId: parentWorkspace.workspaceId,
+                lineage,
+              }).effectiveMode;
+            }
+          } else {
+            const parentModeOpt = yield* perms.getMode(
+              parentWorkspace.workspaceId,
+            );
+            inheritedMode = Option.isSome(parentModeOpt)
+              ? parentModeOpt.value.mode
+              : DEFAULT_WORKSPACE_PERMISSION_MODE;
+          }
+          yield* perms.setMode({
+            record: {
+              workspaceId: payload.workspaceId,
+              projectId: envelope.projectId,
+              mode: inheritedMode,
+              humanLocked: false,
+              revision: 0,
+              updatedAt: envelope.issuedAt,
+              updatedBy: parse(Principal)(String(envelope.actor)),
+              reason: "inherited from parent workspace",
+            },
+            expectedRevision: 0,
+          });
+        }
       }).pipe(Effect.onError(() => cleanupDirectMaterialized));
 
       const initialization =

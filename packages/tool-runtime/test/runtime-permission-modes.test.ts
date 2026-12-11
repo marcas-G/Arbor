@@ -472,8 +472,24 @@ describe("ToolRuntimeLive workspace 3-tier permission modes", () => {
     });
   });
 
-  it("Ask mode allows routine local build, prompts outbound write, and honors active remembered rules", async () => {
+  it("Ask mode auto-allows read-only tools & read-only shell, gates write & build/test/outbound shell, and honors remembered rules", async () => {
     const modes = [modeRecord(parentWorkspaceId, "Ask")];
+    const readTool = await runWithRuntime({ modes, toolName: "read" });
+    expect(readTool.observation._tag).toBe("Success");
+
+    const readOnlyShell = await runWithRuntime({
+      modes,
+      toolName: "shell",
+      argumentsJson: JSON.stringify({
+        command: "git status --short",
+        cwd: { mount: "workspace", path: "." },
+      }),
+    });
+    expect(readOnlyShell.observation._tag).toBe("Success");
+
+    const writeTool = await runWithRuntime({ modes, toolName: "write" });
+    expect(writeTool.observation._tag).toBe("ApprovalRequired");
+
     const testRun = await runWithRuntime({
       modes,
       toolName: "shell",
@@ -482,7 +498,7 @@ describe("ToolRuntimeLive workspace 3-tier permission modes", () => {
         cwd: { mount: "workspace", path: "." },
       }),
     });
-    expect(testRun.observation._tag).toBe("Success");
+    expect(testRun.observation._tag).toBe("ApprovalRequired");
 
     const promptPush = await runWithRuntime({
       modes,

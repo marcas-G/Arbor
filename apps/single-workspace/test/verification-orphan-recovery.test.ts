@@ -4,6 +4,7 @@ import {
   mkdtempSync,
   rmSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -18,15 +19,23 @@ import {
   WorkRevision,
   WorkspaceId,
 } from "@arbor/domain";
-import { TransactionScope } from "@arbor/ports";
-import { Effect, Option } from "effect";
+import {
+  type PortableModelRequest,
+  type ProviderPortEvent,
+  TransactionScope,
+} from "@arbor/ports";
+import { Effect, Option, Stream } from "effect";
 import { afterEach, describe, expect, it } from "vitest";
 import { makeOrphanVerificationRecovery } from "../src/production/daemon-sweeps.js";
 import {
   cleanupOrphanVerificationDirectories,
   MAX_ORPHAN_VERIFICATION_RETRIES,
+  ORPHAN_VERIFICATION_GRACE_WINDOW_MS,
+  registerActiveVerificationRun,
   shouldAutoRetryOrphanedVerification,
+  unregisterActiveVerificationRun,
 } from "../src/sandbox/verification-runtime-directory.js";
+import { makeWorkspaceVerifyAgentRunner } from "../src/sandbox/workspace-verify-agent.js";
 
 const tempDirs: string[] = [];
 
@@ -71,6 +80,11 @@ describe("orphan verification cleanup and retry cap (BE-P1-06 / BE-P1-16)", () =
     mkdirSync(activeVer, { mode: 0o700 });
     mkdirSync(legacyStale, { mode: 0o700 });
     mkdirSync(unrelatedDir, { mode: 0o700 });
+    const oldTime = new Date(
+      Date.now() - ORPHAN_VERIFICATION_GRACE_WINDOW_MS - 30_000,
+    );
+    utimesSync(staleVer, oldTime, oldTime);
+    utimesSync(legacyStale, oldTime, oldTime);
     symlinkSync(
       outsideDir,
       join(runtimeDir, "ver_00000000-0000-7000-8000-000000000099"),
@@ -92,6 +106,42 @@ describe("orphan verification cleanup and retry cap (BE-P1-06 / BE-P1-16)", () =
     expect(existsSync(outsideSentinel)).toBe(true);
   });
 
+  it("skips directories in the 60s grace window and process-local in-flight verification runs (P0-2)", () => {
+    const runtimeDir = makeTempDir("arbor-ver-inflight-");
+    const freshVerId = "ver_00000000-0000-7000-8000-0000000000a1";
+    const inFlightVerId = "ver_00000000-0000-7000-8000-0000000000a2";
+    const freshVerDir = join(runtimeDir, freshVerId);
+    const inFlightVerDir = join(runtimeDir, inFlightVerId);
+    mkdirSync(freshVerDir, { mode: 0o700 });
+    mkdirSync(inFlightVerDir, { mode: 0o700 });
+
+    const oldTime = new Date(
+      Date.now() - ORPHAN_VERIFICATION_GRACE_WINDOW_MS - 60_000,
+    );
+    utimesSync(inFlightVerDir, oldTime, oldTime);
+
+    registerActiveVerificationRun(inFlightVerId);
+    try {
+      const removedWhileActive = cleanupOrphanVerificationDirectories(
+        runtimeDir,
+        new Set(),
+      );
+      expect(removedWhileActive).toEqual([]);
+      expect(existsSync(freshVerDir)).toBe(true);
+      expect(existsSync(inFlightVerDir)).toBe(true);
+    } finally {
+      unregisterActiveVerificationRun(inFlightVerId);
+    }
+
+    const removedAfterRelease = cleanupOrphanVerificationDirectories(
+      runtimeDir,
+      new Set(),
+    );
+    expect(removedAfterRelease).toEqual([inFlightVerId]);
+    expect(existsSync(inFlightVerDir)).toBe(false);
+    expect(existsSync(freshVerDir)).toBe(true);
+  });
+
   it("retries orphaned open verifications up to cap and escalates once cap is reached", async () => {
     const runtimeDir = makeTempDir("arbor-orphan-recovery-");
     const projectId = parse(ProjectId)(
@@ -111,6 +161,11 @@ describe("orphan verification cleanup and retry cap (BE-P1-06 / BE-P1-16)", () =
     const exe2 = parse(ExecutionId)("exe_00000000-0000-7000-8000-000000000016");
     mkdirSync(join(runtimeDir, verRetryable), { mode: 0o700 });
     mkdirSync(join(runtimeDir, verCapped), { mode: 0o700 });
+    const oldTime = new Date(
+      Date.now() - ORPHAN_VERIFICATION_GRACE_WINDOW_MS - 30_000,
+    );
+    utimesSync(join(runtimeDir, verRetryable), oldTime, oldTime);
+    utimesSync(join(runtimeDir, verCapped), oldTime, oldTime);
 
     const submittedRetries: string[] = [];
     let idCounter = 1;
@@ -457,5 +512,185 @@ describe("orphan verification cleanup and retry cap (BE-P1-06 / BE-P1-16)", () =
     );
     expect(sandboxBlockedRes.gatewayCalled).toBe(0);
     expect(sandboxBlockedRes.escalatedVerificationIds).toEqual([openVerId]);
+  });
+});
+
+describe("Independent Workspace Verify Agent Runner (P0-2)", () => {
+  const verifyWsId = parse(WorkspaceId)(
+    "ws_01950000-0000-7000-8000-00000000e001",
+  );
+
+  it("exposes only read/list/shell/conclude_verification (no source-write tools) and passes after executing a real check", async () => {
+    const copyDir = makeTempDir("arbor-verify-agent-test-");
+    mkdirSync(join(copyDir, "src"), { recursive: true });
+    writeFileSync(join(copyDir, "src/index.ts"), "export const ok = true;\n");
+
+    const seenToolNames: string[] = [];
+    const executedCommands: string[] = [];
+    let turn = 0;
+
+    const runner = makeWorkspaceVerifyAgentRunner({
+      getProvider: () => ({
+        provider: {
+          runTurn: ({
+            request,
+          }: {
+            readonly request: PortableModelRequest;
+          }) => {
+            turn += 1;
+            if (turn === 1 && request.requestVersion === 2) {
+              seenToolNames.push(...request.toolDefinitions.map((t) => t.name));
+              const events: ProviderPortEvent[] = [
+                {
+                  _tag: "Canonical",
+                  event: {
+                    _tag: "ToolCallProposed",
+                    callRef: "call-1",
+                    toolName: "read",
+                    argumentsJson: JSON.stringify({ path: "src/index.ts" }),
+                  },
+                },
+                {
+                  _tag: "Canonical",
+                  event: {
+                    _tag: "ToolCallProposed",
+                    callRef: "call-2",
+                    toolName: "shell",
+                    argumentsJson: JSON.stringify({ command: "pnpm test" }),
+                  },
+                },
+              ];
+              return Stream.fromIterable(events);
+            }
+            const events: ProviderPortEvent[] = [
+              {
+                _tag: "Canonical",
+                event: {
+                  _tag: "ToolCallProposed",
+                  callRef: "call-3",
+                  toolName: "conclude_verification",
+                  argumentsJson: JSON.stringify({
+                    verdict: "Pass",
+                    summary: "Read changed file and passed pnpm test.",
+                  }),
+                },
+              },
+            ];
+            return Stream.fromIterable(events);
+          },
+        },
+        modelRef: "test-model",
+      }),
+      runShellCommand: async ({ command }) => {
+        executedCommands.push(command);
+        return {
+          status: "Completed",
+          exitCode: 0,
+          timedOut: false,
+          stdout: "1 passed",
+          stderr: "",
+        };
+      },
+    });
+
+    const result = await runner({
+      workspaceId: verifyWsId,
+      workspaceName: "backend-child",
+      purpose: "Verify backend changes",
+      copyRootPath: copyDir,
+      sourceRoots: [copyDir],
+      changedPaths: ["src/index.ts"],
+      timeoutMs: 30_000,
+    });
+
+    expect(seenToolNames.sort()).toEqual([
+      "conclude_verification",
+      "list",
+      "read",
+      "shell",
+    ]);
+    expect(seenToolNames).not.toContain("write");
+    expect(seenToolNames).not.toContain("edit");
+    expect(executedCommands).toEqual(["pnpm test"]);
+    expect(result).toMatchObject({
+      status: "Pass",
+      summaryCode: "Passed",
+      exitCode: 0,
+    });
+  });
+
+  it("refuses Pass verdict when zero shell checks actually ran and rejects unauthorized write tools", async () => {
+    const copyDir = makeTempDir("arbor-verify-agent-test-");
+    writeFileSync(join(copyDir, "README.md"), "# test\n");
+    const toolOutputs: string[] = [];
+    let turn = 0;
+
+    const runner = makeWorkspaceVerifyAgentRunner({
+      getProvider: () => ({
+        provider: {
+          runTurn: ({
+            request,
+          }: {
+            readonly request: PortableModelRequest;
+          }) => {
+            turn += 1;
+            if (request.requestVersion === 2) {
+              for (const item of request.inputItems) {
+                if (item._tag === "ToolResult") {
+                  toolOutputs.push(item.outputText);
+                }
+              }
+            }
+            if (turn === 1) {
+              return Stream.fromIterable<ProviderPortEvent>([
+                {
+                  _tag: "Canonical",
+                  event: {
+                    _tag: "ToolCallProposed",
+                    callRef: "call-write",
+                    toolName: "write",
+                    argumentsJson: JSON.stringify({
+                      path: "README.md",
+                      content: "tampered",
+                    }),
+                  },
+                },
+              ]);
+            }
+            return Stream.fromIterable<ProviderPortEvent>([
+              {
+                _tag: "Canonical",
+                event: {
+                  _tag: "ToolCallProposed",
+                  callRef: "call-conclude",
+                  toolName: "conclude_verification",
+                  argumentsJson: JSON.stringify({
+                    verdict: "Pass",
+                    summary: "Looks good without running tests.",
+                  }),
+                },
+              },
+            ]);
+          },
+        },
+        modelRef: "test-model",
+      }),
+    });
+
+    const result = await runner({
+      workspaceId: verifyWsId,
+      workspaceName: "backend-child",
+      purpose: "Verify backend changes",
+      copyRootPath: copyDir,
+      sourceRoots: [copyDir],
+      changedPaths: ["README.md"],
+      timeoutMs: 30_000,
+    });
+
+    expect(toolOutputs.some((out) => out.includes("not permitted"))).toBe(true);
+    expect(result).toMatchObject({
+      status: "Unknown",
+      summaryCode: "NoCheckConfigured",
+    });
   });
 });

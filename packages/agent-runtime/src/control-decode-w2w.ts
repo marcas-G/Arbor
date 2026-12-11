@@ -5,6 +5,7 @@ import {
   type W2WGuideMode,
   type W2WReviewDecision,
   WorkId,
+  WorkspaceId,
 } from "@arbor/domain";
 import type { ToolInvocation } from "@arbor/model-context";
 import { Effect } from "effect";
@@ -259,6 +260,46 @@ export const decodeCancelChildWorkControl = (
         ...(object.retireWorkspace === undefined
           ? {}
           : { retireWorkspace: object.retireWorkspace }),
+      },
+    };
+  });
+
+export const decodeMergeChildControl = (
+  invocation: ToolInvocation,
+  object: Record<string, unknown>,
+): Effect.Effect<ControlToolInvocation, ControlToolDecodeError> =>
+  Effect.gen(function* () {
+    if (
+      !hasOnlyControlFields(object, ["childWorkspaceId", "allowOutOfScope"]) ||
+      typeof object.childWorkspaceId !== "string" ||
+      object.childWorkspaceId.length === 0 ||
+      (object.allowOutOfScope !== undefined &&
+        typeof object.allowOutOfScope !== "boolean")
+    ) {
+      return yield* invalidControlArguments(
+        invocation.toolName,
+        "merge_child requires childWorkspaceId (ws_...) and optional boolean allowOutOfScope",
+      );
+    }
+    const childWorkspaceId = parseControlField(
+      invocation.toolName,
+      parse(WorkspaceId),
+      object.childWorkspaceId,
+    );
+    if (childWorkspaceId === null) {
+      return yield* invalidControlArguments(
+        invocation.toolName,
+        "merge_child childWorkspaceId is malformed",
+      );
+    }
+    return {
+      invocation,
+      action: {
+        _tag: "MergeChild",
+        childWorkspaceId,
+        ...(object.allowOutOfScope === undefined
+          ? {}
+          : { allowOutOfScope: object.allowOutOfScope }),
       },
     };
   });

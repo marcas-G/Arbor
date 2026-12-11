@@ -180,6 +180,27 @@ export const makeSubmitHumanMessageHandler = (
             );
             if (isDirectChild) {
               humanPrincipal = context.principal;
+            } else if (
+              context._tag === "System" &&
+              context.causationRef?.startsWith("child-conversation-report:") ===
+                true &&
+              payload.bodyRef.trimStart().startsWith("[Child Report]") &&
+              envelope.resolvedAuthority?._tag ===
+                "SubmitHumanMessageAuthority" &&
+              envelope.resolvedAuthority.submissionOrigin === "System" &&
+              envelope.resolvedAuthority.senderWorkspaceId === senderWorkspaceId
+            ) {
+              // Internal System delivery of a child workspace's completion
+              // report into its direct parent's visible conversation stream.
+              const isReportingToDirectParent =
+                yield* dependencies.isDirectChildOf(
+                  envelope.projectId,
+                  targetWorkspaceId,
+                  senderWorkspaceId,
+                );
+              if (isReportingToDirectParent) {
+                humanPrincipal = context.principal;
+              }
             }
           }
         }

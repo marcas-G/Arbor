@@ -1,11 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import {
-  WorkspaceIdSchema,
-  type WorkspaceMergeToParentRes,
-  type WorkspaceVerifyRes,
-} from "@arbor/api-contracts";
+import { WorkspaceIdSchema } from "@arbor/api-contracts";
 import { newUuid7 } from "@arbor/application";
 import {
   ExecutionId,
@@ -30,16 +26,28 @@ import { createVerificationInputCopy } from "@arbor/sandbox-local";
 import { Effect, Exit, Layer, Option, Schema } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { makeDaemonWorkspaceDiffProvider } from "../runtime/work-diff-provider.js";
+import { loadAncestorWorkspaceTreePaths } from "../sandbox/dependency-overlays.js";
 import {
   ensureVerificationRuntimeParentDirectory,
+  registerActiveVerificationRun,
   resolveVerificationRuntimeDirectory,
+  unregisterActiveVerificationRun,
 } from "../sandbox/verification-runtime-directory.js";
 import {
-  buildChildChangesetForAcceptance,
   computeChildChangesetForWorkspace,
-  makeProductionChangesetMergePort,
   resolveWorkspaceTreePath,
 } from "../sandbox/workspace-isolation-materializer.js";
+import { mergeChildWorkspaceToParent } from "../sandbox/workspace-merge-service.js";
+import type {
+  WorkspaceVerifyAgentResult,
+  WorkspaceVerifyAgentRunner,
+  WorkspaceVerifySummaryCode,
+} from "../sandbox/workspace-verify-agent.js";
+import {
+  loadWorkspaceVerifyReport,
+  saveWorkspaceVerifyReport,
+  type WorkspaceVerifyReport,
+} from "../sandbox/workspace-verify-report-store.js";
 import { resolveVerificationRuntimeDirectory as resolveRuntimeContextVerificationDir } from "../settings/runtime-context.js";
 import { makeProblem } from "./errors.js";
 import { sendMethodNotAllowed } from "./http-standards.js";
@@ -58,7 +66,14 @@ import {
   type WorkspaceVerifyCommandRunner,
 } from "./v1-workspace-verify-sandbox.js";
 
-export type { WorkspaceVerifyCommandResult, WorkspaceVerifyCommandRunner };
+export type {
+  WorkspaceVerifyAgentResult,
+  WorkspaceVerifyAgentRunner,
+  WorkspaceVerifyCommandResult,
+  WorkspaceVerifyCommandRunner,
+  WorkspaceVerifyReport,
+  WorkspaceVerifySummaryCode,
+};
 
 const MERGE_TO_PARENT_PATTERN =
   /^\/api\/v1\/workspaces\/([^/]+)\/merge-to-parent$/u;
@@ -69,12 +84,30 @@ const MAX_VERIFY_TIMEOUT_MS = 120_000;
 const MAX_VERIFY_COMMAND_LENGTH = 2000;
 const MAX_VERIFY_OUTPUT_CHARS = 16_000;
 
-const defaultVerifyCache = new Map<string, WorkspaceVerifyRes>();
-
 const clipOutput = (text: string): string => {
   const trimmed = text.trim();
   if (trimmed.length <= MAX_VERIFY_OUTPUT_CHARS) return trimmed;
   return `${trimmed.slice(0, MAX_VERIFY_OUTPUT_CHARS)}\n...[output truncated]`;
+};
+
+const loadVerifyReport = (
+  workspaceId: WorkspaceId,
+  config: V1TransportConfig,
+): WorkspaceVerifyReport | undefined =>
+  loadWorkspaceVerifyReport(workspaceId, {
+    databaseFile: config.databaseFile,
+    cache: config.workspaceVerifyCache,
+  });
+
+const saveVerifyReport = (
+  workspaceId: WorkspaceId,
+  report: WorkspaceVerifyReport,
+  config: V1TransportConfig,
+): void => {
+  saveWorkspaceVerifyReport(workspaceId, report, {
+    databaseFile: config.databaseFile,
+    cache: config.workspaceVerifyCache,
+  });
 };
 
 export const isWorkspaceMergeToParentRoute = (path: string): boolean =>
@@ -135,112 +168,62 @@ const handleMergeToParent = async (
     return;
   }
 
-  const childOpt = await Effect.runPromise(
-    deps.tx.transact(deps.workspaces.findById(workspaceId)),
-  );
-  if (Option.isNone(childOpt)) {
-    sendProblem(
-      response,
-      makeProblem("workspace/not-found", "not-found", "non-retryable", {
-        workspaceId,
-      }),
-    );
-    return;
-  }
-  const child = childOpt.value;
-  if (child.lifecycle !== "Active") {
-    sendProblem(
-      response,
-      makeProblem("workspace/not-active", "conflict", "non-retryable", {
-        workspaceId,
-        lifecycle: child.lifecycle,
-      }),
-    );
-    return;
-  }
-  if (child.parentWorkspaceId === null) {
-    sendProblem(
-      response,
-      makeProblem("workspace/not-child", "invalid-request", "non-retryable", {
-        workspaceId,
-        detail: "Root Workspace cannot merge to a parent Workspace",
-      }),
-    );
-    return;
-  }
-  const hasIsolatedRoot =
-    child.isolationRoot?._tag === "IsolatedGitWorktree" ||
-    child.isolationRoot?._tag === "IsolatedSnapshotCopy";
-  if (!hasIsolatedRoot) {
-    sendProblem(
-      response,
-      makeProblem("workspace/not-isolated", "conflict", "non-retryable", {
-        workspaceId,
-        detail: "Child Workspace does not have an isolated execution root",
-      }),
-    );
-    return;
-  }
-
-  const changeset = await Effect.runPromise(
-    buildChildChangesetForAcceptance({
-      childWorkspaceId: workspaceId,
-      tx: deps.tx,
-      workspaces: deps.workspaces,
-      blobs: config.blobs,
-    }),
-  );
-
-  if (changeset === undefined || changeset.changedPaths.length === 0) {
-    const emptyBody: WorkspaceMergeToParentRes = {
-      status: "Empty",
-      changedPaths: [],
-      outOfScopePaths: [],
-      stagedConflictPaths: [],
-    };
-    sendJson(response, 200, { ok: true, status: 200, body: emptyBody });
-    return;
-  }
-
-  if (!changeset.withinResponsibilityScope && !allowOutOfScope) {
-    const outOfScopeBody: WorkspaceMergeToParentRes = {
-      status: "OutOfScope",
-      changedPaths: changeset.changedPaths,
-      outOfScopePaths: changeset.outOfScopePaths,
-      stagedConflictPaths: [],
-    };
-    sendJson(response, 200, { ok: true, status: 200, body: outOfScopeBody });
-    return;
-  }
-
-  const mergePort = makeProductionChangesetMergePort({
+  const outcome = await mergeChildWorkspaceToParent({
+    childWorkspaceId: workspaceId,
+    allowOutOfScope,
     workspaces: deps.workspaces,
+    tx: deps.tx,
+    blobs: config.blobs,
+    sql: config.sql,
   });
-  const outcome = await Effect.runPromise(
-    deps.tx.transact(
-      mergePort.applyChangeset({
-        childWorkspaceId: workspaceId,
-        parentWorkspaceId: child.parentWorkspaceId,
-        changeset,
-      }),
-    ),
-  );
 
-  const resultBody: WorkspaceMergeToParentRes =
-    outcome._tag === "Merged"
-      ? {
-          status: "Merged",
-          changedPaths: changeset.changedPaths,
-          outOfScopePaths: changeset.outOfScopePaths,
-          stagedConflictPaths: [],
-        }
-      : {
-          status: "Staged",
-          changedPaths: changeset.changedPaths,
-          outOfScopePaths: changeset.outOfScopePaths,
-          stagedConflictPaths: outcome.conflictedPaths,
-        };
-  sendJson(response, 200, { ok: true, status: 200, body: resultBody });
+  if (!outcome.ok) {
+    switch (outcome.error._tag) {
+      case "NotFound":
+        sendProblem(
+          response,
+          makeProblem("workspace/not-found", "not-found", "non-retryable", {
+            workspaceId,
+          }),
+        );
+        return;
+      case "NotActive":
+        sendProblem(
+          response,
+          makeProblem("workspace/not-active", "conflict", "non-retryable", {
+            workspaceId,
+            lifecycle: outcome.error.lifecycle,
+          }),
+        );
+        return;
+      case "NotChild":
+      case "NotDirectChild":
+        sendProblem(
+          response,
+          makeProblem(
+            "workspace/not-child",
+            "invalid-request",
+            "non-retryable",
+            {
+              workspaceId,
+              detail: "Root Workspace cannot merge to a parent Workspace",
+            },
+          ),
+        );
+        return;
+      case "NotIsolated":
+        sendProblem(
+          response,
+          makeProblem("workspace/not-isolated", "conflict", "non-retryable", {
+            workspaceId,
+            detail: "Child Workspace does not have an isolated execution root",
+          }),
+        );
+        return;
+    }
+  }
+
+  sendJson(response, 200, { ok: true, status: 200, body: outcome.result });
 };
 
 const resolveVerifyRuntimeDir = (config: V1TransportConfig): string => {
@@ -280,11 +263,11 @@ const handleReadWorkspaceCheckReport = async (
       return;
     }
   }
-  const cache = config.workspaceVerifyCache ?? defaultVerifyCache;
-  const cached = cache.get(workspaceId);
-  const body: WorkspaceVerifyRes = cached ?? {
+  const cached = loadVerifyReport(workspaceId, config);
+  const body: WorkspaceVerifyReport = cached ?? {
     workspaceId,
     status: "Unknown",
+    summaryCode: "NotRun",
     command: null,
     exitCode: null,
     summary: "No verification has been run for this workspace yet.",
@@ -310,8 +293,27 @@ const handleRunWorkspaceCheck = async (
   if (!bodyRead.ok) return;
   const rawBody = (bodyRead.body ?? {}) as {
     readonly command?: unknown;
+    readonly mode?: unknown;
     readonly timeoutMs?: unknown;
   };
+  let requestedMode: "agent" | "command" | undefined;
+  if (rawBody.mode !== undefined && rawBody.mode !== null) {
+    if (rawBody.mode !== "agent" && rawBody.mode !== "command") {
+      sendProblem(
+        response,
+        makeProblem(
+          "transport/invalid-request",
+          "validation",
+          "non-retryable",
+          {
+            detail: 'mode must be "agent" or "command"',
+          },
+        ),
+      );
+      return;
+    }
+    requestedMode = rawBody.mode;
+  }
   let requestedCommand: string | null = null;
   if (rawBody.command !== undefined && rawBody.command !== null) {
     if (
@@ -334,6 +336,12 @@ const handleRunWorkspaceCheck = async (
     }
     requestedCommand = rawBody.command.trim();
   }
+  const effectiveMode: "agent" | "command" =
+    requestedMode === "agent"
+      ? "agent"
+      : requestedCommand !== null
+        ? "command"
+        : "agent";
   const timeoutMs =
     typeof rawBody.timeoutMs === "number" &&
     Number.isFinite(rawBody.timeoutMs) &&
@@ -400,6 +408,22 @@ const handleRunWorkspaceCheck = async (
     changedPaths = diff?.files.map((f) => f.path) ?? [];
   }
 
+  const ancestorSourceRoots =
+    workspace.parentWorkspaceId !== null
+      ? await Effect.runPromise(
+          deps.tx
+            .transact(
+              loadAncestorWorkspaceTreePaths(deps.workspaces, workspace),
+            )
+            .pipe(
+              Effect.catchTag("TransactionOperationalFailure", () =>
+                Effect.succeed([]),
+              ),
+            ),
+        )
+      : [];
+  const sourceRoots = [treePath, ...ancestorSourceRoots];
+
   const runtimeDirectory = resolveVerifyRuntimeDir(config);
   ensureVerificationRuntimeParentDirectory(runtimeDirectory);
   const runSeed = `${workspaceId}:${randomUUID()}`;
@@ -420,8 +444,10 @@ const handleRunWorkspaceCheck = async (
   };
 
   const checkedAt = new Date().toISOString();
-  let report: WorkspaceVerifyRes;
+  const verificationRunId = String(binding.verificationId);
+  let report: WorkspaceVerifyReport;
   let copy: Awaited<ReturnType<typeof createVerificationInputCopy>> | undefined;
+  registerActiveVerificationRun(verificationRunId);
   try {
     copy = await createVerificationInputCopy({
       sourceDirectory: treePath,
@@ -429,56 +455,73 @@ const handleRunWorkspaceCheck = async (
       binding,
     });
 
-    if (requestedCommand === null) {
-      const stillCurrent = await copy.sourceIsCurrent();
-      report = stillCurrent
-        ? {
-            workspaceId,
-            status: "Pass",
-            command: null,
-            exitCode: 0,
-            summary:
+    if (effectiveMode === "agent") {
+      const agentResult =
+        config.workspaceVerifyAgentRunner !== undefined
+          ? await config.workspaceVerifyAgentRunner({
+              workspaceId,
+              workspaceName: workspace.name,
+              purpose: workspace.responsibilityDefinition.purpose,
+              copyRootPath: copy.rootPath,
+              sourceRoots,
+              changedPaths,
+              timeoutMs,
+            })
+          : null;
+      if (agentResult !== null) {
+        report = {
+          workspaceId,
+          status: agentResult.status,
+          summaryCode: agentResult.summaryCode,
+          mode: "agent",
+          command: null,
+          exitCode: agentResult.exitCode ?? null,
+          summary: agentResult.summary,
+          output: clipOutput(agentResult.output),
+          changedPaths,
+          checkedAt,
+        };
+      } else {
+        report = {
+          workspaceId,
+          status: "Unknown",
+          summaryCode: "NoCheckConfigured",
+          mode: "agent",
+          command: null,
+          exitCode: null,
+          summary:
+            "No verification command or independent verifier agent is configured; no checks were executed.",
+          output: clipOutput(
+            [
+              `Snapshot digest: ${copy.inputDigest}`,
               changedPaths.length === 0
-                ? "Isolated temporary-copy snapshot check passed (clean workspace, no changes detected)."
-                : `Isolated temporary-copy snapshot check passed (${changedPaths.length} changed file(s) verified without live mutations).`,
-            output: clipOutput(
-              [
-                `Snapshot digest: ${copy.inputDigest}`,
-                changedPaths.length === 0
-                  ? "Changed files: none"
-                  : `Changed files (${changedPaths.length}):\n${changedPaths.map((p) => `- ${p}`).join("\n")}`,
-              ].join("\n"),
-            ),
-            changedPaths,
-            checkedAt,
-          }
-        : {
-            workspaceId,
-            status: "Unknown",
-            command: null,
-            exitCode: null,
-            summary:
-              "Workspace files changed concurrently during isolated snapshot verification; rerun verification when idle.",
-            output: `Snapshot digest: ${copy.inputDigest}`,
-            changedPaths,
-            checkedAt,
-          };
+                ? "Changed files: none"
+                : `Changed files (${changedPaths.length}):\n${changedPaths.map((p) => `- ${p}`).join("\n")}`,
+            ].join("\n"),
+          ),
+          changedPaths,
+          checkedAt,
+        };
+      }
     } else {
+      const command = requestedCommand as string;
       const runResult: WorkspaceVerifyCommandResult =
         config.workspaceVerifyCommandRunner !== undefined
           ? await config.workspaceVerifyCommandRunner({
               workspaceId,
               copyRootPath: copy.rootPath,
-              command: requestedCommand,
+              command,
               timeoutMs,
+              sourceRoots,
             })
           : config.sandboxProcessPort !== undefined
             ? await runCommandInSandboxCopy({
                 sandboxProcessPort: config.sandboxProcessPort,
                 workspaceId,
                 copyRootPath: copy.rootPath,
-                command: requestedCommand,
+                command,
                 timeoutMs,
+                sourceRoots,
               })
             : {
                 status: "Unavailable",
@@ -499,7 +542,9 @@ const handleRunWorkspaceCheck = async (
         report = {
           workspaceId,
           status: "Unknown",
-          command: requestedCommand,
+          summaryCode: "Unavailable",
+          mode: "command",
+          command,
           exitCode: null,
           summary:
             runResult.reason ??
@@ -512,7 +557,9 @@ const handleRunWorkspaceCheck = async (
         report = {
           workspaceId,
           status: "Fail",
-          command: requestedCommand,
+          summaryCode: "Timeout",
+          mode: "command",
+          command,
           exitCode: runResult.exitCode,
           summary: `Verification command timed out after ${timeoutMs}ms.`,
           output: combinedOutput,
@@ -523,7 +570,9 @@ const handleRunWorkspaceCheck = async (
         report = {
           workspaceId,
           status: "Pass",
-          command: requestedCommand,
+          summaryCode: "Passed",
+          mode: "command",
+          command,
           exitCode: 0,
           summary: `Verification command passed in isolated temporary copy (${changedPaths.length} changed file(s)).`,
           output: combinedOutput,
@@ -534,7 +583,9 @@ const handleRunWorkspaceCheck = async (
         report = {
           workspaceId,
           status: "Fail",
-          command: requestedCommand,
+          summaryCode: "Failed",
+          mode: "command",
+          command,
           exitCode: runResult.exitCode,
           summary: `Verification command failed with exit code ${String(runResult.exitCode)}.`,
           output: combinedOutput,
@@ -547,6 +598,8 @@ const handleRunWorkspaceCheck = async (
     report = {
       workspaceId,
       status: "Unknown",
+      summaryCode: "PreparationFailed",
+      mode: effectiveMode,
       command: requestedCommand,
       exitCode: null,
       summary: `Isolated temporary-copy preparation failed: ${error instanceof Error ? error.message : String(error)}`,
@@ -558,10 +611,10 @@ const handleRunWorkspaceCheck = async (
     if (copy !== undefined) {
       await copy.dispose().catch(() => undefined);
     }
+    unregisterActiveVerificationRun(verificationRunId);
   }
 
-  const cache = config.workspaceVerifyCache ?? defaultVerifyCache;
-  cache.set(workspaceId, report);
+  saveVerifyReport(workspaceId, report, config);
   sendJson(response, 200, { ok: true, status: 200, body: report });
 };
 

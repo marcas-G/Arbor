@@ -252,6 +252,7 @@ export const makeControlToolRegistry = (
     "core.control.guide-child": "GuideChild",
     "core.control.review-delivery": "ReviewDelivery",
     "core.control.cancel-child-work": "CancelChildWork",
+    "core.control.merge-child": "MergeChild",
     "core.control.escalate": "Escalate",
     "core.control.ask-question": "AskQuestion",
   };

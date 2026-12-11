@@ -545,7 +545,7 @@ describe("S-04: 24 KB head+tail valid JSON + full ArtifactService + line numbers
             toolName: "shell",
             toolVersion: def.version,
             argumentsJson: JSON.stringify({
-              command: "pnpm test",
+              command: "git status",
               cwd: { mount: "workspace", path: "." },
             }),
             approvalId: null,
@@ -600,33 +600,38 @@ describe("3.3: shell-risk-classifier bypasses, Ask false positives, and Verifier
     ).toBe("Allow");
   });
 
-  it("allows common safe read-only and test commands in Ask mode without false positives", () => {
+  it("allows strictly read-only shell commands in Ask mode and gates build/test/mutating commands", () => {
     for (const command of [
-      "npm run test",
-      "pnpm run test",
-      "pnpm run build",
+      "git status --short",
+      "git branch -a",
+      "git show HEAD",
+      "git rev-parse HEAD",
       'rg "pattern" src/',
+      'grep -n "pattern" src/index.ts',
       "jq '.name' package.json",
       'find src -name "*.ts"',
-      'pytest -k "foo"',
-      "CI=1 pnpm test",
-      "NODE_ENV=test npx vitest run",
     ]) {
       expect(
         classifyShellCommand(command, { mode: "Ask" }).decision,
         command,
       ).toBe("Allow");
     }
-    expect(
-      classifyShellCommand("find . -delete", { mode: "Ask" }).decision,
-    ).toBe("RequireApproval");
-    expect(
-      classifyShellCommand("find . -exec rm {} ;", { mode: "Ask" }).decision,
-    ).toBe("RequireApproval");
-    expect(
-      classifyShellCommand("LD_PRELOAD=/tmp/x.so pnpm test", { mode: "Ask" })
-        .decision,
-    ).toBe("RequireApproval");
+    for (const command of [
+      "npm run test",
+      "pnpm run test",
+      "pnpm run build",
+      'pytest -k "foo"',
+      "CI=1 pnpm test",
+      "NODE_ENV=test npx vitest run",
+      "find . -delete",
+      "find . -exec rm {} ;",
+      "LD_PRELOAD=/tmp/x.so pnpm test",
+    ]) {
+      expect(
+        classifyShellCommand(command, { mode: "Ask" }).decision,
+        command,
+      ).toBe("RequireApproval");
+    }
   });
 
   it("exempts Independent Verifier from manual approval on piped/local test shell commands but not outbound writes", async () => {

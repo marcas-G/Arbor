@@ -140,6 +140,23 @@ export const CANCEL_CHILD_WORK_SCHEMA = JSON.stringify({
   required: ["targetWorkspaceRef", "reason"],
 });
 
+export const MERGE_CHILD_SCHEMA = JSON.stringify({
+  type: "object",
+  additionalProperties: false,
+  properties: {
+    childWorkspaceId: {
+      type: "string",
+      pattern: "^ws_",
+      description: "Direct child WorkspaceId (ws_...) to merge into Parent.",
+    },
+    allowOutOfScope: {
+      type: "boolean",
+      description: "Optional: allow out-of-scope child changes.",
+    },
+  },
+  required: ["childWorkspaceId"],
+});
+
 export const ESCALATE_SCHEMA = JSON.stringify({
   type: "object",
   additionalProperties: false,

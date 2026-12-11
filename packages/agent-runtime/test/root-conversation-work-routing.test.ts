@@ -9,9 +9,9 @@ import {
 describe("RootConversation unified execution and child delegation guidance", () => {
   it("instructs direct execution in conversation and scopes assign_work to child workspaces", () => {
     const guidance = GENERIC_INSTRUCTION_ASSETS.rootConversationAction;
-    expect(guidance.revision).toBe(9);
+    expect(guidance.revision).toBe(10);
     expect(guidance.contentRef).toBe(
-      "prompt:root-conversation:goal-placement:v9",
+      "prompt:root-conversation:goal-placement:v10",
     );
     expect(guidance.text).toContain(
       "Execute exploration, file edits, shell commands, and verification directly in this conversation turn",
@@ -28,6 +28,10 @@ describe("RootConversation unified execution and child delegation guidance", () 
     expect(guidance.text).toContain(
       "keeping criteria independently verifiable",
     );
+    expect(guidance.text).toContain(
+      "do NOT dump a large repository into 1–2 giant catch-all child Workspaces",
+    );
+    expect(guidance.text).toContain("merge_child");
   });
 
   it("explains that assign_work is for direct child Workspace delegation", () => {

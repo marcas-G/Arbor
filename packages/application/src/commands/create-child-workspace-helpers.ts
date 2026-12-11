@@ -147,26 +147,82 @@ export const isResponsibilityScopeWithinCeiling = (
   return true;
 };
 
+const SAFE_SCOPE_GLOB_CHAR = /^[A-Za-z0-9._*?/@+-]+$/u;
+
+const unwrapQuotes = (raw: string): string => {
+  let value = raw.trim();
+  while (
+    value.length >= 2 &&
+    ((value.startsWith("`") && value.endsWith("`")) ||
+      (value.startsWith('"') && value.endsWith('"')) ||
+      (value.startsWith("'") && value.endsWith("'")))
+  ) {
+    value = value.slice(1, -1).trim();
+  }
+  return value;
+};
+
+const stripScopeCommentary = (raw: string): string => {
+  const value = unwrapQuotes(raw);
+  let cutIndex = value.length;
+  for (const marker of ["(", "（", " — ", " – ", " -- ", " - ", ": "]) {
+    const idx = value.indexOf(marker);
+    if (idx >= 0 && idx < cutIndex) {
+      cutIndex = idx;
+    }
+  }
+  return unwrapQuotes(value.slice(0, cutIndex));
+};
+
+const extractCleanScopePath = (rawPiece: string): string | null => {
+  let value = unwrapQuotes(rawPiece);
+  if (value.length === 0) return null;
+  if (/\s/u.test(value)) {
+    const firstToken = value.split(/\s+/u)[0] ?? "";
+    if (!firstToken.includes("/") && !firstToken.includes("*")) {
+      return null;
+    }
+    value = firstToken;
+  }
+  const normalized = normalizeScopeGlob(value);
+  if (normalized === null || !SAFE_SCOPE_GLOB_CHAR.test(normalized)) {
+    return null;
+  }
+  return normalized;
+};
+
 export const deriveScopeFromIncludes = (
   includes: ReadonlyArray<string>,
 ): ResponsibilityScope | undefined => {
   const globs: string[] = [];
   for (const raw of includes) {
-    const trimmed = raw
-      .trim()
-      .replaceAll("\\", "/")
-      .replace(/^\.?\//u, "")
-      .replace(/\/+$/u, "");
-    if (trimmed.length === 0 || trimmed === "." || trimmed.includes("..")) {
-      continue;
-    }
-    if (trimmed.includes("*")) {
-      globs.push(trimmed);
-    } else {
-      globs.push(trimmed);
-      const lastSegment = trimmed.split("/").at(-1) ?? "";
-      if (!lastSegment.includes(".")) {
-        globs.push(`${trimmed}/**`);
+    const stripped = stripScopeCommentary(raw);
+    if (stripped.length === 0) continue;
+    const pieces = stripped.split(",");
+    let lastDir = "";
+    for (const piece of pieces) {
+      let cleaned = extractCleanScopePath(piece);
+      if (cleaned === null) continue;
+      if (
+        !cleaned.includes("/") &&
+        lastDir.length > 0 &&
+        (cleaned.includes(".") || cleaned.includes("*"))
+      ) {
+        cleaned = `${lastDir}/${cleaned}`;
+      } else if (cleaned.includes("/")) {
+        const dirCandidate = cleaned.slice(0, cleaned.lastIndexOf("/"));
+        if (!dirCandidate.includes("*")) {
+          lastDir = dirCandidate;
+        }
+      }
+      if (cleaned.includes("*")) {
+        globs.push(cleaned);
+      } else {
+        globs.push(cleaned);
+        const lastSegment = cleaned.split("/").at(-1) ?? "";
+        if (!lastSegment.includes(".")) {
+          globs.push(`${cleaned}/**`);
+        }
       }
     }
   }
@@ -305,9 +361,8 @@ export const resolveEffectiveResourceBoundary = (input: {
   readonly isolationTreePath: string | undefined;
 }): ResourceBoundary => {
   if (
-    input.hasDelegation ||
-    input.hasPayloadIsolationRoot ||
-    input.isolationTreePath === undefined
+    input.isolationTreePath === undefined ||
+    input.isolationTreePath.length === 0
   ) {
     return input.resourceBoundary;
   }
