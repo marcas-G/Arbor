@@ -13,6 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   makeWorkspacePolicy,
+  networkBrokerControlsV2ForMode,
   ProjectId,
   parse,
   ResourceBoundaryRevision,
@@ -23,9 +24,13 @@ import {
   type Workspace,
   WorkspaceId,
 } from "@arbor/domain";
-import { TransactionScope } from "@arbor/ports";
+import {
+  type SandboxProcessPortService,
+  type SandboxProcessRequest,
+  TransactionScope,
+} from "@arbor/ports";
 import { Effect, Option } from "effect";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { makeDaemonWorkspaceDiffProvider } from "../src/runtime/work-diff-provider.js";
 import { makeTransportCore } from "../src/transport/core.js";
 import { makeHttpShell } from "../src/transport/http.js";
@@ -42,6 +47,7 @@ import {
   type WorkspaceVerifyCommandRunner,
   type WorkspaceVerifyReport,
 } from "../src/transport/v1-workspace-merge-verify-handlers.js";
+import { runCommandInSandboxCopy } from "../src/transport/v1-workspace-verify-sandbox.js";
 import { makeWebSocketShell } from "../src/transport/websocket.js";
 
 const PROJECT_ID = parse(ProjectId)("prj_01950000-0000-7000-8000-00000000f001");
@@ -734,5 +740,172 @@ describe("Workspace-level Diff, Merge-to-Parent, Verify, and Parent-Delegated SS
       headers,
     });
     expect(badVerifyMethod.status).toBe(405);
+  });
+});
+
+describe("runCommandInSandboxCopy — qualified proof networkMode binding", () => {
+  const VALIDATED_LIMITS = {
+    wallTimeMs: 60_000,
+    memoryBytes: 512 * 1024 * 1024,
+    stdoutBytes: 1_048_576,
+    stderrBytes: 1_048_576,
+    maxProcesses: 64,
+  } as const;
+
+  const tempDirs: string[] = [];
+
+  const makeTempCopyRoot = (): string => {
+    const dir = mkdtempSync(join(tmpdir(), "arbor-verify-sandbox-"));
+    tempDirs.push(dir);
+    return dir;
+  };
+
+  afterEach(() => {
+    while (tempDirs.length > 0) {
+      const dir = tempDirs.pop();
+      if (dir !== undefined) {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    }
+  });
+
+  it("binds networkPolicy and networkBrokerControls to Enabled when only WorkspaceWrite × Enabled is qualified", async () => {
+    const capturedRequests: SandboxProcessRequest[] = [];
+    const sandboxProcessPort = {
+      capabilities: () =>
+        Effect.succeed([
+          {
+            providerId: "linux-bwrap",
+            providerVersion: "0.9.0",
+            capabilityRevision: "rev-enabled-only",
+            status: "Supported",
+            boundary: "OsEnforced",
+            failureCode: null,
+            qualificationEvidenceRef: "qual://ws-write-enabled",
+            qualificationTuples: [
+              {
+                profile: "WorkspaceWrite",
+                networkMode: "Enabled",
+                qualificationEvidenceRef: "qual://ws-write-enabled",
+                validatedLimits: VALIDATED_LIMITS,
+              },
+            ],
+          },
+        ]),
+      run: (request: SandboxProcessRequest) => {
+        capturedRequests.push(request);
+        return Effect.succeed({
+          _tag: "Completed" as const,
+          exitCode: 0,
+          stdout: "verify-enabled-ok\n",
+          stderr: "",
+          timedOut: false,
+          truncated: false,
+        });
+      },
+    } as unknown as SandboxProcessPortService;
+
+    const result = await runCommandInSandboxCopy({
+      sandboxProcessPort,
+      workspaceId: CHILD_WS,
+      copyRootPath: makeTempCopyRoot(),
+      command: "echo verify-enabled-ok",
+      timeoutMs: 15_000,
+    });
+
+    expect(result).toEqual({
+      status: "Completed",
+      exitCode: 0,
+      timedOut: false,
+      stdout: "verify-enabled-ok\n",
+      stderr: "",
+    });
+    expect(capturedRequests).toHaveLength(1);
+    const policy = capturedRequests[0]?.policy;
+    expect(policy?.kind).toBe("OsEnforcedProcessPolicyV2");
+    if (policy?.kind === "OsEnforcedProcessPolicyV2") {
+      expect(policy.networkPolicy).toEqual({
+        version: 1,
+        mode: "Enabled",
+        destinations: [],
+      });
+      expect(policy.networkBrokerControls).toEqual(
+        networkBrokerControlsV2ForMode("Enabled"),
+      );
+      expect(policy.qualificationEvidenceRef).toBe("qual://ws-write-enabled");
+    }
+  });
+
+  it("prefers WorkspaceWrite × Disabled when both Disabled and Enabled tuples are qualified", async () => {
+    const capturedRequests: SandboxProcessRequest[] = [];
+    const sandboxProcessPort = {
+      capabilities: () =>
+        Effect.succeed([
+          {
+            providerId: "linux-bwrap",
+            providerVersion: "0.9.0",
+            capabilityRevision: "rev-both",
+            status: "Supported",
+            boundary: "OsEnforced",
+            failureCode: null,
+            qualificationEvidenceRef: "qual://ws-write-disabled",
+            qualificationTuples: [
+              {
+                profile: "WorkspaceWrite",
+                networkMode: "Enabled",
+                qualificationEvidenceRef: "qual://ws-write-enabled",
+                validatedLimits: VALIDATED_LIMITS,
+              },
+              {
+                profile: "WorkspaceWrite",
+                networkMode: "Disabled",
+                qualificationEvidenceRef: "qual://ws-write-disabled",
+                validatedLimits: VALIDATED_LIMITS,
+              },
+            ],
+          },
+        ]),
+      run: (request: SandboxProcessRequest) => {
+        capturedRequests.push(request);
+        return Effect.succeed({
+          _tag: "Completed" as const,
+          exitCode: 0,
+          stdout: "verify-disabled-ok\n",
+          stderr: "",
+          timedOut: false,
+          truncated: false,
+        });
+      },
+    } as unknown as SandboxProcessPortService;
+
+    const result = await runCommandInSandboxCopy({
+      sandboxProcessPort,
+      workspaceId: CHILD_WS,
+      copyRootPath: makeTempCopyRoot(),
+      command: "echo verify-disabled-ok",
+      timeoutMs: 15_000,
+    });
+
+    expect(result).toEqual({
+      status: "Completed",
+      exitCode: 0,
+      timedOut: false,
+      stdout: "verify-disabled-ok\n",
+      stderr: "",
+    });
+    expect(capturedRequests).toHaveLength(1);
+    const policy = capturedRequests[0]?.policy;
+    expect(policy?.kind).toBe("OsEnforcedProcessPolicyV2");
+    if (policy?.kind === "OsEnforcedProcessPolicyV2") {
+      expect(policy.networkPolicy).toEqual({
+        version: 1,
+        mode: "Disabled",
+        destinations: [],
+      });
+      expect(policy.networkBrokerControls).toEqual(
+        networkBrokerControlsV2ForMode("Disabled"),
+      );
+      expect(policy.qualificationEvidenceRef).toBe("qual://ws-write-disabled");
+    }
   });
 });
