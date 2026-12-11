@@ -65,6 +65,53 @@ export const WorkDiffResSchema = Schema.Struct({
 });
 export type WorkDiffRes = typeof WorkDiffResSchema.Type;
 
+export const WorkspaceDiffResSchema = Schema.Struct({
+  workspaceId: WorkspaceIdSchema,
+  revision: NonNegativeInt,
+  baseRevision: NonNegativeInt,
+  baseCommitSha: Schema.optional(Schema.String),
+  files: Schema.Array(WorkDiffFileEntrySchema),
+  truncated: Schema.Boolean,
+});
+export type WorkspaceDiffRes = typeof WorkspaceDiffResSchema.Type;
+
+export const WorkspaceMergeToParentStatusSchema = Schema.Literals([
+  "Merged",
+  "Staged",
+  "Empty",
+  "OutOfScope",
+]);
+export type WorkspaceMergeToParentStatus =
+  typeof WorkspaceMergeToParentStatusSchema.Type;
+
+export const WorkspaceMergeToParentResSchema = Schema.Struct({
+  status: WorkspaceMergeToParentStatusSchema,
+  changedPaths: Schema.Array(Schema.String),
+  outOfScopePaths: Schema.Array(Schema.String),
+  stagedConflictPaths: Schema.Array(Schema.String),
+});
+export type WorkspaceMergeToParentRes =
+  typeof WorkspaceMergeToParentResSchema.Type;
+
+export const WorkspaceVerifyStatusSchema = Schema.Literals([
+  "Pass",
+  "Fail",
+  "Unknown",
+]);
+export type WorkspaceVerifyStatus = typeof WorkspaceVerifyStatusSchema.Type;
+
+export const WorkspaceVerifyResSchema = Schema.Struct({
+  workspaceId: WorkspaceIdSchema,
+  status: WorkspaceVerifyStatusSchema,
+  command: Schema.NullOr(Schema.String),
+  exitCode: Schema.NullOr(Schema.Int),
+  summary: Schema.String,
+  output: Schema.String,
+  changedPaths: Schema.Array(Schema.String),
+  checkedAt: Schema.NullOr(Schema.String),
+});
+export type WorkspaceVerifyRes = typeof WorkspaceVerifyResSchema.Type;
+
 // --- Maintenance, Backup, Blob Scan & Version Check Contracts (B1 / B6) ---
 
 export const BackupEntryDtoSchema = Schema.Struct({

@@ -318,178 +318,188 @@ export const runConversationResponseTrigger = (
       return records;
     }
 
-    let job: ConversationResponseJob | undefined;
-    for (const candidate of eligible) {
-      const candidateWorkspaceId =
-        candidate.rootWorkspaceId ?? project.value.rootWorkspaceId;
-      const active = yield* dependencies.tx.transact(
-        dependencies.executions.findActiveMainByWorkspace(candidateWorkspaceId),
-      );
-      if (Option.isNone(active)) {
-        job = candidate;
-        break;
+    // Admit up to one eligible job per idle workspace in this tick so Root and
+    // multiple Child Workspaces run in parallel while preserving one-active-main
+    // execution per Workspace.
+    const admittedWorkspaces = new Set<string>();
+    for (const job of eligible) {
+      const targetWorkspaceId =
+        job.rootWorkspaceId ?? project.value.rootWorkspaceId;
+      const targetWorkspaceKey = String(targetWorkspaceId);
+      if (admittedWorkspaces.has(targetWorkspaceKey)) {
+        records.push(`queued:${job.messageId}`);
+        continue;
       }
-      records.push(`queued:${candidate.messageId}`);
-    }
-    if (job === undefined) return records;
-    const targetWorkspaceId =
-      job.rootWorkspaceId ?? project.value.rootWorkspaceId;
-    const attemptNo = job.nextAttemptNo;
-    const executionId = executionIdOf(job.messageId, attemptNo);
-    const commandId = commandIdOf(job.messageId, attemptNo);
-    if (
-      dependencies.breaker !== undefined &&
-      dependencies.bindingFingerprint !== undefined &&
-      dependencies.configurationRevision !== undefined
-    ) {
-      const admission = yield* dependencies.tx.transact(
-        dependencies.breaker.admit({
-          bindingFingerprint: dependencies.bindingFingerprint,
-          configurationRevision: dependencies.configurationRevision,
-          executionId,
-          now,
-        }),
+      const active = yield* dependencies.tx.transact(
+        dependencies.executions.findActiveMainByWorkspace(targetWorkspaceId),
       );
-      if (admission._tag === "Denied") {
-        const failureFingerprint = `breaker:${dependencies.bindingFingerprint}:${admission.failureClass}`;
-        const next: ConversationResponseJob = {
-          ...job,
-          state:
-            admission.retryAt === undefined
-              ? {
-                  _tag: "NeedsAttention",
-                  reason:
-                    admission.failureClass === "AuthenticationFailed"
-                      ? "AuthenticationFailed"
-                      : admission.failureClass === "RequestRejected"
-                        ? "RequestRejected"
-                        : "UnknownFailure",
-                  failureFingerprint,
-                }
-              : {
-                  _tag: "RetryScheduled",
-                  attemptNo,
-                  nextEligibleAt: admission.retryAt,
-                  failureFingerprint,
-                },
-          lastFailureClass: admission.failureClass,
-          revision: job.revision + 1,
-          updatedAt: now,
-        };
-        yield* dependencies.tx.transact(
-          dependencies.jobs.transition({
-            messageId: job.messageId,
-            expectedRevision: job.revision,
-            expectedState: job.state._tag,
-            next,
+      if (Option.isSome(active)) {
+        records.push(`queued:${job.messageId}`);
+        continue;
+      }
+      const attemptNo = job.nextAttemptNo;
+      const executionId = executionIdOf(job.messageId, attemptNo);
+      const commandId = commandIdOf(job.messageId, attemptNo);
+      if (
+        dependencies.breaker !== undefined &&
+        dependencies.bindingFingerprint !== undefined &&
+        dependencies.configurationRevision !== undefined
+      ) {
+        const admission = yield* dependencies.tx.transact(
+          dependencies.breaker.admit({
+            bindingFingerprint: dependencies.bindingFingerprint,
+            configurationRevision: dependencies.configurationRevision,
+            executionId,
+            now,
           }),
         );
-        return [`breaker:${next.state._tag}:${job.messageId}`];
+        if (admission._tag === "Denied") {
+          const failureFingerprint = `breaker:${dependencies.bindingFingerprint}:${admission.failureClass}`;
+          const next: ConversationResponseJob = {
+            ...job,
+            state:
+              admission.retryAt === undefined
+                ? {
+                    _tag: "NeedsAttention",
+                    reason:
+                      admission.failureClass === "AuthenticationFailed"
+                        ? "AuthenticationFailed"
+                        : admission.failureClass === "RequestRejected"
+                          ? "RequestRejected"
+                          : "UnknownFailure",
+                    failureFingerprint,
+                  }
+                : {
+                    _tag: "RetryScheduled",
+                    attemptNo,
+                    nextEligibleAt: admission.retryAt,
+                    failureFingerprint,
+                  },
+            lastFailureClass: admission.failureClass,
+            revision: job.revision + 1,
+            updatedAt: now,
+          };
+          yield* dependencies.tx.transact(
+            dependencies.jobs.transition({
+              messageId: job.messageId,
+              expectedRevision: job.revision,
+              expectedState: job.state._tag,
+              next,
+            }),
+          );
+          records.push(`breaker:${next.state._tag}:${job.messageId}`);
+          continue;
+        }
       }
-    }
-    const payload: AdmitWorkspaceMainPayload = {
-      _tag: "WorkspaceMain",
-      executionId,
-      workspaceId: targetWorkspaceId as never,
-      episode: {
-        _tag: "ConversationResponseEpisode",
-        messageId: job.messageId,
-        responseJobRevision: job.revision,
-      },
-    };
-    const actor = parse(Actor)("system:conversation-trigger");
-    const context: CommandSubmissionContext = {
-      _tag: "System",
-      principal: dependencies.principal,
-      causationRef: `p17-conversation-trigger:${job.messageId}`,
-    };
-    const authority: CommandAuthorityFact = {
-      _tag: "AdmitExecutionAuthority",
-      submissionOrigin: "System",
-      principal: dependencies.principal,
-      commandId,
-      semanticRequestFingerprint: semanticRequestFingerprint({
-        commandType: "AdmitExecution",
-        projectId,
-        actor,
-        schemaVersion: "1",
-        payload: payload as unknown,
-      }),
-      projectId,
-      commandKind: "AdmitExecution",
-      workspaceId: targetWorkspaceId,
-      bindingKind: "WorkspaceMain",
-    };
-    const issuedAt = yield* dependencies.clock.now();
-    const receipt = yield* dependencies.gateway.execute(
-      {
-        commandType: "AdmitExecution",
+      const payload: AdmitWorkspaceMainPayload = {
+        _tag: "WorkspaceMain",
+        executionId,
+        workspaceId: targetWorkspaceId as never,
+        episode: {
+          _tag: "ConversationResponseEpisode",
+          messageId: job.messageId,
+          responseJobRevision: job.revision,
+        },
+      };
+      const actor = parse(Actor)("system:conversation-trigger");
+      const context: CommandSubmissionContext = {
+        _tag: "System",
+        principal: dependencies.principal,
+        causationRef: `p17-conversation-trigger:${job.messageId}`,
+      };
+      const authority: CommandAuthorityFact = {
+        _tag: "AdmitExecutionAuthority",
+        submissionOrigin: "System",
+        principal: dependencies.principal,
         commandId,
-        projectId,
-        actor,
-        issuedAt,
-        causationRef: job.messageId,
-        payload: payload as unknown,
-      },
-      context,
-      authority,
-    );
-    if (receipt.resolution._tag !== "Committed") {
-      return [
-        `skipped:${receipt.resolution.error._tag}:${String(job.messageId)}`,
-      ];
-    }
-
-    // Production's AdmitExecution handler binds the Attempt and Job in the
-    // same transaction. Keep this idempotent fallback for older/programmatic
-    // compositions whose handler only admits the Execution; it is a no-op
-    // once the atomic binding has already changed the Job to Running.
-    const currentJob = yield* dependencies.tx.transact(
-      dependencies.jobs.find(job.messageId),
-    );
-    if (
-      Option.isSome(currentJob) &&
-      currentJob.value.state._tag === "Running" &&
-      currentJob.value.state.executionId === executionId
-    ) {
-      return [`admitted:${executionId}`];
-    }
-
-    if (
-      Option.isSome(currentJob) &&
-      currentJob.value.revision === job.revision &&
-      currentJob.value.state._tag === job.state._tag
-    ) {
-      yield* dependencies.tx.transact(
-        Effect.gen(function* () {
-          yield* dependencies.attempts.insert({
-            messageId: job.messageId,
-            attemptNo,
-            executionId,
-            admittedAt: issuedAt,
-            settledAt: null,
-            settlementKind: null,
-            failureClass: null,
-            failureFingerprint: null,
-            retryDecision: null,
-            policyVersion: job.policyVersion,
-          });
-          yield* dependencies.jobs.transition({
-            messageId: job.messageId,
-            expectedRevision: job.revision,
-            expectedState: job.state._tag,
-            next: {
-              ...job,
-              state: { _tag: "Running", attemptNo, executionId },
-              nextAttemptNo: attemptNo + 1,
-              revision: job.revision + 1,
-              updatedAt: issuedAt,
-            },
-          });
+        semanticRequestFingerprint: semanticRequestFingerprint({
+          commandType: "AdmitExecution",
+          projectId,
+          actor,
+          schemaVersion: "1",
+          payload: payload as unknown,
         }),
+        projectId,
+        commandKind: "AdmitExecution",
+        workspaceId: targetWorkspaceId,
+        bindingKind: "WorkspaceMain",
+      };
+      const issuedAt = yield* dependencies.clock.now();
+      const receipt = yield* dependencies.gateway.execute(
+        {
+          commandType: "AdmitExecution",
+          commandId,
+          projectId,
+          actor,
+          issuedAt,
+          causationRef: job.messageId,
+          payload: payload as unknown,
+        },
+        context,
+        authority,
       );
+      if (receipt.resolution._tag !== "Committed") {
+        records.push(
+          `skipped:${receipt.resolution.error._tag}:${String(job.messageId)}`,
+        );
+        continue;
+      }
+
+      admittedWorkspaces.add(targetWorkspaceKey);
+
+      // Production's AdmitExecution handler binds the Attempt and Job in the
+      // same transaction. Keep this idempotent fallback for older/programmatic
+      // compositions whose handler only admits the Execution; it is a no-op
+      // once the atomic binding has already changed the Job to Running.
+      const currentJob = yield* dependencies.tx.transact(
+        dependencies.jobs.find(job.messageId),
+      );
+      if (
+        Option.isSome(currentJob) &&
+        currentJob.value.state._tag === "Running" &&
+        currentJob.value.state.executionId === executionId
+      ) {
+        records.push(`admitted:${executionId}`);
+        continue;
+      }
+
+      if (
+        Option.isSome(currentJob) &&
+        currentJob.value.revision === job.revision &&
+        currentJob.value.state._tag === job.state._tag
+      ) {
+        yield* dependencies.tx.transact(
+          Effect.gen(function* () {
+            yield* dependencies.attempts.insert({
+              messageId: job.messageId,
+              attemptNo,
+              executionId,
+              admittedAt: issuedAt,
+              settledAt: null,
+              settlementKind: null,
+              failureClass: null,
+              failureFingerprint: null,
+              retryDecision: null,
+              policyVersion: job.policyVersion,
+            });
+            yield* dependencies.jobs.transition({
+              messageId: job.messageId,
+              expectedRevision: job.revision,
+              expectedState: job.state._tag,
+              next: {
+                ...job,
+                state: { _tag: "Running", attemptNo, executionId },
+                nextAttemptNo: attemptNo + 1,
+                revision: job.revision + 1,
+                updatedAt: issuedAt,
+              },
+            });
+          }),
+        );
+      }
+      records.push(`admitted:${executionId}`);
     }
-    return [`admitted:${executionId}`];
+    return records;
   });
 
 export interface ConversationResponseSweepDependencies {

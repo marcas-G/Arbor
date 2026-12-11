@@ -291,6 +291,13 @@ export const allowedMethodsForKnownV1Path = (
     return ["GET", "POST", "PUT"];
   }
   if (/^\/api\/v1\/works\/[^/]+\/diff$/u.test(path)) return ["GET"];
+  if (/^\/api\/v1\/workspaces\/[^/]+\/diff$/u.test(path)) return ["GET"];
+  if (/^\/api\/v1\/workspaces\/[^/]+\/merge-to-parent$/u.test(path)) {
+    return ["POST"];
+  }
+  if (/^\/api\/v1\/workspaces\/[^/]+\/verify$/u.test(path)) {
+    return ["GET", "POST"];
+  }
   if (/^\/api\/v1\/works\/[^/]+\/(?:seal|replacement)$/u.test(path)) {
     return ["POST"];
   }

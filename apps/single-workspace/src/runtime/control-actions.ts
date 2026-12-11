@@ -39,6 +39,7 @@ import {
   WorkWaitStore,
 } from "@arbor/ports";
 import { Context, Effect, Layer, Option } from "effect";
+import { makeProductionChildBaselineSynchronizer } from "../sandbox/workspace-isolation-materializer.js";
 import {
   type AnyProducerEvidenceRequest,
   hasAnyProducerEvidence,
@@ -205,7 +206,9 @@ export const makeSingleWorkspaceControlActionHandlers = (
         "blockers" | "loopSteps" | "providerTurns" | "ids" | "sessionWrites"
       >
     > &
-    Partial<Pick<W2WActionDependencies, "scheduler">> &
+    Partial<
+      Pick<W2WActionDependencies, "scheduler" | "isolationSynchronizer">
+    > &
     Partial<{
       w2wWaits: W2WActionDependencies["waits"];
       w2wInbox: W2WActionDependencies["inbox"];
@@ -361,6 +364,9 @@ export const makeSingleWorkspaceControlActionHandlers = (
         ...(dependencies.scheduler === undefined
           ? {}
           : { scheduler: dependencies.scheduler }),
+        isolationSynchronizer:
+          dependencies.isolationSynchronizer ??
+          makeProductionChildBaselineSynchronizer(),
         tx: dependencies.tx,
         clock: dependencies.clock,
       }),
@@ -390,6 +396,9 @@ export const makeSingleWorkspaceControlActionHandlers = (
         ...(dependencies.scheduler === undefined
           ? {}
           : { scheduler: dependencies.scheduler }),
+        isolationSynchronizer:
+          dependencies.isolationSynchronizer ??
+          makeProductionChildBaselineSynchronizer(),
         tx: dependencies.tx,
         clock: dependencies.clock,
       }),
@@ -416,6 +425,9 @@ export const makeSingleWorkspaceControlActionHandlers = (
         ...(dependencies.scheduler === undefined
           ? {}
           : { scheduler: dependencies.scheduler }),
+        isolationSynchronizer:
+          dependencies.isolationSynchronizer ??
+          makeProductionChildBaselineSynchronizer(),
         tx: dependencies.tx,
         clock: dependencies.clock,
       }),

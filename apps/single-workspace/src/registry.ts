@@ -457,6 +457,7 @@ export const makeSingleWorkspaceCommandHandlerRegistryLive = (
         }),
         ...makeProjectGovernanceCommandHandlers({
           projects,
+          workspaces,
           executions,
           responseJobs,
           inbox,
@@ -709,6 +710,22 @@ export const makeSingleWorkspaceCommandHandlerRegistryLive = (
                   Option.isSome(foundWorkspace) &&
                   foundWorkspace.value.projectId === projectId &&
                   foundWorkspace.value.lifecycle === "Active",
+              ),
+            ),
+          isDirectChildOf: (projectId, parentWorkspaceId, targetWorkspaceId) =>
+            Effect.all([
+              workspaces.findById(parentWorkspaceId),
+              workspaces.findById(targetWorkspaceId),
+            ]).pipe(
+              Effect.map(
+                ([parentWs, childWs]) =>
+                  Option.isSome(parentWs) &&
+                  parentWs.value.projectId === projectId &&
+                  parentWs.value.lifecycle === "Active" &&
+                  Option.isSome(childWs) &&
+                  childWs.value.projectId === projectId &&
+                  childWs.value.lifecycle === "Active" &&
+                  childWs.value.parentWorkspaceId === parentWorkspaceId,
               ),
             ),
         }) as unknown as CommandHandler<unknown, unknown>,

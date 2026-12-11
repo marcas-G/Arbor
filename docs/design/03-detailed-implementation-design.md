@@ -18,7 +18,7 @@
 | [01-workspace-and-isolation.md](implementation/domains/01-workspace-and-isolation.md) | 项目真实目录绑定、子工作区 `git worktree`/快照副本隔离环境、变更集交付与范围校验合并 |
 | [02-work-verification-acceptance.md](implementation/domains/02-work-verification-acceptance.md) | `Work` 生命周期、自然语言增量纠偏、原位故障恢复、分级防篡改验证与原子 `AcceptWorkOutcome` |
 | [03-permissions-sandbox-network.md](implementation/domains/03-permissions-sandbox-network.md) | 双轴两层权限引擎、`Plan/Ask/Bypass` + 记住规则、`linux-bwrap`、Network V2 与本机预览网关 |
-| [04-conversation-context-runtime.md](implementation/domains/04-conversation-context-runtime.md) | 根对话只读调研、5 类 `TurnProfile`、按 Token 预算保真压缩与确定性 `WorkspaceKnowledgeView` |
+| [04-conversation-context-runtime.md](implementation/domains/04-conversation-context-runtime.md) | 全工作区（Root + Child）统一对话执行、5 类 `TurnProfile`、按 Token 预算保真压缩与确定性 `WorkspaceKnowledgeView` |
 | [05-tools-and-providers.md](implementation/domains/05-tools-and-providers.md) | 12 内置工具精确 Schema 与副作用分类、`net:read` 绑定、四大原生 Provider 与热管理 |
 | [06-persistence-recovery-ops.md](implementation/domains/06-persistence-recovery-ops.md) | 单写者 SQLite 基线（Schema 59+）、`OutcomeUnknown` 人工裁决、只读封存、自动备份升级与 CLI |
 | [07-transport-and-web-surface.md](implementation/domains/07-transport-and-web-surface.md) | `/commands` + `/views/:view` + `/api/v1/*` 双面传输分工、幂等提交锁、双主题与中英双语工作台 |
@@ -152,11 +152,11 @@ export type ExecutionEpisodeBinding =
 |---|---|---|
 | `CreateProject` | 人类 | 绑定经宿主机校验的真实目录创建 `Project` 与 `Root Workspace`；若 Linux 沙箱合格则同事务写入 `SystemInitialization`（`WorkspaceWrite × Enabled`）与默认 `Ask` 档位。**拒绝空目录或 `ConversationOnly`** |
 | `RebindProjectDirectory` | 人类 | 针对 `LegacyUnknown` 只读旧项目绑定真实宿主机目录，生成新 `ResourceBoundary` 修订；历史记录保持只读可审计 |
-| `SubmitHumanMessage` / `ResumeConversationResponse` | 人类 | 提交当前项目下任意活跃工作区（`Root` 或 `Child`）对话消息（支持可选 `pinnedSkillIds` 与 `contextMentions` `@file`/`@folder`/`@git_diff`/`@git_status`）并在该工作区隔离边界与权限上限内准入 `ConversationResponseEpisode`；若响应中途异常中断支持显式重试生成新 Attempt |
+| `SubmitHumanMessage` / `ResumeConversationResponse` | 人类 / 直接 Parent（内部） | 提交当前项目下任意活跃工作区（`Root` 或 `Child`）统一对话消息（外部 HTTP/WS 仅限人类；内部 `System`/`ExecutionOrigin` 允许直接父工作区以 `principal = "workspace:<parentWorkspaceId>"` 经 `initialPrompt` / `guide_child` 写入子工作区对话流并携带 `senderKind: "ParentWorkspace"` 溯源；支持可选 `pinnedSkillIds` 与 `contextMentions`）。多工作区可并行执行 `ConversationResponseEpisode`；父级发起的子对话在结算（`Answered`/`NeedsAttention`）时幂等回报父工作区；若响应异常中断支持显式重试生成新 Attempt |
 | `CompactSessionContext` / `ClearRootConversation` | 人类 | 人工触发上下文压缩（`reason: "UserRequested"` + 可选 `focusHint` 推进 `ContextEpochNumber + 1`）或在不删除历史审计记录的前提下开启全新根对话上下文纪元 |
 | `AnswerClarificationQuestion` | 人类 | 回复由 `ask_question` 控制工具挂起的结构化单选/多选/自由补充澄清问答，原位恢复对应 `Execution` |
 | `AssignWork` | 人类 / Agent | 在目标工作区创建 `Open Work`（常规内部调用免人类弹窗审批） |
-| `CreateChildWorkspace` | 人类 / Parent | 建立子工作区记录、`ResponsibilityScope`、不超父级上限的初始权限，并在受控目录初始化 `IsolatedGitWorktree` 或 `IsolatedSnapshotCopy` |
+| `CreateChildWorkspace` | 人类 / Parent | 建立子工作区记录、`ResponsibilityScope`、不超父级上限的初始权限，并在受控目录初始化 `IsolatedGitWorktree` 或 `IsolatedSnapshotCopy`；`FormationProposal` 优先通过 `initialPrompt` 直接投递子工作区统一对话流（同时保留 `initialWork` → `AssignWork` 向后兼容） |
 | `SteerWork` | 人类 / Parent | 支持自然语言输入：`intent = "DirectionGuidance"` 追加引导记录且**不递增 `WorkRevision`、不作废已有验证**；`intent = "ContractAmendment"` 更新结构化要求并推进 `WorkRevision + 1`（`urgency = "Critical"` 同步触发当前执行安全停止） |
 | `StopExecution` | 人类 / Parent | 标记 `stop_requested_at`，中断模型流、终止对应 systemd 沙箱进程组及预览映射 |
 | `RetryWorkExecution` | 人类 / Parent | 在网络、Provider 凭据或沙箱环境修复后，清除当前 `(WorkId, WorkRevision)` 上的 `ReadmissionHold` 并准入新 `WorkEpisode`，**保持 `WorkRevision` 及既有交付物/验证不变** |
@@ -177,7 +177,7 @@ export type ExecutionEpisodeBinding =
 
 | `TurnProfile` 用途 | 允许的可执行工具（`executableTools`） | 允许的控制工具（`controlTools`） |
 |---|---|---|
-| **`RootConversation`** | 全部当前工作区可见的内置工具（与 `WorkspaceWork` 同源；联网工具按 `networkEnabled` 过滤，并受 `Plan/Ask/Bypass` 与沙箱上限约束：`Plan` 严格只读，`Ask` 支持流内 `ExecutableApproval`，`Bypass` 沙箱内直通） | `assign_work`（Parent → Child 委派）, `guide_child`, `review_delivery`, `cancel_child_work`, `propose_workspace`, `list_workspaces`, `read_workspace`, `allocate_workspace_sandbox`, `spawn_agent`, `ask_question` |
+| **`RootConversation`** | 全部当前工作区可见的内置工具（与 `WorkspaceWork` 同源；联网工具按 `networkEnabled` 过滤，并受 `Plan/Ask/Bypass` 与沙箱上限约束：`Plan` 严格只读，`Ask` 支持流内 `ExecutableApproval`，`Bypass` 沙箱内直通） | `assign_work`（兼容显式 `Work` 委派）, `guide_child`（无 `Open Work` 时直投子对话流）, `review_delivery`, `cancel_child_work`, `propose_workspace`（优先 `initialPrompt`）, `list_workspaces`, `read_workspace`, `allocate_workspace_sandbox`, `spawn_agent`, `ask_question`, `escalate`（仅子工作区可见，Root 过滤） |
 | **`WorkspaceWork`** | 全部当前工作区可见的 **13 内置工具**（受 `Plan/Ask/Bypass` 与沙箱上限约束） | `claim_completion`, `update_plan`, `spawn_agent`, `assign_work`, `guide_child`, `review_delivery`, `cancel_child_work`, `escalate`, `propose_workspace`, `allocate_workspace_sandbox`, `list_workspaces`, `read_workspace`, `wait`, `ask_question` |
 | **`ReadOnlySubagent`** | **严格只读子集**：`read@2`, `list@2`, `glob@1`, `grep@1`, `load_skill@1`, `fetch@1`, `websearch@1`（**物理屏蔽一切写工具与 `shell`**；支持 `.arbor/agents/*.md` 角色画像） | 仅返回调查结果控制出口 |
 | **`Verifier`** | **防篡改验证子集**：`read@2`, `list@2`, `glob@1`, `grep@1` + 临时副本内的 `shell@3`（**严禁暴露 `write`/`edit`/`patch`/`delete`/`move`**） | `record_verification_evidence`, `conclude_verification` |
@@ -277,7 +277,7 @@ export type ExecutionEpisodeBinding =
 | 传输平面 | 路由前缀 | 承载职责与判定标准 |
 |---|---|---|
 | **领域命令与投影平面（Domain Plane）** | `POST /commands`<br>`POST /views/:view`<br>`WS /ws`（仅推送视图失效帧） | 凡改变**项目内业务领域状态机与审计事件流**的操作（创建项目/子工作区、派发/纠偏/停止/原位重试/验收/封存替代任务、切换工作区权限档位、审批裁决、`OutcomeUnknown` 裁决、重绑目录）统一走幂等回执管线 `/commands`；所有领域读模型统一走 `/views/:view` |
-| **宿主配置与运维平面（Host & Ops Plane）** | `/api/v1/settings/*`<br>`/api/v1/environment/*`<br>`/api/v1/preview/*`<br>`/api/v1/works/:id/diff`<br>`/api/v1/maintenance/*` | 凡操作**进程级外部服务凭据文件、宿主 Linux 沙箱探针重检、本机端口预览代理映射、大体积实时 Git/文件树 Diff 流、数据库/Blob 备份恢复与手动版本检查**的宿主级运维动作，统一经 `/api/v1/*` 暴露 |
+| **宿主配置与运维平面（Host & Ops Plane）** | `/api/v1/settings/*`<br>`/api/v1/environment/*`<br>`/api/v1/preview/*`<br>`/api/v1/works/:id/diff`<br>`/api/v1/workspaces/:id/diff`<br>`/api/v1/workspaces/:id/merge-to-parent`<br>`/api/v1/workspaces/:id/verify`<br>`/api/v1/maintenance/*` | 凡操作**进程级外部服务凭据文件、宿主 Linux 沙箱探针重检、本机端口预览代理映射、大体积实时 Git/文件树 Diff 流（含工作区级 `baseCommitSha` Diff）、工作区级变更集范围校验合入父工作区（Merge-to-Parent）、工作区级按需隔离临时副本验证（不建 `Open Work`）、数据库/Blob 备份恢复与手动版本检查**的宿主级运维动作，统一经 `/api/v1/*` 暴露；同时投影视图在 `HumanConversationTurn` 暴露 `senderKind` / `senderLabel` / `humanPrincipal` 并在 `TreeViewNode` 暴露 `isExecuting`（由 `activeMainExecution` 在 Attention 叠加前直接派生） |
 
 > **收口约束**：`/api/v1/*` 中若提供涉及领域状态变更的便捷端点，其内部处理器**必须委托调用同一个 `CommandGateway`**，严禁绕过应用层直接裸写 SQLite 领域表。
 

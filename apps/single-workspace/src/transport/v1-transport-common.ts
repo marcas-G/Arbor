@@ -1,11 +1,15 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import type { Problem } from "@arbor/api-contracts";
+import type { Problem, WorkspaceVerifyRes } from "@arbor/api-contracts";
 import { Principal, parse } from "@arbor/domain";
 import { withSerializedSqliteRead } from "@arbor/persistence-sqlite";
 import type {
+  BlobStorePortService,
   HealthPortService,
   PersistenceHealthProbeService,
+  SandboxProcessPortService,
   SandboxProcessRunner,
+  TransactionPortService,
+  WorkspaceRepositoryService,
 } from "@arbor/ports";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/unstable/sql/SqlClient";
@@ -26,13 +30,17 @@ import {
   sendStandardProblem,
 } from "./http-standards.js";
 import type { V1Wave4Handlers } from "./v1-external-service-handlers.js";
-import type { WorkDiffProvider } from "./v1-permission-diff-handlers.js";
+import type {
+  WorkDiffProvider,
+  WorkspaceDiffProvider,
+} from "./v1-permission-diff-handlers.js";
 import type {
   EnvironmentRecheckDependencies,
   EnvironmentRecheckService,
   WorkspacePreviewGateway,
   WorkspacePreviewLifecycle,
 } from "./v1-runtime-preview-handlers.js";
+import type { WorkspaceVerifyCommandRunner } from "./v1-workspace-merge-verify-handlers.js";
 
 export interface V1TransportConfig {
   readonly authenticator?: AuthenticatorService | undefined;
@@ -50,6 +58,18 @@ export interface V1TransportConfig {
   readonly wave4Handlers?: V1Wave4Handlers | undefined;
   readonly externalServiceSettings?: ExternalServiceSettings | undefined;
   readonly workDiffProvider?: WorkDiffProvider | undefined;
+  readonly workspaceDiffProvider?: WorkspaceDiffProvider | undefined;
+  readonly workspaces?:
+    | Pick<WorkspaceRepositoryService, "findById">
+    | undefined;
+  readonly tx?: TransactionPortService | undefined;
+  readonly blobs?: Pick<BlobStorePortService, "put"> | undefined;
+  readonly sandboxProcessPort?: SandboxProcessPortService | undefined;
+  readonly verificationRuntimeDirectory?: string | undefined;
+  readonly workspaceVerifyCommandRunner?:
+    | WorkspaceVerifyCommandRunner
+    | undefined;
+  readonly workspaceVerifyCache?: Map<string, WorkspaceVerifyRes> | undefined;
   readonly http?: HttpShell | undefined;
   readonly terminalRunner?: SandboxProcessRunner | undefined;
   readonly terminalRunnerForWorkspace?:

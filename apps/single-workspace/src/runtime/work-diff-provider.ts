@@ -14,12 +14,16 @@ import type {
   WorkDiffFileEntry,
   WorkDiffFileStatus,
   WorkDiffRes,
+  WorkspaceDiffRes,
 } from "@arbor/api-contracts";
 import { withSerializedSqliteRead } from "@arbor/persistence-sqlite";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/unstable/sql/SqlClient";
 import { renderUnifiedDiff } from "../sandbox/text-diff-merge.js";
-import type { WorkDiffProvider } from "../transport/v1-permission-diff-handlers.js";
+import type {
+  WorkDiffProvider,
+  WorkspaceDiffProvider,
+} from "../transport/v1-permission-diff-handlers.js";
 import {
   makeGitObjectLookup,
   readGitIndex,
@@ -58,6 +62,7 @@ interface ParsedBoundary {
     readonly worktreePath?: string;
     readonly copyPath?: string;
     readonly hostRealPath?: string;
+    readonly baseCommitSha?: string;
   };
 }
 
@@ -66,14 +71,20 @@ const isWithinRoot = (rootDir: string, candidate: string): boolean => {
   return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
 };
 
-const extractRootFromBoundary = (
+const extractRootAndBaseFromBoundary = (
   rawBoundary: string | null | undefined,
   rawParentBoundary?: string | null,
-): string | null => {
-  if (typeof rawBoundary !== "string") return null;
+): { readonly root: string | null; readonly baseCommitSha?: string } => {
+  if (typeof rawBoundary !== "string") return { root: null };
   try {
     const parsed = JSON.parse(rawBoundary) as ParsedBoundary;
     const isolation = parsed.isolationRoot;
+    const baseCommitSha =
+      isolation?._tag === "IsolatedGitWorktree" &&
+      typeof isolation.baseCommitSha === "string" &&
+      isolation.baseCommitSha.trim().length > 0
+        ? isolation.baseCommitSha.trim()
+        : undefined;
     const isoPath =
       isolation?._tag === "IsolatedGitWorktree"
         ? isolation.worktreePath
@@ -89,18 +100,30 @@ const extractRootFromBoundary = (
         entry.path.length > 0,
     )?.path;
     const rawPath = isoPath ?? addressPath;
-    if (rawPath === undefined || rawPath.trim().length === 0) return null;
-    if (isAbsolute(rawPath)) return resolve(rawPath);
+    if (rawPath === undefined || rawPath.trim().length === 0) {
+      return { root: null };
+    }
+    if (isAbsolute(rawPath)) {
+      return {
+        root: resolve(rawPath),
+        ...(baseCommitSha === undefined ? {} : { baseCommitSha }),
+      };
+    }
     if (typeof rawParentBoundary === "string") {
-      const parentRoot = extractRootFromBoundary(rawParentBoundary);
-      if (parentRoot !== null) {
-        const candidate = resolve(parentRoot, rawPath);
-        if (isWithinRoot(parentRoot, candidate)) return candidate;
+      const parentInfo = extractRootAndBaseFromBoundary(rawParentBoundary);
+      if (parentInfo.root !== null) {
+        const candidate = resolve(parentInfo.root, rawPath);
+        if (isWithinRoot(parentInfo.root, candidate)) {
+          return {
+            root: candidate,
+            ...(baseCommitSha === undefined ? {} : { baseCommitSha }),
+          };
+        }
       }
     }
-    return null;
+    return { root: null };
   } catch {
-    return null;
+    return { root: null };
   }
 };
 
@@ -239,6 +262,7 @@ const gitBlobSha1 = (bytes: Uint8Array): string =>
 
 const collectGitDiffFiles = (
   cwd: string,
+  baseCommitSha?: string,
 ): {
   readonly files: ReadonlyArray<WorkDiffFileEntry>;
   readonly truncated: boolean;
@@ -248,15 +272,27 @@ const collectGitDiffFiles = (
   const readGitObject = makeGitObjectLookup(dirs.commonDir);
 
   const baseMap = new Map<string, string>();
+  const normalizedBaseCommit =
+    typeof baseCommitSha === "string" &&
+    /^[0-9a-f]{40}$/iu.test(baseCommitSha.trim())
+      ? baseCommitSha.trim().toLowerCase()
+      : null;
   const headCommitOid = resolveHeadOid(dirs.gitDir, dirs.commonDir);
-  if (headCommitOid !== null) {
-    const commitObj = readGitObject(headCommitOid);
+  const candidateCommits = [
+    ...(normalizedBaseCommit !== null ? [normalizedBaseCommit] : []),
+    ...(headCommitOid !== null && headCommitOid !== normalizedBaseCommit
+      ? [headCommitOid]
+      : []),
+  ];
+  for (const commitOid of candidateCommits) {
+    const commitObj = readGitObject(commitOid);
     if (commitObj !== null && commitObj.type === "commit") {
       const treeMatch = /^tree ([0-9a-f]{40})$/mu.exec(
         new TextDecoder().decode(commitObj.body),
       );
       if (treeMatch?.[1] !== undefined) {
         readTreeRecursive(readGitObject, treeMatch[1], "", baseMap);
+        break;
       }
     }
   }
@@ -377,6 +413,113 @@ const collectSnapshotDiffFiles = (
   return { files, truncated };
 };
 
+const collectWorkspaceDiffForRow = async (
+  sql: SqlClient,
+  input: {
+    readonly projectId: string;
+    readonly resourceBoundary: string;
+    readonly rootResourceBoundary: string | null;
+  },
+): Promise<{
+  readonly files: ReadonlyArray<WorkDiffFileEntry>;
+  readonly truncated: boolean;
+  readonly baseCommitSha?: string;
+}> => {
+  let files: ReadonlyArray<WorkDiffFileEntry> = [];
+  let truncated = false;
+  let fsDiff: {
+    readonly files: ReadonlyArray<WorkDiffFileEntry>;
+    readonly truncated: boolean;
+  } | null = null;
+  let baseCommitSha: string | undefined;
+
+  try {
+    const extracted = extractRootAndBaseFromBoundary(
+      input.resourceBoundary,
+      input.rootResourceBoundary,
+    );
+    baseCommitSha = extracted.baseCommitSha;
+    const hostRoot = extracted.root;
+    if (hostRoot !== null && existsSync(hostRoot)) {
+      fsDiff =
+        collectSnapshotDiffFiles(hostRoot) ??
+        collectGitDiffFiles(hostRoot, baseCommitSha);
+      if (fsDiff !== null) {
+        files = fsDiff.files;
+        truncated = fsDiff.truncated;
+      }
+    }
+  } catch {
+    // Fall back to persisted environment_changes if host tree inspection fails.
+  }
+
+  if (fsDiff === null) {
+    const seen = new Map<string, WorkDiffFileEntry>();
+    try {
+      const changeRows = await Effect.runPromise(
+        withSerializedSqliteRead(
+          sql,
+          sql.unsafe<{ readonly changed_regions_json: string }>(
+            `SELECT changed_regions_json FROM environment_changes
+             WHERE project_id = ? ORDER BY recorded_at DESC LIMIT 25`,
+            [input.projectId],
+          ),
+        ),
+      );
+      for (const row of changeRows) {
+        let parsed: unknown;
+        try {
+          parsed = JSON.parse(row.changed_regions_json);
+        } catch {
+          continue;
+        }
+        if (!Array.isArray(parsed)) continue;
+        for (const item of parsed) {
+          if (seen.size >= MAX_DIFF_FILES) {
+            truncated = true;
+            break;
+          }
+          const rec =
+            typeof item === "object" && item !== null
+              ? (item as Record<string, unknown>)
+              : null;
+          const nested =
+            typeof rec?.normalizedRegion === "object" &&
+            rec.normalizedRegion !== null
+              ? (rec.normalizedRegion as Record<string, unknown>)
+              : null;
+          const rawPath =
+            typeof rec?.path === "string"
+              ? rec.path
+              : typeof rec?.relativePath === "string"
+                ? rec.relativePath
+                : typeof nested?.path === "string"
+                  ? nested.path
+                  : undefined;
+          const trimmed = rawPath?.trim();
+          if (trimmed && !seen.has(trimmed)) {
+            seen.set(trimmed, {
+              path: trimmed,
+              status: "Modified",
+              unifiedDiff: "",
+              truncated: false,
+            });
+          }
+        }
+      }
+    } catch {
+      // Ignore missing environment_changes rows.
+    }
+    files = [...seen.values()];
+  }
+
+  return {
+    files,
+    truncated,
+    ...(baseCommitSha === undefined ? {} : { baseCommitSha }),
+  };
+};
+
 export const makeDaemonWorkDiffProvider = (
   sql: SqlClient,
 ): WorkDiffProvider => {
@@ -398,13 +541,8 @@ export const makeDaemonWorkDiffProvider = (
     const work = workRows[0];
     if (work === undefined) return null;
 
-    let files: ReadonlyArray<WorkDiffFileEntry> = [];
-    let truncated = false;
-    let fsDiff: {
-      readonly files: ReadonlyArray<WorkDiffFileEntry>;
-      readonly truncated: boolean;
-    } | null = null;
-
+    let resourceBoundary = "";
+    let rootResourceBoundary: string | null = null;
     try {
       const wsRows = await Effect.runPromise(
         withSerializedSqliteRead(
@@ -423,90 +561,72 @@ export const makeDaemonWorkDiffProvider = (
         ),
       );
       const ws = wsRows[0];
-      const hostRoot =
-        ws !== undefined
-          ? extractRootFromBoundary(
-              ws.resource_boundary,
-              ws.root_resource_boundary,
-            )
-          : null;
-      if (hostRoot !== null && existsSync(hostRoot)) {
-        fsDiff =
-          collectSnapshotDiffFiles(hostRoot) ?? collectGitDiffFiles(hostRoot);
-        if (fsDiff !== null) {
-          files = fsDiff.files;
-          truncated = fsDiff.truncated;
-        }
+      if (ws !== undefined) {
+        resourceBoundary = ws.resource_boundary;
+        rootResourceBoundary = ws.root_resource_boundary;
       }
     } catch {
-      // Fall back to persisted environment_changes if host tree inspection fails.
+      // Fall through to environment_changes fallback.
     }
 
-    if (fsDiff === null) {
-      const seen = new Map<string, WorkDiffFileEntry>();
-      try {
-        const changeRows = await Effect.runPromise(
-          withSerializedSqliteRead(
-            sql,
-            sql.unsafe<{ readonly changed_regions_json: string }>(
-              `SELECT changed_regions_json FROM environment_changes
-               WHERE project_id = ? ORDER BY recorded_at DESC LIMIT 25`,
-              [work.project_id],
-            ),
-          ),
-        );
-        for (const row of changeRows) {
-          let parsed: unknown;
-          try {
-            parsed = JSON.parse(row.changed_regions_json);
-          } catch {
-            continue;
-          }
-          if (!Array.isArray(parsed)) continue;
-          for (const item of parsed) {
-            if (seen.size >= MAX_DIFF_FILES) {
-              truncated = true;
-              break;
-            }
-            const rec =
-              typeof item === "object" && item !== null
-                ? (item as Record<string, unknown>)
-                : null;
-            const nested =
-              typeof rec?.normalizedRegion === "object" &&
-              rec.normalizedRegion !== null
-                ? (rec.normalizedRegion as Record<string, unknown>)
-                : null;
-            const rawPath =
-              typeof rec?.path === "string"
-                ? rec.path
-                : typeof rec?.relativePath === "string"
-                  ? rec.relativePath
-                  : typeof nested?.path === "string"
-                    ? nested.path
-                    : undefined;
-            const trimmed = rawPath?.trim();
-            if (trimmed && !seen.has(trimmed)) {
-              seen.set(trimmed, {
-                path: trimmed,
-                status: "Modified",
-                unifiedDiff: "",
-                truncated: false,
-              });
-            }
-          }
-        }
-      } catch {
-        // Ignore missing environment_changes rows.
-      }
-      files = [...seen.values()];
-    }
+    const diff = await collectWorkspaceDiffForRow(sql, {
+      projectId: work.project_id,
+      resourceBoundary,
+      rootResourceBoundary,
+    });
 
     return {
       workId: work.work_id,
       baseRevision: Number(work.revision),
-      files,
-      truncated,
+      files: diff.files,
+      truncated: diff.truncated,
+    };
+  };
+};
+
+export const makeDaemonWorkspaceDiffProvider = (
+  sql: SqlClient,
+): WorkspaceDiffProvider => {
+  return async (workspaceId): Promise<WorkspaceDiffRes | null> => {
+    const wsRows = await Effect.runPromise(
+      withSerializedSqliteRead(
+        sql,
+        sql.unsafe<{
+          readonly workspace_id: string;
+          readonly project_id: string;
+          readonly revision: number;
+          readonly resource_boundary: string;
+          readonly root_resource_boundary: string | null;
+        }>(
+          `SELECT w.workspace_id, w.project_id, w.revision, w.resource_boundary,
+                  rw.resource_boundary AS root_resource_boundary
+             FROM workspaces w
+             LEFT JOIN projects p ON p.project_id = w.project_id
+             LEFT JOIN workspaces rw ON rw.workspace_id = p.root_workspace_id
+            WHERE w.workspace_id = ?`,
+          [workspaceId],
+        ),
+      ),
+    );
+    const ws = wsRows[0];
+    if (ws === undefined) return null;
+
+    const diff = await collectWorkspaceDiffForRow(sql, {
+      projectId: ws.project_id,
+      resourceBoundary: ws.resource_boundary,
+      rootResourceBoundary: ws.root_resource_boundary,
+    });
+
+    const revision = Number(ws.revision);
+    return {
+      workspaceId: ws.workspace_id,
+      revision,
+      baseRevision: revision,
+      ...(diff.baseCommitSha === undefined
+        ? {}
+        : { baseCommitSha: diff.baseCommitSha }),
+      files: diff.files,
+      truncated: diff.truncated,
     };
   };
 };

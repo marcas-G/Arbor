@@ -102,6 +102,10 @@ export const makeWorkspaceWorkCommandHandlers = (
 
 export interface GovernanceCommandDependencies {
   readonly projects: ProjectRepositoryService;
+  readonly workspaces?: Pick<
+    WorkspaceRepositoryService,
+    "listWorkspaceIdsByProject"
+  >;
   readonly executions: ExecutionRepositoryService;
   readonly responseJobs: Pick<
     ConversationResponseJobStoreService,
@@ -122,6 +126,9 @@ export const makeProjectGovernanceCommandHandlers = (
   }) as unknown as CommandHandler<unknown, unknown>,
   makeCloseProjectHandler({
     projects: dependencies.projects,
+    ...(dependencies.workspaces === undefined
+      ? {}
+      : { workspaces: dependencies.workspaces }),
     executions: dependencies.executions,
     responseJobs: dependencies.responseJobs,
     inbox: dependencies.inbox,

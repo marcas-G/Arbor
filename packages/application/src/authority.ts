@@ -113,9 +113,12 @@ export type VerifiedCommandAuthority =
       readonly expectedRevision: number;
     }
   | {
-      /** P14 `01` §1: human chat-turn submission — root-only exact binding
-       * (target must be the project root workspace; enforced at the resolver). */
+      /** P14 `01` §1 / v2.0 unified conversation: human chat-turn submission
+       * (External) or internal direct-parent delegation (`System` /
+       * `ExecutionOrigin`) targeting an active project workspace. */
       readonly _tag: "SubmitHumanMessageAuthority";
+      readonly submissionOrigin?: "External" | "System" | "ExecutionOrigin";
+      readonly senderWorkspaceId?: WorkspaceId;
       readonly principal: Principal;
       readonly commandId: CommandId;
       readonly semanticRequestFingerprint: SemanticRequestFingerprint;
@@ -565,7 +568,9 @@ export interface CommandAuthorityFacts<C> {
 }
 
 const submissionOriginOf = (authority: CommandAuthorityFact): string | null =>
-  "submissionOrigin" in authority ? authority.submissionOrigin : null;
+  "submissionOrigin" in authority && authority.submissionOrigin !== undefined
+    ? authority.submissionOrigin
+    : null;
 
 /**
  * Deterministic exact-match validation (`01` §2A / P2 `01` §4).

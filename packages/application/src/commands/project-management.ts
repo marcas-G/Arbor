@@ -12,6 +12,7 @@ import type {
   InboxProjectionStoreService,
   PendingDomainEvent,
   ProjectRepositoryService,
+  WorkspaceRepositoryService,
 } from "@arbor/ports";
 import { Effect, Option } from "effect";
 import { commandErr, commandOk } from "../command-result.js";
@@ -39,6 +40,10 @@ type RenameProjectDeps = {
 };
 type CloseProjectDeps = {
   readonly projects: ProjectRepositoryService;
+  readonly workspaces?: Pick<
+    WorkspaceRepositoryService,
+    "listWorkspaceIdsByProject"
+  >;
   readonly executions: ExecutionRepositoryService;
   readonly responseJobs: Pick<
     ConversationResponseJobStoreService,
@@ -137,9 +142,17 @@ export const makeCloseProjectHandler = (
         });
       const closed = closeProject(project.value, { authorized: true });
       if (!closed.ok) return commandErr(closed.error);
-      const responseJobs = yield* deps.responseJobs.listForWorkspace(
-        project.value.rootWorkspaceId,
-      );
+      const workspaceIds =
+        deps.workspaces !== undefined
+          ? yield* deps.workspaces.listWorkspaceIdsByProject(envelope.projectId)
+          : [project.value.rootWorkspaceId];
+      const uniqueWorkspaceIds = [
+        ...new Set([project.value.rootWorkspaceId, ...workspaceIds]),
+      ];
+      const responseJobs = (yield* Effect.forEach(
+        uniqueWorkspaceIds,
+        (workspaceId) => deps.responseJobs.listForWorkspace(workspaceId),
+      )).flat();
       yield* deps.projects.closeIfRevision(
         envelope.projectId,
         project.value.revision,

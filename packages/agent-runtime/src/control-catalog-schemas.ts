@@ -370,9 +370,18 @@ export const PROPOSE_CHILD_WORKSPACE_SCHEMA = JSON.stringify({
         },
       },
     },
+    initialPrompt: {
+      type: "string",
+      minLength: 1,
+      maxLength: 8192,
+      description:
+        "Preferred initial directive dispatched directly into the new child Workspace's unified conversation stream after approval (prefer initialPrompt over legacy initialWork).",
+    },
     initialWork: {
       type: "object",
       additionalProperties: false,
+      description:
+        "Optional legacy Open Work contract for explicit Work-based verification workflows; prefer initialPrompt for unified child conversation execution.",
       required: [
         "objective",
         "why",

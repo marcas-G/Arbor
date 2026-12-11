@@ -84,6 +84,9 @@ export type ConversationTurnView =
       readonly body: string;
       readonly occurredAt: string;
       readonly responseStatus?: ConversationResponseStatusView;
+      readonly senderKind?: "Human" | "ParentWorkspace";
+      readonly senderLabel?: string;
+      readonly humanPrincipal?: string;
     }
   | {
       readonly kind: "AssistantConversationTurn";

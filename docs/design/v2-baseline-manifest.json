@@ -14,11 +14,11 @@
     },
     {
       "path": "docs/design/02-system-design.md",
-      "sha256": "9adee3936ba4ad2eaa562f6f4542b8db5f0000a972328fd5a11e5a9f68b9cf8f"
+      "sha256": "1c306050ab4a2a10af4eca6c699b2aaf961c2a6c5d2bb35477e92a9299d1b472"
     },
     {
       "path": "docs/design/03-detailed-implementation-design.md",
-      "sha256": "c49f9d0117d4a56df489f6758f2b99b889024238d18b6dfe3569dea7501aa0cb"
+      "sha256": "1534558416a3a95df0460cf748a70f883b9a87d6f62ffd7003917ed5f6a764ff"
     },
     {
       "path": "docs/design/implementation/00-naming-conventions.md",
@@ -42,7 +42,7 @@
     },
     {
       "path": "docs/design/implementation/domains/04-conversation-context-runtime.md",
-      "sha256": "11cf0b26f7c1daed9153ce42371df8d27fd94dc0747c982b659cacd086c68a8d"
+      "sha256": "222b0b6e62054aa917ff7265636ff3ddb7e5233657a9c08dfa14d9aa8b7d5b95"
     },
     {
       "path": "docs/design/implementation/domains/05-tools-and-providers.md",
@@ -58,7 +58,7 @@
     },
     {
       "path": "docs/design/implementation/domains/08-inter-workspace-protocol.md",
-      "sha256": "460cbe2db463bcb57ad656b21541a7107adf084b5a15b776756ce018bbc0648b"
+      "sha256": "caaced78fb9d1855b297e73c245dcc0bd191325d311cdaf7da527ec9c9808e47"
     }
   ]
 }

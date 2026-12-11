@@ -203,6 +203,7 @@ const childWorkspaceProposal = object({
     }),
   ),
   rationale: string,
+  initialPrompt: optional(boundedString(1, 8192)),
   initialWork: optional(
     object({
       objective: string,

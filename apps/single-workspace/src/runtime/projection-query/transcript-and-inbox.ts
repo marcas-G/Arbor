@@ -39,6 +39,36 @@ import {
 } from "./types-and-helpers.js";
 import { buildVerificationEvidenceLoaders } from "./verification-evidence-details.js";
 
+const PARENT_WORKSPACE_PRINCIPAL_PREFIX = "workspace:";
+
+const resolveSenderProvenance = (
+  humanPrincipal: string,
+  senderWorkspaceName: string | null,
+): {
+  readonly senderKind: "Human" | "ParentWorkspace";
+  readonly senderLabel?: string;
+  readonly humanPrincipal: string;
+} => {
+  if (humanPrincipal.startsWith(PARENT_WORKSPACE_PRINCIPAL_PREFIX)) {
+    const workspaceId = humanPrincipal.slice(
+      PARENT_WORKSPACE_PRINCIPAL_PREFIX.length,
+    );
+    const label =
+      senderWorkspaceName !== null && senderWorkspaceName.trim().length > 0
+        ? senderWorkspaceName
+        : workspaceId;
+    return {
+      senderKind: "ParentWorkspace",
+      ...(label.length > 0 ? { senderLabel: label } : {}),
+      humanPrincipal,
+    };
+  }
+  return {
+    senderKind: "Human",
+    humanPrincipal,
+  };
+};
+
 export const buildSecondaryViewDeps = (
   ctx: ProjectionQueryServices,
   readers: ReturnType<typeof buildIntegrityAndBaseReaders>,
@@ -133,19 +163,25 @@ export const buildSecondaryViewDeps = (
             sql.unsafe<
               ConversationJobViewRow & {
                 message_id: string;
+                human_principal: string;
+                sender_workspace_name: string | null;
                 body_ref: string;
                 created_at: string;
                 response_body: string | null;
                 response_updated_at: string | null;
               }
             >(
-              `SELECT hm.message_id, hm.body_ref, hm.created_at,
+              `SELECT hm.message_id, hm.human_principal,
+                 sender_ws.name AS sender_workspace_name,
+                 hm.body_ref, hm.created_at,
                  job.state AS job_state, job.revision AS job_revision,
                  job.active_execution_id, job.next_attempt_no,
                  job.next_eligible_at, job.attention_reason,
                  job.response_execution_id, job.response_body,
                  job.updated_at AS response_updated_at
                FROM human_messages hm
+               LEFT JOIN workspaces sender_ws
+                 ON hm.human_principal = 'workspace:' || sender_ws.workspace_id
                LEFT JOIN conversation_response_jobs job
                  ON job.message_id = hm.message_id
                WHERE hm.root_workspace_id = ?
@@ -181,6 +217,9 @@ export const buildSecondaryViewDeps = (
             body: string;
             occurredAt: string;
             responseStatus?: ConversationResponseStatus;
+            senderKind?: "Human" | "ParentWorkspace";
+            senderLabel?: string;
+            humanPrincipal?: string;
             trace?: ConversationTurnTrace;
           }> = [];
           for (const row of rows) {
@@ -189,11 +228,16 @@ export const buildSecondaryViewDeps = (
               diagnosticsByMessage.get(row.message_id),
               diagnostics.get(row.message_id),
             );
+            const provenance = resolveSenderProvenance(
+              row.human_principal,
+              row.sender_workspace_name,
+            );
             turns.push({
               kind: "HumanConversationTurn",
               messageId: row.message_id,
               body: row.body_ref,
               occurredAt: row.created_at,
+              ...provenance,
               ...(responseStatus === undefined ? {} : { responseStatus }),
             });
             if (
@@ -249,17 +293,23 @@ export const buildSecondaryViewDeps = (
               turn_order: 0 | 1;
               body: string;
               occurred_at: string;
+              human_principal: string | null;
+              sender_workspace_name: string | null;
             }>(
               `WITH turns AS (
                  SELECT
-                   message_id,
+                   hm.message_id,
                    NULL AS execution_id,
                    'human' AS turn_kind,
                    0 AS turn_order,
-                   body_ref AS body,
-                   created_at AS occurred_at
-                 FROM human_messages
-                 WHERE root_workspace_id = ?
+                   hm.body_ref AS body,
+                   hm.created_at AS occurred_at,
+                   hm.human_principal AS human_principal,
+                   sender_ws.name AS sender_workspace_name
+                 FROM human_messages hm
+                 LEFT JOIN workspaces sender_ws
+                   ON hm.human_principal = 'workspace:' || sender_ws.workspace_id
+                 WHERE hm.root_workspace_id = ?
                  UNION ALL
                  SELECT
                    hm.message_id,
@@ -267,7 +317,9 @@ export const buildSecondaryViewDeps = (
                    'assistant' AS turn_kind,
                    1 AS turn_order,
                    job.response_body AS body,
-                   job.updated_at AS occurred_at
+                   job.updated_at AS occurred_at,
+                   NULL AS human_principal,
+                   NULL AS sender_workspace_name
                  FROM human_messages hm
                  JOIN conversation_response_jobs job
                    ON job.message_id = hm.message_id
@@ -282,7 +334,9 @@ export const buildSecondaryViewDeps = (
                  turn_kind,
                  turn_order,
                  body,
-                 occurred_at
+                 occurred_at,
+                 human_principal,
+                 sender_workspace_name
                FROM turns
                ${beforeClause}
                ORDER BY occurred_at DESC, message_id DESC, turn_order DESC
@@ -352,11 +406,19 @@ export const buildSecondaryViewDeps = (
           const turns = pageRows.reverse().map((row) => {
             if (row.turn_kind === "human") {
               const responseStatus = statusByMessage.get(row.message_id);
+              const provenance =
+                row.human_principal !== null
+                  ? resolveSenderProvenance(
+                      row.human_principal,
+                      row.sender_workspace_name,
+                    )
+                  : { senderKind: "Human" as const };
               return {
                 kind: "HumanConversationTurn" as const,
                 messageId: row.message_id,
                 body: row.body,
                 occurredAt: row.occurred_at,
+                ...provenance,
                 ...(responseStatus === undefined ? {} : { responseStatus }),
               };
             }

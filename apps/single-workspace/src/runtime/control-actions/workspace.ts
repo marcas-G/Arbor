@@ -505,6 +505,9 @@ export const proposeChildWorkspaceHandler = (
                   resourceOwnershipDelegation:
                     action.proposal.resourceOwnershipDelegation,
                 }),
+            ...(action.proposal.initialPrompt === undefined
+              ? {}
+              : { initialPrompt: action.proposal.initialPrompt }),
             ...(action.proposal.initialWork === undefined
               ? {}
               : { initialWork: action.proposal.initialWork }),

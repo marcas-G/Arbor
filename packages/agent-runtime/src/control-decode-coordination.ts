@@ -28,6 +28,7 @@ const decodeChildWorkspaceProposal = (
         "responsibilityDraft",
         "resourceBoundaryDraft",
         "resourceOwnershipDelegation",
+        "initialPrompt",
         "initialWork",
       ]) ||
       typeof object.name !== "string" ||
@@ -179,6 +180,20 @@ const decodeChildWorkspaceProposal = (
         >,
       };
     }
+    let initialPrompt: string | undefined;
+    if (object.initialPrompt !== undefined) {
+      if (
+        typeof object.initialPrompt !== "string" ||
+        object.initialPrompt.trim().length === 0 ||
+        object.initialPrompt.length > 8192
+      ) {
+        return yield* invalidControlArguments(
+          invocation.toolName,
+          "initialPrompt must be a non-empty string of at most 8192 characters",
+        );
+      }
+      initialPrompt = object.initialPrompt;
+    }
     let initialWork:
       | Extract<
           AgentAction,
@@ -302,6 +317,7 @@ const decodeChildWorkspaceProposal = (
       ...(resourceOwnershipDelegation === undefined
         ? {}
         : { resourceOwnershipDelegation }),
+      ...(initialPrompt === undefined ? {} : { initialPrompt }),
       ...(initialWork === undefined ? {} : { initialWork }),
     };
   });

@@ -10,12 +10,7 @@
  *    admission (kind=HumanConversation) in ONE transaction;
  *  - no Work mutation, no steer semantics (S3: ≠ WorkSteered/≠HumanInput).
  */
-import type {
-  CommandSubmissionContext,
-  Principal,
-  ProjectId,
-  WorkspaceId,
-} from "@arbor/domain";
+import type { Principal, ProjectId, WorkspaceId } from "@arbor/domain";
 import type {
   ConversationResponseJobStoreService,
   HumanMessageRecord,
@@ -73,7 +68,22 @@ export interface SubmitHumanMessageDependencies {
         TransactionScope
       >)
     | undefined;
+  /** Composition-provided direct parent-child check for internal
+   * `System` / `ExecutionOrigin` parent-to-child submissions. */
+  readonly isDirectChildOf?:
+    | ((
+        projectId: ProjectId,
+        parentWorkspaceId: WorkspaceId,
+        targetWorkspaceId: WorkspaceId,
+      ) => Effect.Effect<
+        boolean,
+        ProjectRepositoryError | WorkspaceRepositoryError,
+        TransactionScope
+      >)
+    | undefined;
 }
+
+const PARENT_WORKSPACE_PRINCIPAL_PREFIX = "workspace:";
 
 export const makeSubmitHumanMessageHandler = (
   dependencies: SubmitHumanMessageDependencies,
@@ -85,7 +95,10 @@ export const makeSubmitHumanMessageHandler = (
     targetMatches: (authority, payload) =>
       authority._tag === "SubmitHumanMessageAuthority" &&
       authority.targetWorkspaceId === payload.targetWorkspaceId &&
-      authority.messageId === payload.messageId,
+      authority.messageId === payload.messageId &&
+      (authority.senderWorkspaceId === undefined ||
+        String(authority.principal) ===
+          `${PARENT_WORKSPACE_PRINCIPAL_PREFIX}${String(authority.senderWorkspaceId)}`),
   },
   stopAdmission: { _tag: "Unclassified" },
   execute: (envelope, context) =>
@@ -129,12 +142,53 @@ export const makeSubmitHumanMessageHandler = (
             "SubmitHumanMessage target must be an active workspace in the project",
         });
       }
-      const humanPrincipal = humanPrincipalOf(context);
+      let humanPrincipal: Principal | null = null;
+      if (context._tag === "External") {
+        // External HTTP/WS submissions remain human-only; workspace principals
+        // cannot be spoofed from external transport.
+        if (
+          !String(context.principal).startsWith(
+            PARENT_WORKSPACE_PRINCIPAL_PREFIX,
+          )
+        ) {
+          humanPrincipal = context.principal;
+        }
+      } else if (
+        context._tag === "System" ||
+        context._tag === "ExecutionOrigin"
+      ) {
+        const principalStr = String(context.principal);
+        if (principalStr.startsWith(PARENT_WORKSPACE_PRINCIPAL_PREFIX)) {
+          const senderWorkspaceId = principalStr.slice(
+            PARENT_WORKSPACE_PRINCIPAL_PREFIX.length,
+          ) as WorkspaceId;
+          const authorityMatchesSender =
+            envelope.resolvedAuthority === undefined ||
+            (envelope.resolvedAuthority._tag ===
+              "SubmitHumanMessageAuthority" &&
+              envelope.resolvedAuthority.senderWorkspaceId ===
+                senderWorkspaceId);
+          if (
+            senderWorkspaceId.length > 0 &&
+            authorityMatchesSender &&
+            dependencies.isDirectChildOf !== undefined
+          ) {
+            const isDirectChild = yield* dependencies.isDirectChildOf(
+              envelope.projectId,
+              senderWorkspaceId,
+              targetWorkspaceId,
+            );
+            if (isDirectChild) {
+              humanPrincipal = context.principal;
+            }
+          }
+        }
+      }
       if (humanPrincipal === null) {
         return commandErr({
           _tag: "AuthorityDenied",
           reason:
-            "SubmitHumanMessage requires an authenticated human principal",
+            "SubmitHumanMessage requires an authenticated human principal or direct parent workspace authority",
         });
       }
 
@@ -253,13 +307,6 @@ export const makeSubmitHumanMessageHandler = (
       });
     }),
 });
-
-/** The human principal comes from the authenticated External submission
- * context (P12 `10` §3 transport proof) — the payload never declares a
- * sender (P14 `01` §1). */
-const humanPrincipalOf = (
-  context: CommandSubmissionContext,
-): Principal | null => (context._tag === "External" ? context.principal : null);
 
 /** Semantic request fingerprint over the frozen payload shape (P1 §8 rule,
  * application's frozen algorithm) — the store's logical-dedup anchor. */

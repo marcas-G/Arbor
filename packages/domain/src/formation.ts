@@ -24,6 +24,9 @@ export interface ChildWorkspaceProposal {
     | ResourceOwnershipDelegation
     | undefined;
   readonly rationale: string;
+  /** Preferred initial prompt dispatched directly into the new Child
+   * Workspace's unified conversation stream with ParentWorkspace provenance. */
+  readonly initialPrompt?: string | undefined;
   readonly initialWork?:
     | {
         readonly objective: string;
