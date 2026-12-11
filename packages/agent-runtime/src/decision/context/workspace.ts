@@ -28,7 +28,8 @@ import { loadVerificationFailureFeedback } from "./verification-feedback.js";
 
 const MAX_ANCESTOR_PURPOSE_CHARS = 120;
 
-const truncateHierarchyPurpose = (raw: string): string => {
+const truncateHierarchyPurpose = (raw: string | undefined): string => {
+  if (typeof raw !== "string") return "";
   const normalized = raw.replace(/\s+/g, " ").trim();
   if (normalized.length <= MAX_ANCESTOR_PURPOSE_CHARS) return normalized;
   return `${normalized.slice(0, MAX_ANCESTOR_PURPOSE_CHARS - 1)}…`;
@@ -224,7 +225,7 @@ export const loadDecisionWorkspaceContext = (
           ancestor.depth ??
           Math.max(0, depth - (ancestorsFromRoot.length - index)),
         purpose: truncateHierarchyPurpose(
-          ancestor.responsibilityDefinition.purpose,
+          ancestor.responsibilityDefinition?.purpose,
         ),
       }),
     );

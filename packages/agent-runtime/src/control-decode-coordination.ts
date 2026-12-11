@@ -13,13 +13,193 @@ import type {
   ControlToolInvocation,
 } from "./control-types.js";
 
+type ProposeChildProposal = Extract<
+  AgentAction,
+  { readonly _tag: "ProposeChildWorkspace" }
+>["proposal"];
+
+const decodeProposalResponsibilityScope = (
+  toolName: string,
+  rawScope: unknown,
+): Effect.Effect<
+  ProposeChildProposal["responsibilityScope"],
+  ControlToolDecodeError
+> => {
+  if (rawScope === undefined) return Effect.succeed(undefined);
+  if (
+    typeof rawScope !== "object" ||
+    rawScope === null ||
+    Array.isArray(rawScope)
+  ) {
+    return invalidControlArguments(
+      toolName,
+      "responsibilityScope must be an object",
+    );
+  }
+  const scope = rawScope as Record<string, unknown>;
+  const globs = stringList(scope.allowedWriteGlobs);
+  if (
+    !hasOnlyControlFields(scope, ["allowedWriteGlobs"]) ||
+    globs === null ||
+    globs.length === 0 ||
+    globs.length > 64 ||
+    globs.some((glob) => glob.trim().length === 0 || glob.length > 512)
+  ) {
+    return invalidControlArguments(
+      toolName,
+      "responsibilityScope.allowedWriteGlobs must contain 1 to 64 non-empty glob strings",
+    );
+  }
+  return Effect.succeed({
+    allowedWriteGlobs: globs.map((glob) => glob.trim()),
+  });
+};
+
+const decodeProposalFormationDepthHint = (
+  toolName: string,
+  rawHint: unknown,
+): Effect.Effect<
+  ProposeChildProposal["formationDepthHint"],
+  ControlToolDecodeError
+> => {
+  if (rawHint === undefined) return Effect.succeed(undefined);
+  if (rawHint !== "Single" && rawHint !== "Recursive") {
+    return invalidControlArguments(
+      toolName,
+      'formationDepthHint must be "Single" or "Recursive"',
+    );
+  }
+  return Effect.succeed(rawHint);
+};
+
+const decodeProposalPlannedSubdivisions = (
+  toolName: string,
+  rawSubdivisions: unknown,
+): Effect.Effect<
+  ProposeChildProposal["plannedSubdivisions"],
+  ControlToolDecodeError
+> => {
+  if (rawSubdivisions === undefined) return Effect.succeed(undefined);
+  const subdivisions = stringList(rawSubdivisions);
+  if (
+    subdivisions === null ||
+    subdivisions.length > 8 ||
+    subdivisions.some((item) => item.trim().length === 0 || item.length > 160)
+  ) {
+    return invalidControlArguments(
+      toolName,
+      "plannedSubdivisions must be an array of at most 8 non-empty short labels",
+    );
+  }
+  return Effect.succeed(subdivisions.map((item) => item.trim()));
+};
+
+const decodeProposalInitialWork = (
+  toolName: string,
+  rawWork: unknown,
+): Effect.Effect<
+  ProposeChildProposal["initialWork"],
+  ControlToolDecodeError
+> => {
+  if (rawWork === undefined) return Effect.succeed(undefined);
+  const work =
+    typeof rawWork === "object" && rawWork !== null && !Array.isArray(rawWork)
+      ? (rawWork as Record<string, unknown>)
+      : null;
+  const constraints = work === null ? null : stringList(work.constraints);
+  if (
+    work === null ||
+    !hasOnlyControlFields(work, [
+      "objective",
+      "why",
+      "constraints",
+      "completionExpectation",
+      "verificationMission",
+    ]) ||
+    typeof work.objective !== "string" ||
+    work.objective.length === 0 ||
+    typeof work.why !== "string" ||
+    work.why.length === 0 ||
+    constraints === null ||
+    typeof work.completionExpectation !== "string" ||
+    work.completionExpectation.length === 0
+  ) {
+    return invalidControlArguments(
+      toolName,
+      "initialWork must carry objective, why, constraints, completionExpectation, verificationMission",
+    );
+  }
+  const mission =
+    typeof work.verificationMission === "object" &&
+    work.verificationMission !== null &&
+    !Array.isArray(work.verificationMission)
+      ? (work.verificationMission as Record<string, unknown>)
+      : null;
+  const riskRequirements =
+    mission === null ? null : stringList(mission.riskRequirements);
+  const rawCriteria = mission?.criteria;
+  if (
+    mission === null ||
+    !hasOnlyControlFields(mission, ["goal", "criteria", "riskRequirements"]) ||
+    typeof mission.goal !== "string" ||
+    mission.goal.length === 0 ||
+    riskRequirements === null ||
+    !Array.isArray(rawCriteria) ||
+    rawCriteria.length === 0 ||
+    rawCriteria.some(
+      (criterion) =>
+        typeof criterion !== "object" ||
+        criterion === null ||
+        Array.isArray(criterion) ||
+        !hasOnlyControlFields(criterion as Record<string, unknown>, [
+          "criterionId",
+          "requirement",
+          "required",
+        ]) ||
+        typeof (criterion as Record<string, unknown>).criterionId !==
+          "string" ||
+        ((criterion as Record<string, unknown>).criterionId as string)
+          .length === 0 ||
+        typeof (criterion as Record<string, unknown>).requirement !==
+          "string" ||
+        ((criterion as Record<string, unknown>).requirement as string)
+          .length === 0 ||
+        typeof (criterion as Record<string, unknown>).required !== "boolean",
+    ) ||
+    !rawCriteria.some(
+      (criterion) => (criterion as Record<string, unknown>).required === true,
+    )
+  ) {
+    return invalidControlArguments(
+      toolName,
+      "verificationMission must carry a non-empty goal, at least one required criterion, and riskRequirements",
+    );
+  }
+  const criteria = rawCriteria.map(
+    (criterion) =>
+      criterion as {
+        readonly criterionId: string;
+        readonly requirement: string;
+        readonly required: boolean;
+      },
+  );
+  return Effect.succeed({
+    objective: work.objective,
+    why: work.why,
+    constraints,
+    completionExpectation: work.completionExpectation,
+    verificationMission: {
+      goal: mission.goal,
+      criteria,
+      riskRequirements,
+    },
+  });
+};
+
 export const decodeChildWorkspaceProposal = (
   invocation: ToolInvocation,
   object: Record<string, unknown>,
-): Effect.Effect<
-  Extract<AgentAction, { readonly _tag: "ProposeChildWorkspace" }>["proposal"],
-  ControlToolDecodeError
-> =>
+): Effect.Effect<ProposeChildProposal, ControlToolDecodeError> =>
   Effect.gen(function* () {
     if (
       !hasOnlyControlFields(object, [
@@ -130,69 +310,18 @@ export const decodeChildWorkspaceProposal = (
           readonly path: string;
         },
     );
-    let responsibilityScope:
-      | { readonly allowedWriteGlobs: ReadonlyArray<string> }
-      | undefined;
-    if (object.responsibilityScope !== undefined) {
-      const rawScope = object.responsibilityScope;
-      if (
-        typeof rawScope !== "object" ||
-        rawScope === null ||
-        Array.isArray(rawScope)
-      ) {
-        return yield* invalidControlArguments(
-          invocation.toolName,
-          "responsibilityScope must be an object",
-        );
-      }
-      const scope = rawScope as Record<string, unknown>;
-      const globs = stringList(scope.allowedWriteGlobs);
-      if (
-        !hasOnlyControlFields(scope, ["allowedWriteGlobs"]) ||
-        globs === null ||
-        globs.length === 0 ||
-        globs.length > 64 ||
-        globs.some((glob) => glob.trim().length === 0 || glob.length > 512)
-      ) {
-        return yield* invalidControlArguments(
-          invocation.toolName,
-          "responsibilityScope.allowedWriteGlobs must contain 1 to 64 non-empty glob strings",
-        );
-      }
-      responsibilityScope = {
-        allowedWriteGlobs: globs.map((glob) => glob.trim()),
-      };
-    }
-    let formationDepthHint: "Single" | "Recursive" | undefined;
-    if (object.formationDepthHint !== undefined) {
-      if (
-        object.formationDepthHint !== "Single" &&
-        object.formationDepthHint !== "Recursive"
-      ) {
-        return yield* invalidControlArguments(
-          invocation.toolName,
-          'formationDepthHint must be "Single" or "Recursive"',
-        );
-      }
-      formationDepthHint = object.formationDepthHint;
-    }
-    let plannedSubdivisions: ReadonlyArray<string> | undefined;
-    if (object.plannedSubdivisions !== undefined) {
-      const subdivisions = stringList(object.plannedSubdivisions);
-      if (
-        subdivisions === null ||
-        subdivisions.length > 8 ||
-        subdivisions.some(
-          (item) => item.trim().length === 0 || item.length > 160,
-        )
-      ) {
-        return yield* invalidControlArguments(
-          invocation.toolName,
-          "plannedSubdivisions must be an array of at most 8 non-empty short labels",
-        );
-      }
-      plannedSubdivisions = subdivisions.map((item) => item.trim());
-    }
+    const responsibilityScope = yield* decodeProposalResponsibilityScope(
+      invocation.toolName,
+      object.responsibilityScope,
+    );
+    const formationDepthHint = yield* decodeProposalFormationDepthHint(
+      invocation.toolName,
+      object.formationDepthHint,
+    );
+    const plannedSubdivisions = yield* decodeProposalPlannedSubdivisions(
+      invocation.toolName,
+      object.plannedSubdivisions,
+    );
     let resourceOwnershipDelegation:
       | { readonly addresses: ReadonlyArray<(typeof addresses)[number]> }
       | undefined;
@@ -260,114 +389,10 @@ export const decodeChildWorkspaceProposal = (
       }
       initialPrompt = object.initialPrompt;
     }
-    let initialWork:
-      | Extract<
-          AgentAction,
-          { readonly _tag: "ProposeChildWorkspace" }
-        >["proposal"]["initialWork"]
-      | undefined;
-    if (object.initialWork !== undefined) {
-      const work =
-        typeof object.initialWork === "object" &&
-        object.initialWork !== null &&
-        !Array.isArray(object.initialWork)
-          ? (object.initialWork as Record<string, unknown>)
-          : null;
-      const constraints = work === null ? null : stringList(work.constraints);
-      if (
-        work === null ||
-        !hasOnlyControlFields(work, [
-          "objective",
-          "why",
-          "constraints",
-          "completionExpectation",
-          "verificationMission",
-        ]) ||
-        typeof work.objective !== "string" ||
-        work.objective.length === 0 ||
-        typeof work.why !== "string" ||
-        work.why.length === 0 ||
-        constraints === null ||
-        typeof work.completionExpectation !== "string" ||
-        work.completionExpectation.length === 0
-      ) {
-        return yield* invalidControlArguments(
-          invocation.toolName,
-          "initialWork must carry objective, why, constraints, completionExpectation, verificationMission",
-        );
-      }
-      const mission =
-        typeof work.verificationMission === "object" &&
-        work.verificationMission !== null &&
-        !Array.isArray(work.verificationMission)
-          ? (work.verificationMission as Record<string, unknown>)
-          : null;
-      const riskRequirements =
-        mission === null ? null : stringList(mission.riskRequirements);
-      const rawCriteria = mission?.criteria;
-      if (
-        mission === null ||
-        !hasOnlyControlFields(mission, [
-          "goal",
-          "criteria",
-          "riskRequirements",
-        ]) ||
-        typeof mission.goal !== "string" ||
-        mission.goal.length === 0 ||
-        riskRequirements === null ||
-        !Array.isArray(rawCriteria) ||
-        rawCriteria.length === 0 ||
-        rawCriteria.some(
-          (criterion) =>
-            typeof criterion !== "object" ||
-            criterion === null ||
-            Array.isArray(criterion) ||
-            !hasOnlyControlFields(criterion as Record<string, unknown>, [
-              "criterionId",
-              "requirement",
-              "required",
-            ]) ||
-            typeof (criterion as Record<string, unknown>).criterionId !==
-              "string" ||
-            ((criterion as Record<string, unknown>).criterionId as string)
-              .length === 0 ||
-            typeof (criterion as Record<string, unknown>).requirement !==
-              "string" ||
-            ((criterion as Record<string, unknown>).requirement as string)
-              .length === 0 ||
-            typeof (criterion as Record<string, unknown>).required !==
-              "boolean",
-        ) ||
-        !rawCriteria.some(
-          (criterion) =>
-            (criterion as Record<string, unknown>).required === true,
-        )
-      ) {
-        return yield* invalidControlArguments(
-          invocation.toolName,
-          "verificationMission must carry a non-empty goal, at least one required criterion, and riskRequirements",
-        );
-      }
-      const criteria = rawCriteria.map(
-        (criterion) =>
-          criterion as {
-            readonly criterionId: string;
-            readonly requirement: string;
-            readonly required: boolean;
-          },
-      );
-      initialWork = {
-        objective: work.objective,
-        why: work.why,
-        constraints,
-        completionExpectation: work.completionExpectation,
-        verificationMission: {
-          goal: mission.goal,
-          criteria,
-          riskRequirements,
-        },
-      };
-    }
+    const initialWork = yield* decodeProposalInitialWork(
+      invocation.toolName,
+      object.initialWork,
+    );
     return {
       name: object.name,
       rationale: object.rationale,
