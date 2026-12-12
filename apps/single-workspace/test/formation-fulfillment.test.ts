@@ -14,8 +14,13 @@ import {
   WorkspaceId,
 } from "@arbor/domain";
 import {
+  ClockLive,
   FormationFulfillmentStoreLive,
   FormationProposalStoreLive,
+  InboxProjectionStoreLive,
+  layer as sqliteClientLayer,
+  TransactionPortLive,
+  WorkspaceRepositoryLive,
 } from "@arbor/persistence-sqlite";
 import {
   Clock,
@@ -80,16 +85,11 @@ describe("MAC-formation fulfillment", () => {
       Effect.gen(function* () {
         if (fixture === undefined)
           throw new Error("Current schema fixture is missing");
-        const baseLayer = buildTestSingleWorkspaceLayer({
+        const app = buildTestSingleWorkspaceLayer({
           databaseFile: fixture.databaseFilename,
           projectId,
           providerTurns: [],
         });
-        const app = Layer.mergeAll(
-          baseLayer,
-          Layer.provide(FormationProposalStoreLive, baseLayer),
-          Layer.provide(FormationFulfillmentStoreLive, baseLayer),
-        );
         const result = yield* Effect.provide(
           Effect.gen(function* () {
             const sql = yield* SqlClient;
@@ -276,15 +276,19 @@ describe("MAC-formation fulfillment", () => {
         const approvedProposalId = parse(FormationProposalId)(
           "fpr_018f2b3c-4d5e-7abc-8def-012345678a92",
         );
-        const baseLayer = buildTestSingleWorkspaceLayer({
-          databaseFile: fixture.databaseFilename,
-          projectId,
-          providerTurns: [],
-        });
-        const app = Layer.mergeAll(
+        const baseLayer = Layer.mergeAll(
+          sqliteClientLayer({ filename: fixture.databaseFilename }),
+          ClockLive,
+        );
+        const app = Layer.provideMerge(
+          Layer.mergeAll(
+            TransactionPortLive,
+            WorkspaceRepositoryLive,
+            FormationProposalStoreLive,
+            FormationFulfillmentStoreLive,
+            InboxProjectionStoreLive,
+          ),
           baseLayer,
-          Layer.provide(FormationProposalStoreLive, baseLayer),
-          Layer.provide(FormationFulfillmentStoreLive, baseLayer),
         );
         yield* Effect.provide(
           Effect.gen(function* () {
