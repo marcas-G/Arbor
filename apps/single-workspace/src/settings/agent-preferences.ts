@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
   closeSync,
-  existsSync,
   fsyncSync,
   mkdirSync,
   openSync,
@@ -72,14 +71,47 @@ const atomicWritePrivateJson = (filePath: string, payload: unknown): void => {
   mkdirSync(dirname(filePath), { recursive: true, mode: 0o700 });
   const tempPath = `${filePath}.tmp.${process.pid}.${randomUUID()}`;
   const content = `${JSON.stringify(payload, null, 2)}\n`;
-  writeFileSync(tempPath, content, { mode: 0o600, encoding: "utf8" });
-  const fd = openSync(tempPath, "r");
+  const fd = openSync(tempPath, "wx", 0o600);
   try {
+    writeFileSync(fd, content, "utf8");
     fsyncSync(fd);
   } finally {
     closeSync(fd);
   }
   renameSync(tempPath, filePath);
+};
+
+const parseAgentPreferencesJson = (content: string): AgentPreferencesDto => {
+  try {
+    const raw = JSON.parse(content) as Partial<AgentPreferencesDto>;
+    const responseLanguage: AgentResponseLanguageMode =
+      isAgentResponseLanguageMode(raw.responseLanguage)
+        ? raw.responseLanguage
+        : "follow-ui";
+    const uiLocale: UiLocalePreference = isUiLocalePreference(raw.uiLocale)
+      ? raw.uiLocale
+      : "zh-CN";
+    const trimmedInstructions =
+      typeof raw.globalInstructions === "string"
+        ? raw.globalInstructions.trim()
+        : "";
+    const globalInstructions =
+      trimmedInstructions.length > MAX_GLOBAL_INSTRUCTIONS_CHARS
+        ? trimmedInstructions.slice(0, MAX_GLOBAL_INSTRUCTIONS_CHARS)
+        : trimmedInstructions;
+    return {
+      responseLanguage,
+      uiLocale,
+      effectiveLanguage: resolveEffectiveLanguage(responseLanguage, uiLocale),
+      globalInstructions,
+      updatedAt:
+        typeof raw.updatedAt === "string" && raw.updatedAt.trim().length > 0
+          ? raw.updatedAt
+          : new Date(0).toISOString(),
+    };
+  } catch {
+    return DEFAULT_AGENT_PREFERENCES();
+  }
 };
 
 export interface AgentPreferencesStore {
@@ -93,44 +125,21 @@ export const makeAgentPreferencesStore = (
 ): AgentPreferencesStore => {
   const filePath = join(hostDir, "agent-preferences.json");
 
-  const read = (): AgentPreferencesDto => {
-    if (!existsSync(filePath)) return DEFAULT_AGENT_PREFERENCES();
+  const readPersisted = (): AgentPreferencesDto | undefined => {
+    let content: string;
     try {
-      const raw = JSON.parse(
-        readFileSync(filePath, "utf8"),
-      ) as Partial<AgentPreferencesDto>;
-      const responseLanguage: AgentResponseLanguageMode =
-        isAgentResponseLanguageMode(raw.responseLanguage)
-          ? raw.responseLanguage
-          : "follow-ui";
-      const uiLocale: UiLocalePreference = isUiLocalePreference(raw.uiLocale)
-        ? raw.uiLocale
-        : "zh-CN";
-      const trimmedInstructions =
-        typeof raw.globalInstructions === "string"
-          ? raw.globalInstructions.trim()
-          : "";
-      const globalInstructions =
-        trimmedInstructions.length > MAX_GLOBAL_INSTRUCTIONS_CHARS
-          ? trimmedInstructions.slice(0, MAX_GLOBAL_INSTRUCTIONS_CHARS)
-          : trimmedInstructions;
-      return {
-        responseLanguage,
-        uiLocale,
-        effectiveLanguage: resolveEffectiveLanguage(responseLanguage, uiLocale),
-        globalInstructions,
-        updatedAt:
-          typeof raw.updatedAt === "string" && raw.updatedAt.trim().length > 0
-            ? raw.updatedAt
-            : new Date(0).toISOString(),
-      };
-    } catch {
+      content = readFileSync(filePath, "utf8");
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException | null)?.code === "ENOENT") {
+        return undefined;
+      }
       return DEFAULT_AGENT_PREFERENCES();
     }
+    return parseAgentPreferencesJson(content);
   };
 
-  const readPersisted = (): AgentPreferencesDto | undefined =>
-    existsSync(filePath) ? read() : undefined;
+  const read = (): AgentPreferencesDto =>
+    readPersisted() ?? DEFAULT_AGENT_PREFERENCES();
 
   const update = (input: UpsertAgentPreferencesInput): AgentPreferencesDto => {
     if (

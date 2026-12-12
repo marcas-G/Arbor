@@ -1,7 +1,7 @@
 import {
-  existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -226,9 +226,8 @@ describe("Batch 4 (Issues 217, 218): CLI/TUI, Checkpoints, IDE Bridge, Memory, M
 
     const hostDir = makeTmp();
     const store = makeAgentPreferencesStore(hostDir);
-    const prefsFile = join(hostDir, "agent-preferences.json");
 
-    expect(existsSync(prefsFile)).toBe(false);
+    expect(readdirSync(hostDir)).not.toContain("agent-preferences.json");
     expect(store.readPersisted()).toBeUndefined();
     expect(store.read()).toEqual({
       responseLanguage: "follow-ui",
@@ -237,13 +236,13 @@ describe("Batch 4 (Issues 217, 218): CLI/TUI, Checkpoints, IDE Bridge, Memory, M
       globalInstructions: "",
       updatedAt: new Date(0).toISOString(),
     });
-    expect(existsSync(prefsFile)).toBe(false);
+    expect(readdirSync(hostDir)).not.toContain("agent-preferences.json");
 
     // Partial update merges uiLocale without clobbering responseLanguage or globalInstructions.
     const first = store.update({
       globalInstructions: "  Always prefer TypeScript strict types.  ",
     });
-    expect(existsSync(prefsFile)).toBe(true);
+    expect(readdirSync(hostDir)).toContain("agent-preferences.json");
     expect(first.responseLanguage).toBe("follow-ui");
     expect(first.uiLocale).toBe("zh-CN");
     expect(first.effectiveLanguage).toBe("zh-CN");
@@ -287,8 +286,13 @@ describe("Batch 4 (Issues 217, 218): CLI/TUI, Checkpoints, IDE Bridge, Memory, M
     }
 
     // Corrupt file on disk falls back cleanly to defaults.
-    writeFileSync(prefsFile, "{not-valid-json", "utf8");
-    expect(store.read()).toEqual({
+    const corruptDir = makeTmp();
+    writeFileSync(
+      join(corruptDir, "agent-preferences.json"),
+      "{not-valid-json",
+      "utf8",
+    );
+    expect(makeAgentPreferencesStore(corruptDir).read()).toEqual({
       responseLanguage: "follow-ui",
       uiLocale: "zh-CN",
       effectiveLanguage: "zh-CN",
@@ -339,7 +343,6 @@ describe("Batch 4 (Issues 217, 218): CLI/TUI, Checkpoints, IDE Bridge, Memory, M
     });
     try {
       const base = `http://127.0.0.1:${handle.port}`;
-      const prefsFile = join(dir, "agent-preferences.json");
 
       const initialGet = await fetch(
         `${base}/api/v1/settings/agent-preferences`,
@@ -356,7 +359,7 @@ describe("Batch 4 (Issues 217, 218): CLI/TUI, Checkpoints, IDE Bridge, Memory, M
         },
       });
       // GET alone must not create agent-preferences.json on disk.
-      expect(existsSync(prefsFile)).toBe(false);
+      expect(readdirSync(dir)).not.toContain("agent-preferences.json");
 
       const putUiLocale = await fetch(
         `${base}/api/v1/settings/agent-preferences`,
@@ -377,7 +380,7 @@ describe("Batch 4 (Issues 217, 218): CLI/TUI, Checkpoints, IDE Bridge, Memory, M
           globalInstructions: "",
         },
       });
-      expect(existsSync(prefsFile)).toBe(true);
+      expect(readdirSync(dir)).toContain("agent-preferences.json");
 
       const legacyPost = await fetch(`${base}/host-config/agent-preferences`, {
         method: "POST",
