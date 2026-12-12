@@ -183,7 +183,7 @@ export interface InvocationDecisionInput {
     readonly toolInvocationId: ToolInvocationId;
   };
   /** Canonical runtime role projected from durable execution binding. */
-  readonly executionRole?: "Verifier";
+  readonly executionRole?: "Verifier" | "ReadOnlySubagent";
   readonly now: string;
 }
 
