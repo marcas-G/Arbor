@@ -117,7 +117,6 @@ export const governanceEn: GovernanceMessages = {
     approvalSubmit: "Approve & Continue",
     approvalRejectAction: "Reject Action",
     approvalShortcutHint: "Review details and click below to submit",
-    approvalApproveExec: "Approve & Run",
     approvalRedoWithFeedback: "Correct & Ask Agent to Redo",
     approvalDirectReject: "Reject Directly",
     approvalCorrectionLabel: "Correction instructions (sent to Agent to redo)",

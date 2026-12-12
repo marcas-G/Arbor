@@ -270,7 +270,6 @@ export interface GovernanceMessages {
     readonly approvalSubmit: string;
     readonly approvalRejectAction: string;
     readonly approvalShortcutHint: string;
-    readonly approvalApproveExec: string;
     readonly approvalRedoWithFeedback: string;
     readonly approvalDirectReject: string;
     readonly approvalCorrectionLabel: string;

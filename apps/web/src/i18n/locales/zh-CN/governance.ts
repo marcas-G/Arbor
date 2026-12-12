@@ -114,7 +114,6 @@ export const governanceZhCN: GovernanceMessages = {
     approvalSubmit: "批准并继续",
     approvalRejectAction: "拒绝动作",
     approvalShortcutHint: "确认无误后点击下方按钮提交决定",
-    approvalApproveExec: "批准执行",
     approvalRedoWithFeedback: "纠正并让 Agent 重做",
     approvalDirectReject: "直接拒绝",
     approvalCorrectionLabel: "修改要求（退回给 Agent 重做）",

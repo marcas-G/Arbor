@@ -288,7 +288,7 @@ describe("W-08 Governance Queue（待处理）", () => {
     );
     renderQueue();
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: "批准执行" })).toBeTruthy(),
+      expect(screen.getByRole("button", { name: "批准并继续" })).toBeTruthy(),
     );
     expect(
       within(screen.getByLabelText("待处理详情")).getByText("工作目标"),
@@ -309,7 +309,7 @@ describe("W-08 Governance Queue（待处理）", () => {
         "安排工作：准备报告",
       ),
     ).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "批准执行" }));
+    fireEvent.click(screen.getByRole("button", { name: "批准并继续" }));
     await waitFor(() =>
       expect(recorded.urls.some((url) => url === "/commands")).toBe(true),
     );
@@ -362,7 +362,7 @@ describe("W-08 Governance Queue（待处理）", () => {
     );
     expect(screen.getByText("非幂等操作")).toBeTruthy();
     expect(screen.getByText("非幂等操作")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "批准执行" }));
+    fireEvent.click(screen.getByRole("button", { name: "批准并继续" }));
     await waitFor(() =>
       expect(recorded.urls.some((url) => url === "/commands")).toBe(true),
     );
@@ -420,7 +420,7 @@ describe("W-08 Governance Queue（待处理）", () => {
     expect(
       screen.getByRole("button", { name: "查看工作区策略与当前工作" }),
     ).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "批准执行" }));
+    fireEvent.click(screen.getByRole("button", { name: "批准并继续" }));
     await waitFor(() =>
       expect(
         screen.getByText(/审批回执仅表示这个精确工具动作获准继续/u),
@@ -482,7 +482,7 @@ describe("W-08 Governance Queue（待处理）", () => {
     fireEvent.click(
       await screen.findByRole("button", { name: /shell · 修订版本 0/ }),
     );
-    fireEvent.click(screen.getByRole("button", { name: "批准执行" }));
+    fireEvent.click(screen.getByRole("button", { name: "批准并继续" }));
     expect(
       await screen.findByText(/审批回执仅表示这个精确工具动作获准继续/u),
     ).toBeTruthy();
@@ -524,7 +524,7 @@ describe("W-08 Governance Queue（待处理）", () => {
     expect(
       screen.getByText("此工具动作审批已过期，不能再批准或拒绝。"),
     ).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "批准执行" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "批准并继续" })).toBeNull();
     expect(screen.queryByRole("button", { name: "直接拒绝" })).toBeNull();
   });
 

@@ -589,7 +589,7 @@ describe("ResolveExecutableApprovalForm & ResolveControlApprovalForm redo with c
     });
 
     // Direct Approve
-    fireEvent.click(screen.getByRole("button", { name: "批准执行" }));
+    fireEvent.click(screen.getByRole("button", { name: "批准并继续" }));
     await waitFor(() => expect(submitted).toHaveLength(2));
     expect(submitted[1]).toMatchObject({
       commandType: "ResolveExecutableApproval",
@@ -634,7 +634,7 @@ describe("ResolveExecutableApprovalForm & ResolveControlApprovalForm redo with c
       { wrapper: Wrapper },
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "Approve & Run" }));
+    fireEvent.click(screen.getByRole("button", { name: "Approve & Continue" }));
     await waitFor(() => expect(submitted).toHaveLength(1));
     expect(submitted[0]).toMatchObject({
       commandType: "ResolveControlApproval",

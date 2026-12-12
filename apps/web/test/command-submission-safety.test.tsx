@@ -68,7 +68,7 @@ describe("command submission safety state machine", () => {
     );
 
     const approveBtn = screen.getByRole("button", {
-      name: "批准执行",
+      name: "批准并继续",
     }) as HTMLButtonElement;
     const redoBtn = screen.getByRole("button", {
       name: "纠正并让 Agent 重做",
@@ -145,7 +145,7 @@ describe("command submission safety state machine", () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "批准执行" }));
+    fireEvent.click(screen.getByRole("button", { name: "批准并继续" }));
     const retryBtn = await screen.findByRole("button", { name: "重试原请求" });
     fireEvent.click(retryBtn);
 

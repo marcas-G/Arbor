@@ -56,7 +56,7 @@ export function ApprovalDecisionActions({
           disabled={isLocked}
           onClick={onApprove}
         >
-          {t("governance.forms.approvalApproveExec")}
+          {t("governance.forms.approvalSubmit")}
         </Button>
         <Button
           variant="secondary"
