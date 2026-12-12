@@ -14,6 +14,7 @@ import {
   type WorkspacePermissionMode,
 } from "@arbor/domain";
 import {
+  ExecutionRepository,
   invocationAuthoritySourceRevisionOf,
   PermissionGrantRepository,
   ProjectRepository,
@@ -49,6 +50,7 @@ export const ToolAuthorityResolverLive = (
       const workspaces = yield* WorkspaceRepository;
       const grants = yield* PermissionGrantRepository;
       const verifications = yield* VerificationRepository;
+      const executions = yield* Effect.serviceOption(ExecutionRepository);
       const authorizations = yield* Effect.serviceOption(
         WorkspaceSandboxAuthorizationStore,
       );
@@ -80,6 +82,10 @@ export const ToolAuthorityResolverLive = (
           const verification = yield* verifications.findByExecutionId(
             input.executionId,
           );
+          const execution =
+            Option.isNone(verification) && Option.isSome(executions)
+              ? yield* executions.value.findById(input.executionId)
+              : Option.none();
           const workspaceSandbox = Option.isSome(authorizations)
             ? yield* loadWorkspaceSandboxAuthorizationSnapshot(
                 { workspaces, authorizations: authorizations.value },
@@ -126,6 +132,7 @@ export const ToolAuthorityResolverLive = (
             workspace,
             activeGrants,
             verification,
+            execution,
             workspaceSandbox,
             workspacePermissionMode,
           };
@@ -216,6 +223,13 @@ export const ToolAuthorityResolverLive = (
                 _tag: "ToolAuthorityDenied" as const,
               });
             }
+            const executionRole = Option.isSome(snapshot.verification)
+              ? ("Verifier" as const)
+              : Option.isSome(snapshot.execution) &&
+                  snapshot.execution.value.binding._tag ===
+                    "ExecutionBoundAgentBinding"
+                ? ("ReadOnlySubagent" as const)
+                : undefined;
             const authority = yield* resolver
               .resolveInvocation({
                 principal: input.context.authenticatedPrincipal,
@@ -242,9 +256,7 @@ export const ToolAuthorityResolverLive = (
                 policy: snapshot.workspace.value.workspacePolicy,
                 delegationDepth: input.context.delegationDepth ?? 0,
                 workspacePermissionMode: snapshot.workspacePermissionMode,
-                ...(Option.isSome(snapshot.verification)
-                  ? { executionRole: "Verifier" as const }
-                  : {}),
+                ...(executionRole === undefined ? {} : { executionRole }),
                 now: input.now,
               })
               .pipe(

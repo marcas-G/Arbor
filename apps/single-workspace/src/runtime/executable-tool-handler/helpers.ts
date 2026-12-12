@@ -47,7 +47,7 @@ export interface ExecutableApprovalDependencies {
     readonly requestedAt: string;
     readonly requestedCapabilities: ReadonlyArray<string>;
     readonly delegationDepth: number;
-    readonly executionRole?: "Verifier";
+    readonly executionRole?: "Verifier" | "ReadOnlySubagent";
   }) => Effect.Effect<
     { readonly approvalId: string; readonly expiresAt: string },
     unknown
@@ -603,9 +603,11 @@ export const handleApprovalRequiredOutcome = (params: {
                 input.execution.binding._tag === "ExecutionBoundAgentBinding"
                   ? 1
                   : 0,
-              ...(independentVerificationTarget === undefined
-                ? {}
-                : { executionRole: "Verifier" as const }),
+              ...(independentVerificationTarget !== undefined
+                ? { executionRole: "Verifier" as const }
+                : input.execution.binding._tag === "ExecutionBoundAgentBinding"
+                  ? { executionRole: "ReadOnlySubagent" as const }
+                  : {}),
             })
             .pipe(
               Effect.mapError((cause) => ({

@@ -396,6 +396,85 @@ describe("authority resolver production plane", () => {
     expect(denied._tag).toBe("CapabilityCeilingExceeded");
   });
 
+  it("gives ReadOnlySubagent a strict fs:read-only ceiling at depth <= 1 without relaxing ordinary delegation", async () => {
+    const baseIntent = invocationInput().intent;
+    const call = (overrides: Parameters<typeof invocationInput>[0]) =>
+      Effect.gen(function* () {
+        const resolver = yield* AuthorityResolverPort;
+        return yield* resolver.resolveInvocation(
+          invocationInput({
+            grants: [],
+            delegationDepth: 1,
+            policy: makeProjectPolicy({ delegationCeiling: 0 }),
+            ...overrides,
+          }),
+        );
+      });
+    const intent = (
+      requestedCapabilities: ReadonlyArray<string>,
+      sideEffectSemantics: "ReadOnly" | "Idempotent" = "ReadOnly",
+    ) => ({ ...baseIntent, sideEffectSemantics, requestedCapabilities });
+    const elevated = {
+      executionRole: "ReadOnlySubagent" as const,
+      principal: HUMAN,
+      governance: { authenticatedHumans: [HUMAN], directParentOf: [] },
+      workspaceAuthorizationCapabilities: [
+        "fs:read",
+        "fs:write",
+        "shell:exec",
+        "net:read",
+      ],
+    };
+
+    const okFs = await runResolver(
+      call({ executionRole: "ReadOnlySubagent", intent: intent(["fs:read"]) }),
+    );
+    expect(okFs.allowedCapabilities).toEqual(["fs:read"]);
+    const okEmpty = await runResolver(
+      call({ executionRole: "ReadOnlySubagent", intent: intent([]) }),
+    );
+    expect(okEmpty.allowedCapabilities).toEqual([]);
+
+    for (const cap of ["fs:write", "shell:exec", "net:read"]) {
+      const err = await runResolver(
+        Effect.flip(call({ ...elevated, intent: intent([cap]) })),
+      );
+      expect(err._tag).toBe("CapabilityCeilingExceeded");
+    }
+    const nonReadOnly = await runResolver(
+      Effect.flip(
+        call({ ...elevated, intent: intent(["fs:read"], "Idempotent") }),
+      ),
+    );
+    expect(nonReadOnly).toEqual({
+      _tag: "CapabilityCeilingExceeded",
+      requested: ["fs:read"],
+      allowed: [],
+    });
+    const tooDeep = await runResolver(
+      Effect.flip(
+        call({
+          executionRole: "ReadOnlySubagent",
+          delegationDepth: 2,
+          intent: intent(["fs:read"]),
+        }),
+      ),
+    );
+    expect(tooDeep).toEqual({
+      _tag: "DelegationCeilingExceeded",
+      delegationDepth: 2,
+      ceiling: 1,
+    });
+    const ordinary = await runResolver(
+      Effect.flip(call({ intent: intent(["fs:read"]) })),
+    );
+    expect(ordinary).toEqual({
+      _tag: "DelegationCeilingExceeded",
+      delegationDepth: 1,
+      ceiling: 0,
+    });
+  });
+
   it("only the exact (principal, commandType, commandId, fingerprint) tuple yields a fact", async () => {
     const noGrant = (await runResolver(
       resolveError(decisionInput({ grants: [] })),

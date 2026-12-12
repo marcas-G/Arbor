@@ -21,6 +21,37 @@ export const authorizeInvocation = (
   },
 ): Effect.Effect<ReadonlyArray<string>, InvocationResolutionError, never> => {
   const requested = input.intent.requestedCapabilities;
+  if (input.executionRole === "ReadOnlySubagent") {
+    if (input.delegationDepth > 1) {
+      return Effect.fail({
+        _tag: "DelegationCeilingExceeded",
+        delegationDepth: input.delegationDepth,
+        ceiling: 1,
+      });
+    }
+    if (
+      input.intent.sideEffectSemantics !== undefined &&
+      input.intent.sideEffectSemantics !== "ReadOnly"
+    ) {
+      return Effect.fail({
+        _tag: "CapabilityCeilingExceeded",
+        requested,
+        allowed: [],
+      });
+    }
+    const readOnlySubagentCapabilities = new Set(["fs:read"]);
+    const allowed = requested.filter((capability) =>
+      readOnlySubagentCapabilities.has(capability),
+    );
+    if (allowed.length !== requested.length) {
+      return Effect.fail({
+        _tag: "CapabilityCeilingExceeded",
+        requested,
+        allowed,
+      });
+    }
+    return Effect.succeed(allowed);
+  }
   const ceiling = helpers.readPolicyNumber(
     input.policy,
     "delegationCeiling",
