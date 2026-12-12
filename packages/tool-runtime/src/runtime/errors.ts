@@ -173,11 +173,16 @@ export const V39_RESOURCE_RESOLUTION_STALE = {
 
 export const denied = (
   reasonCode: NoEffectDenialCode,
-): CanonicalToolObservation => ({
-  _tag: "Denied",
-  reasonCode,
-  reason: denialReason(reasonCode),
-});
+  detail?: string | null,
+): CanonicalToolObservation => {
+  const base = denialReason(reasonCode);
+  const trimmed = typeof detail === "string" ? detail.trim() : "";
+  return {
+    _tag: "Denied",
+    reasonCode,
+    reason: trimmed.length > 0 ? `${base}: ${trimmed}` : base,
+  };
+};
 
 export const approvalDenialCode = (reason: string): NoEffectDenialCode => {
   if (reason === "approval already consumed") {

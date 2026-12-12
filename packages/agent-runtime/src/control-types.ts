@@ -281,6 +281,7 @@ export type AgentAction =
         readonly initialPrompt?: string;
         readonly formationDepthHint?: "Single" | "Recursive";
         readonly plannedSubdivisions?: ReadonlyArray<string>;
+        readonly supersedesProposalIds?: ReadonlyArray<string>;
         readonly initialWork?: {
           readonly objective: string;
           readonly why: string;

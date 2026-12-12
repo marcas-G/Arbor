@@ -179,6 +179,7 @@ export const makeNoEffectSettlement = (
     resolvedRegions: ReadonlyArray<CanonicalResourceRegion>,
     reasonCode: NoEffectDenialCode,
     nativeProcessModeDenial = false,
+    detail?: string | null,
   ) =>
     Effect.gen(function* () {
       const settledAt = yield* clock.now();
@@ -201,7 +202,10 @@ export const makeNoEffectSettlement = (
           record.approvalId === intent.approvalId;
         if (exact && record.settlement !== null) {
           if (record.settlement._tag === "Denied") {
-            return denied(record.settlement.reasonCode);
+            return denied(
+              record.settlement.reasonCode,
+              record.settlement.reasonCode === reasonCode ? detail : undefined,
+            );
           }
           if (
             record.settlement._tag === "Interrupted" &&
@@ -349,10 +353,13 @@ export const makeNoEffectSettlement = (
           settledAt,
         );
       }
-      return denied(
+      const settledCode =
         recorded.settlement?._tag === "Denied"
           ? recorded.settlement.reasonCode
-          : reasonCode,
+          : reasonCode;
+      return denied(
+        settledCode,
+        settledCode === reasonCode ? detail : undefined,
       );
     });
   return { persistNoEffectInterruption, recordNoEffectDenial };

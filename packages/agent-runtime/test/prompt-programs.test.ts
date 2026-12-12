@@ -179,6 +179,7 @@ describe("-prompt-programs", () => {
       expect(program.text).toContain("L1 + planned L2");
       expect(program.text).toContain('formationDepthHint: "Recursive"');
       expect(program.text).toContain("plannedSubdivisions");
+      expect(program.text).toContain("supersedesProposalIds");
       expect(program.text).toContain("MAX_WORKSPACE_DEPTH");
       expect(program.text).not.toContain("self-execute first layer");
     });
