@@ -20,6 +20,7 @@ import {
   DEFAULT_WORKBENCH_LAYOUT,
   useWorkbenchLayoutPreference,
 } from "../workbench/layoutPreference.js";
+import { AgentPreferencesSection } from "./AgentPreferencesSection.js";
 import { BackupRestorePanel } from "./BackupRestorePanel.js";
 import { McpAndPluginsPanel } from "./McpAndPluginsPanel.js";
 import { MemoryRoutingSchedulesPanel } from "./MemoryRoutingSchedulesPanel.js";
@@ -242,7 +243,7 @@ function ProjectSection({
   );
 }
 
-function WorkbenchPreferences() {
+function WorkbenchPreferences({ token }: { readonly token: string | null }) {
   const { locale, setLocale, t } = useI18n();
   const [layout, setLayout] = useWorkbenchLayoutPreference();
   const { preference, setPreference } = useTheme();
@@ -281,6 +282,7 @@ function WorkbenchPreferences() {
               onSelect={setLocale}
             />
           </fieldset>
+          <AgentPreferencesSection token={token} />
           <fieldset className={styles.preferenceGroup}>
             <legend>{t("settings.preferences.themeLegend")}</legend>
             <RadioOption<ThemePreference>
@@ -499,7 +501,7 @@ export function SettingsPage({
             id="settings-preferences"
             className="flex scroll-mt-16 flex-col gap-ui-4"
           >
-            <WorkbenchPreferences />
+            <WorkbenchPreferences token={token} />
             <NotificationSettingsPanel token={token} />
           </div>
           <div

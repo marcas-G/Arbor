@@ -101,6 +101,7 @@ describe("-web-boundaries", () => {
       "/host-maintenance/version-check",
       "/api/v1/environment/recheck",
       "/api/v1/global-search",
+      "/api/v1/settings/agent-preferences",
       "/api/v1/settings/models",
       "/api/v1/settings/search",
       "/api/v1/settings/external-services",
@@ -172,6 +173,7 @@ describe("-web-boundaries", () => {
 
   it("I3/EC-6: domain mutations go through POST /commands only — REST PUT/DELETE restricted to governed /api/v1/* clients", () => {
     const restApiClientsAllowedPutDelete = new Set([
+      join(webRoot, "src", "api", "agentPreferences.ts"),
       join(webRoot, "src", "api", "hostConfig.ts"),
       join(webRoot, "src", "api", "mcpHooksTerminal.ts"),
       join(webRoot, "src", "api", "workspaceInteractions.ts"),

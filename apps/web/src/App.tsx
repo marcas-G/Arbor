@@ -4,7 +4,8 @@
  */
 
 import { ErrorBoundary } from "./ErrorBoundary.js";
-import { I18nProvider } from "./i18n/I18nProvider.js";
+import { I18nProvider, useI18n } from "./i18n/I18nProvider.js";
+import { useSyncAgentUiLocale } from "./i18n/useSyncAgentUiLocale.js";
 import { AppRouter } from "./pages/AppRouter.js";
 import { ModelSetupGate } from "./pages/ModelSetupGate.js";
 import { AppProviders } from "./providers/AppProviders.js";
@@ -12,6 +13,12 @@ import { LoginCard } from "./session/LoginCard.js";
 import { SessionProvider, useSession } from "./session/SessionContext.js";
 import { UnauthorizedGate } from "./session/UnauthorizedGate.js";
 import { ThemeProvider } from "./theme/ThemeProvider.js";
+
+function AuthenticatedShell({ token }: { readonly token: string }) {
+  const { locale } = useI18n();
+  useSyncAgentUiLocale(locale, token);
+  return <AppRouter />;
+}
 
 function SessionGate() {
   const session = useSession();
@@ -26,7 +33,7 @@ function SessionGate() {
       />
     );
   }
-  return <AppRouter />;
+  return <AuthenticatedShell token={session.token} />;
 }
 
 export function App() {
