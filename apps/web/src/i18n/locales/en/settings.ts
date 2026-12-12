@@ -53,6 +53,35 @@ export const settingsEn: SettingsMessages = {
     workspaceWidthLabel: "Workspace pane width",
     resetLayout: "Reset default layout",
   },
+  agentPreferences: {
+    sectionAriaLabel: "Agent Preferences",
+    responseLanguageTitle: "Agent Response Language",
+    responseLanguageAriaLabel: "Agent Response Language",
+    responseLanguageHelper:
+      "Applies automatically to Root and all Child Workspaces (L1/L2/L3), proposals, delegated work, subagents, verifier, and compaction summaries — including existing workspaces on their next turn.",
+    modeFollowUi: "Follow UI",
+    modeZhCN: "Always Chinese",
+    modeEn: "Always English",
+    modeFollowInput: "Match Input",
+    activeBadge: "Active: {language}",
+    effectiveZhCN: "Simplified Chinese",
+    effectiveEn: "English",
+    effectiveFollowInput: "Match input",
+    globalInstructionsTitle: "Global Agent Instructions",
+    globalInstructionsPlaceholder:
+      "e.g. Lead with concise conclusions and verification steps; list affected files before editing.",
+    globalInstructionsHint:
+      "Injected as a soft preference (A5) across all workspaces and subagents without overriding security or sandbox constraints. Takes effect on the next turn.",
+    charCount: "{count} / {max}",
+    charLimitExceeded:
+      "Exceeds the {max}-character limit. Shorten before saving.",
+    saveButton: "Save Instructions",
+    clearButton: "Clear",
+    savingStatus: "Saving…",
+    savedStatus: "Saved",
+    clearedStatus: "Cleared",
+    saveError: "Save failed. Please try again.",
+  },
   maintenance: {
     scanBlobsButton: "Scan Orphaned Blobs",
     scanningBlobs: "Scanning…",

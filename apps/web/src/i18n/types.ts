@@ -538,6 +538,31 @@ export interface SettingsMessages {
     readonly workspaceWidthLabel: string;
     readonly resetLayout: string;
   };
+  readonly agentPreferences: {
+    readonly sectionAriaLabel: string;
+    readonly responseLanguageTitle: string;
+    readonly responseLanguageAriaLabel: string;
+    readonly responseLanguageHelper: string;
+    readonly modeFollowUi: string;
+    readonly modeZhCN: string;
+    readonly modeEn: string;
+    readonly modeFollowInput: string;
+    readonly activeBadge: string;
+    readonly effectiveZhCN: string;
+    readonly effectiveEn: string;
+    readonly effectiveFollowInput: string;
+    readonly globalInstructionsTitle: string;
+    readonly globalInstructionsPlaceholder: string;
+    readonly globalInstructionsHint: string;
+    readonly charCount: string;
+    readonly charLimitExceeded: string;
+    readonly saveButton: string;
+    readonly clearButton: string;
+    readonly savingStatus: string;
+    readonly savedStatus: string;
+    readonly clearedStatus: string;
+    readonly saveError: string;
+  };
   readonly maintenance: {
     readonly scanBlobsButton: string;
     readonly scanningBlobs: string;

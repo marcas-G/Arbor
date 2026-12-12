@@ -23,6 +23,7 @@ import {
 import { useI18n } from "../i18n/I18nProvider.js";
 import type { Locale } from "../i18n/types.js";
 import { cn } from "../lib/utils.js";
+import { AgentPreferencesSection } from "../pages/settings/AgentPreferencesSection.js";
 import { BackupRestorePanel } from "../pages/settings/BackupRestorePanel.js";
 import { McpAndPluginsPanel } from "../pages/settings/McpAndPluginsPanel.js";
 import { MemoryRoutingSchedulesPanel } from "../pages/settings/MemoryRoutingSchedulesPanel.js";
@@ -614,6 +615,8 @@ export function StudioSettingsModal({
                         ]}
                       />
                     </div>
+
+                    <AgentPreferencesSection token={token} embedded />
 
                     <div className="flex flex-wrap items-center justify-between gap-4 px-4 py-4">
                       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
