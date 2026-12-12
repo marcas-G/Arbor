@@ -326,7 +326,7 @@ export function StudioTriageInbox({
       className="arbor-thin-scroll flex min-h-0 flex-1 flex-col overflow-y-auto bg-background px-6 py-6 max-[48rem]:px-4"
       data-testid="studio-triage-inbox"
     >
-      <div className="mx-auto flex w-full max-w-[44rem] flex-col gap-4">
+      <div className="mx-auto flex w-full max-w-[68rem] flex-col gap-4">
         <header className="flex flex-wrap items-center justify-between gap-3 border-0 border-b border-solid border-border/60 pb-3.5">
           <div className="min-w-0 flex-1">
             <h2 className="m-0 font-sans text-title font-semibold text-foreground">
@@ -421,8 +421,9 @@ export function StudioTriageInbox({
                         {t("studio.inboxJumpWorkspace")}
                       </Button>
                     </div>
-                    <div className="px-3 py-1">
+                    <div className="px-1.5 py-1">
                       <ClarificationCard
+                        embedded
                         request={item.request}
                         projectId={projectId}
                         actor={actor ?? undefined}
@@ -487,9 +488,10 @@ export function StudioTriageInbox({
                     </div>
                     <section
                       aria-label={t("views.queuePage.detailAriaLabel")}
-                      className="p-3"
+                      className="p-4"
                     >
                       <QueueDetail
+                        embedded
                         item={item}
                         workspaceNames={workspaceNames}
                         projectId={projectId}

@@ -427,4 +427,7 @@ export const studioZhCN: StudioMessages = {
   clarificationFollowUpSending: "发送中…",
   clarificationFollowUpSent: "已发送追问给 Agent，当前问题保持开启",
   clarificationFollowUpFailed: "发送追问失败，请重试。",
+  conversationPendingItems: "待处理事项 ({count})",
+  conversationPendingCollapse: "收起",
+  conversationPendingExpand: "展开",
 };

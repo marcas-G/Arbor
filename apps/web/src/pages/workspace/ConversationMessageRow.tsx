@@ -101,7 +101,7 @@ export function MessageRow({
 
   return (
     <article
-      className="group/turn my-4 flex w-full min-w-0 flex-col gap-2 px-0.5 text-foreground"
+      className="group/turn my-5 flex w-full min-w-0 flex-col gap-2.5 px-0.5 text-foreground"
       data-phase="authoritative"
     >
       <header className="flex flex-wrap items-center gap-2 font-sans text-small">
@@ -131,7 +131,7 @@ export function MessageRow({
           onEnterChildWorkspace={enterChildWorkspace}
         />
       ) : null}
-      <div className="min-w-0 pl-0.5 text-body leading-[1.7] wrap-anywhere">
+      <div className="min-w-0 pl-0.5 wrap-break-word">
         <MarkdownContent content={message.body} />
       </div>
       <footer className="-mt-1 flex items-center gap-1.5 pl-0.5 opacity-0 transition-opacity group-hover/turn:opacity-100 group-focus-within/turn:opacity-100">
@@ -464,7 +464,7 @@ export function ResponseStatusPanel({
         ) : null}
         {progress?.text ? (
           <div
-            className="min-w-0 pl-0.5 text-body leading-[1.7] text-foreground wrap-anywhere"
+            className="min-w-0 pl-0.5 text-foreground wrap-break-word"
             aria-live="polite"
           >
             <MarkdownContent content={progress.text} />

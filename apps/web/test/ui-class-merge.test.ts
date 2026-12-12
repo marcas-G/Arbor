@@ -10,6 +10,12 @@ describe("Arbor design tokens in utility composition", () => {
     expect(cn("text-title text-foreground", "text-small")).toBe(
       "text-foreground text-small",
     );
+    expect(cn("text-prose-h1 text-foreground")).toBe(
+      "text-prose-h1 text-foreground",
+    );
+    expect(cn("text-prose-body text-foreground", "text-small")).toBe(
+      "text-foreground text-small",
+    );
   });
 
   it("resolves overrides using the custom spacing and shadow scales", () => {

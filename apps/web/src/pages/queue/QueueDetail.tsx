@@ -23,6 +23,7 @@ import {
 import { Badge } from "../../components/Badge.js";
 import { Button } from "../../components/Button.js";
 import { Empty } from "../../components/Empty.js";
+import { MarkdownContent } from "../../components/MarkdownContent.js";
 import { MonoText } from "../../components/MonoText.js";
 import { TechnicalIdChip } from "../../components/TechnicalIdChip.js";
 import { resolveProposalDetailsFromTool } from "../../conversation/ToolCallDetailView.js";
@@ -194,6 +195,7 @@ export function QueueDetail({
   projectId,
   actor,
   token,
+  embedded = false,
   acceptanceOpen,
   lastReceipt,
   onOpenAcceptance,
@@ -205,6 +207,7 @@ export function QueueDetail({
   readonly projectId: string;
   readonly actor: string;
   readonly token?: string | undefined;
+  readonly embedded?: boolean | undefined;
   readonly acceptanceOpen: boolean;
   readonly lastReceipt: CommandReceiptView | null;
   readonly onOpenAcceptance: () => void;
@@ -275,28 +278,30 @@ export function QueueDetail({
 
   return (
     <div className={styles.detailContent}>
-      <div className={styles.detailTopline}>
-        <Badge
-          tone={
-            item.type === "acceptance"
-              ? "leaf"
-              : item.type === "attention-action"
-                ? "danger"
-                : "attention"
-          }
-        >
-          {item.type === "decision"
-            ? t("views.queuePage.detailBadgeDecision")
-            : item.type === "control-approval"
-              ? t("views.queuePage.detailBadgeControlApproval")
-              : item.type === "executable-approval"
-                ? t("views.queuePage.detailBadgeExecutableApproval")
+      {embedded ? null : (
+        <div className={styles.detailTopline}>
+          <Badge
+            tone={
+              item.type === "acceptance"
+                ? "leaf"
                 : item.type === "attention-action"
-                  ? t("views.queuePage.detailBadgeAttentionAction")
-                  : t("views.queuePage.detailBadgeAcceptance")}
-        </Badge>
-        <span className={styles.detailWorkspace}>{item.workspaceName}</span>
-      </div>
+                  ? "danger"
+                  : "attention"
+            }
+          >
+            {item.type === "decision"
+              ? t("views.queuePage.detailBadgeDecision")
+              : item.type === "control-approval"
+                ? t("views.queuePage.detailBadgeControlApproval")
+                : item.type === "executable-approval"
+                  ? t("views.queuePage.detailBadgeExecutableApproval")
+                  : item.type === "attention-action"
+                    ? t("views.queuePage.detailBadgeAttentionAction")
+                    : t("views.queuePage.detailBadgeAcceptance")}
+          </Badge>
+          <span className={styles.detailWorkspace}>{item.workspaceName}</span>
+        </div>
+      )}
       {item.type === "decision" ? (
         <>
           <h2>{decisionSummary(item.summary, t)}</h2>
@@ -325,7 +330,7 @@ export function QueueDetail({
               ) : null}
               {proposalDetails.plannedSubdivisions &&
               proposalDetails.plannedSubdivisions.length > 0 ? (
-                <div>
+                <div className="md:col-span-2">
                   <dt>
                     {t("views.queuePage.proposalPlannedSubdivisionsLabel")}
                   </dt>
@@ -344,9 +349,9 @@ export function QueueDetail({
                 </div>
               ) : null}
               {proposalDetails.purpose ? (
-                <div>
+                <div className="md:col-span-2">
                   <dt>{t("views.queuePage.proposalPurposeLabel")}</dt>
-                  <dd>{proposalDetails.purpose}</dd>
+                  <dd className="leading-[1.65]">{proposalDetails.purpose}</dd>
                 </div>
               ) : null}
               {proposalDetails.includes &&
@@ -372,15 +377,24 @@ export function QueueDetail({
                 </div>
               ) : null}
               {proposalDetails.initialPrompt ? (
-                <div>
+                <div className="md:col-span-2">
                   <dt>{t("views.queuePage.proposalInitialPromptLabel")}</dt>
-                  <dd>{proposalDetails.initialPrompt}</dd>
+                  <dd className="mt-1">
+                    <div className="arbor-thin-scroll max-h-56 overflow-y-auto rounded-md border border-solid border-border/60 bg-surface-subtle/60 px-3 py-2">
+                      <MarkdownContent
+                        content={proposalDetails.initialPrompt}
+                        className="text-caption leading-[1.6]"
+                      />
+                    </div>
+                  </dd>
                 </div>
               ) : null}
               {proposalDetails.rationale ? (
-                <div>
+                <div className="md:col-span-2">
                   <dt>{t("views.queuePage.proposalRationaleLabel")}</dt>
-                  <dd>{proposalDetails.rationale}</dd>
+                  <dd className="leading-[1.65]">
+                    {proposalDetails.rationale}
+                  </dd>
                 </div>
               ) : null}
             </dl>
@@ -389,6 +403,7 @@ export function QueueDetail({
             actor={actor}
             projectId={projectId}
             workspaceId={item.workspaceId}
+            embedded={embedded}
             target={{
               proposalId: item.target.proposalId,
               proposalRevision: item.target.proposalRevision,
@@ -536,9 +551,9 @@ export function QueueDetail({
                 )}
               </dd>
             </div>
-            <div>
+            <div className="md:col-span-2">
               <dt>{t("views.attentionPage.fields.summaryRef")}</dt>
-              <dd>
+              <dd className="leading-[1.65]">
                 {formatAttentionRowSummary(item.row, t, {
                   workspaceName: item.workspaceName,
                 })}

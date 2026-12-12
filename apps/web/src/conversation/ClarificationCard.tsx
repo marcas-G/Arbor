@@ -23,6 +23,7 @@ export function ClarificationCard({
   projectId,
   actor,
   token,
+  embedded = false,
   onAnswered,
   onFollowUpSent,
 }: {
@@ -30,6 +31,7 @@ export function ClarificationCard({
   readonly projectId?: string | undefined;
   readonly actor?: string | undefined;
   readonly token?: string | null;
+  readonly embedded?: boolean | undefined;
   readonly onAnswered: (updated: ClarificationRequestDto) => void;
   readonly onFollowUpSent?: (() => void) | undefined;
 }) {
@@ -195,17 +197,23 @@ export function ClarificationCard({
 
   return (
     <section
-      className="my-2 flex flex-col gap-3 rounded-xl border border-solid border-primary/40 bg-card p-4 text-body shadow-card"
+      className={
+        embedded
+          ? "flex flex-col gap-3 p-2.5 text-body"
+          : "my-2 flex flex-col gap-3 rounded-xl border border-solid border-primary/40 bg-card p-4 text-body shadow-card"
+      }
       aria-label={t("studio.clarificationTitle")}
     >
-      <header className="flex items-center justify-between gap-2">
-        <strong className="font-sans text-small font-semibold text-foreground">
-          {t("studio.clarificationTitle")}
-        </strong>
-        <span className="font-mono text-caption text-subtle tabular-nums">
-          {request.questions.length}
-        </span>
-      </header>
+      {embedded ? null : (
+        <header className="flex items-center justify-between gap-2">
+          <strong className="font-sans text-small font-semibold text-foreground">
+            {t("studio.clarificationTitle")}
+          </strong>
+          <span className="font-mono text-caption text-subtle tabular-nums">
+            {request.questions.length}
+          </span>
+        </header>
+      )}
       <div className="flex flex-col gap-3">
         {request.questions.map((question, idx) => {
           const chosen = selected[question.id] ?? [];

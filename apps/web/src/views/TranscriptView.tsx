@@ -123,7 +123,7 @@ export function TranscriptView({
                   <div
                     className={cn(
                       "arbor-conversation-body",
-                      "min-w-0 leading-[1.65] wrap-anywhere",
+                      "min-w-0 wrap-break-word",
                     )}
                   >
                     <ErrorBoundary variant="inline" resetKey={turnKey}>
@@ -159,7 +159,7 @@ export function TranscriptView({
                   ) : null}
                   <div
                     className={cn(
-                      "ml-auto w-fit max-w-[82%] min-w-0 rounded-lg border border-solid px-3.5 py-2 text-body leading-[1.6] wrap-anywhere",
+                      "ml-auto w-fit max-w-[82%] min-w-0 rounded-lg border border-solid px-3.5 py-2 text-body leading-[1.6] wrap-break-word",
                       isParentOrigin
                         ? "border-[color-mix(in_srgb,var(--arbor-sky)_35%,transparent)] bg-[color-mix(in_srgb,var(--arbor-sky)_8%,var(--arbor-surface))]"
                         : "border-border/75 bg-surface-subtle",
@@ -222,7 +222,7 @@ export function TranscriptView({
                     className="font-mono text-caption text-subtle tabular-nums"
                   />
                 </div>
-                <p className="m-0 pl-3 text-small leading-relaxed text-muted-foreground wrap-anywhere">
+                <p className="m-0 pl-3 text-small leading-relaxed text-muted-foreground wrap-break-word">
                   {summaryLabel(entry.summaryRef, t)}
                 </p>
               </li>

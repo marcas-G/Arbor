@@ -403,4 +403,7 @@ export interface StudioMessages {
   readonly clarificationFollowUpSending: string;
   readonly clarificationFollowUpSent: string;
   readonly clarificationFollowUpFailed: string;
+  readonly conversationPendingItems: string;
+  readonly conversationPendingCollapse: string;
+  readonly conversationPendingExpand: string;
 }

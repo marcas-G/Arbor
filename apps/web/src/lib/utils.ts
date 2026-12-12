@@ -6,7 +6,17 @@ import { extendTailwindMerge } from "tailwind-merge";
 const mergeUtilities = extendTailwindMerge({
   extend: {
     theme: {
-      text: ["body", "small", "caption", "title", "display"],
+      text: [
+        "body",
+        "small",
+        "caption",
+        "title",
+        "display",
+        "prose-h1",
+        "prose-h2",
+        "prose-h3",
+        "prose-body",
+      ],
       spacing: ["ui-1", "ui-2", "ui-3", "ui-4", "ui-5", "ui-6"],
       shadow: ["card", "float"],
     },

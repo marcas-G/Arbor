@@ -316,8 +316,8 @@ export function StudioStreamPane({
           <Empty>{t("views.workbench.chatUnavailable")}</Empty>
         </div>
       ) : subMode === "transcript" ? (
-        <div className="arbor-thin-scroll flex min-h-0 flex-1 flex-col overflow-y-auto px-ui-4 py-ui-3">
-          <div className="mx-auto flex w-full max-w-[46rem] flex-col gap-3">
+        <div className="arbor-thin-scroll flex min-h-0 flex-1 flex-col overflow-y-auto px-ui-4 py-ui-3 sm:px-6">
+          <div className="mx-auto flex w-full max-w-[64rem] flex-col gap-3">
             {transcriptQuery.isPending ? (
               <Empty>{t("views.loading")}</Empty>
             ) : transcriptQuery.isError ? (

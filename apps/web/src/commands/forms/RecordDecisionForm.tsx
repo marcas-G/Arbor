@@ -44,6 +44,7 @@ export function RecordDecisionForm({
   target,
   token,
   transcript,
+  embedded = false,
   onOpenConversation,
   onSubmitted,
   onAbandonRefetch,
@@ -54,6 +55,7 @@ export function RecordDecisionForm({
   readonly target: DecisionTarget;
   readonly token?: string | undefined;
   readonly transcript?: TranscriptRes | undefined;
+  readonly embedded?: boolean | undefined;
   readonly onOpenConversation?: (() => void) | undefined;
   readonly onSubmitted: (receipt: CommandReceiptView) => void;
   readonly onAbandonRefetch?: (() => void) | undefined;
@@ -178,131 +180,140 @@ export function RecordDecisionForm({
     extractProposalNameFromSummary(target.summary) ||
     target.summary;
 
-  return (
-    <Card title={t("governance.forms.decisionTitle")}>
-      <div className={cn("arbor-command-form", "flex flex-col gap-ui-3")}>
-        <p className="m-0">{target.summary}</p>
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            variant="primary"
-            type="button"
-            disabled={isLocked}
-            onClick={() => submitDirectDecision("Approve")}
-          >
-            {t("governance.forms.decisionApproveCreate")}
-          </Button>
-          <Button
-            variant="quiet"
-            type="button"
-            disabled={isLocked}
-            className="border border-solid border-destructive/35 text-danger hover:bg-destructive/10"
-            onClick={() => submitDirectDecision("Reject")}
-          >
-            {t("governance.forms.decisionRejectAction")}
-          </Button>
-        </div>
-
-        <FormFeedback
-          state={state}
-          onRetry={() => void retryPending()}
-          onAbandon={() => abandonAndUnlock(onAbandonRefetch)}
-        />
-
-        {workspaceId !== undefined ? (
-          <ProposalFollowUpThread
-            projectId={projectId}
-            workspaceId={workspaceId}
-            proposalId={target.proposalId}
-            proposalRevision={target.proposalRevision}
-            proposalName={resolvedProposalName}
-            actor={actor}
-            token={token}
-            transcript={transcript}
-            onOpenConversation={onOpenConversation}
-            defaultOpen
-          />
-        ) : null}
-
-        <details
-          open={manualEditOpen}
-          data-testid="record-decision-manual-edit"
-          onToggle={(event) => {
-            setManualEditOpen(event.currentTarget.open);
-          }}
-          className="rounded-md border border-solid border-border/65 bg-surface-subtle/35 px-3 py-2"
+  const formBody = (
+    <div
+      className={cn(
+        "arbor-command-form",
+        "flex w-full min-w-0 flex-col gap-ui-3",
+      )}
+    >
+      {embedded ? null : <p className="m-0">{target.summary}</p>}
+      <div className="flex flex-wrap items-center gap-2">
+        <Button
+          variant="primary"
+          type="button"
+          disabled={isLocked}
+          onClick={() => submitDirectDecision("Approve")}
         >
-          <summary className="cursor-pointer select-none font-sans text-caption font-medium text-muted-foreground hover:text-foreground">
-            {t("governance.forms.decisionManualEditTitle")}
-          </summary>
-          {manualEditOpen ? (
-            <form
-              className="mt-3 flex flex-col gap-ui-2"
-              onSubmit={handleManualModifySubmit}
-              onKeyDown={(event) => {
-                if (
-                  (event.ctrlKey || event.metaKey) &&
-                  event.key === "Enter" &&
-                  !event.nativeEvent.isComposing &&
-                  !isLocked
-                ) {
-                  event.preventDefault();
-                  handleManualModifySubmit();
-                }
-              }}
-            >
-              <Field
-                control="input"
-                label={t("views.queuePage.proposalNameLabel")}
-                disabled={isLocked}
-                value={modName}
-                onChange={setModName}
-              />
-              <Field
-                control="textarea"
-                label={t("views.queuePage.proposalPurposeLabel")}
-                disabled={isLocked}
-                value={modPurpose}
-                onChange={setModPurpose}
-              />
-              <Field
-                control="textarea"
-                label={t("views.queuePage.proposalIncludesLabel")}
-                placeholder={t("views.queuePage.proposalListPlaceholder")}
-                disabled={isLocked}
-                value={modIncludes}
-                onChange={setModIncludes}
-              />
-              <Field
-                control="textarea"
-                label={t("views.queuePage.proposalExcludesLabel")}
-                placeholder={t("views.queuePage.proposalListPlaceholder")}
-                disabled={isLocked}
-                value={modExcludes}
-                onChange={setModExcludes}
-              />
-              <Field
-                control="textarea"
-                label={t("views.queuePage.proposalInitialPromptLabel")}
-                disabled={isLocked}
-                value={modInitialPrompt}
-                onChange={setModInitialPrompt}
-              />
-              <Field
-                control="textarea"
-                label={t("views.queuePage.proposalRationaleLabel")}
-                disabled={isLocked}
-                value={modRationale}
-                onChange={setModRationale}
-              />
-              <div className="pt-1">
-                <Button variant="secondary" type="submit" disabled={isLocked}>
-                  {t("governance.forms.decisionManualEditSubmit")}
-                </Button>
-              </div>
-            </form>
-          ) : null}
-        </details>
+          {t("governance.forms.decisionApproveCreate")}
+        </Button>
+        <Button
+          variant="quiet"
+          type="button"
+          disabled={isLocked}
+          className="border border-solid border-destructive/35 text-danger hover:bg-destructive/10"
+          onClick={() => submitDirectDecision("Reject")}
+        >
+          {t("governance.forms.decisionRejectAction")}
+        </Button>
       </div>
-    </Card>
+
+      <FormFeedback
+        state={state}
+        onRetry={() => void retryPending()}
+        onAbandon={() => abandonAndUnlock(onAbandonRefetch)}
+      />
+
+      {workspaceId !== undefined ? (
+        <ProposalFollowUpThread
+          projectId={projectId}
+          workspaceId={workspaceId}
+          proposalId={target.proposalId}
+          proposalRevision={target.proposalRevision}
+          proposalName={resolvedProposalName}
+          actor={actor}
+          token={token}
+          transcript={transcript}
+          onOpenConversation={onOpenConversation}
+          defaultOpen
+        />
+      ) : null}
+
+      <details
+        open={manualEditOpen}
+        data-testid="record-decision-manual-edit"
+        onToggle={(event) => {
+          setManualEditOpen(event.currentTarget.open);
+        }}
+        className="rounded-md border border-solid border-border/65 bg-surface-subtle/35 px-3 py-2"
+      >
+        <summary className="cursor-pointer select-none font-sans text-caption font-medium text-muted-foreground hover:text-foreground">
+          {t("governance.forms.decisionManualEditTitle")}
+        </summary>
+        {manualEditOpen ? (
+          <form
+            className="mt-3 flex flex-col gap-ui-2"
+            onSubmit={handleManualModifySubmit}
+            onKeyDown={(event) => {
+              if (
+                (event.ctrlKey || event.metaKey) &&
+                event.key === "Enter" &&
+                !event.nativeEvent.isComposing &&
+                !isLocked
+              ) {
+                event.preventDefault();
+                handleManualModifySubmit();
+              }
+            }}
+          >
+            <Field
+              control="input"
+              label={t("views.queuePage.proposalNameLabel")}
+              disabled={isLocked}
+              value={modName}
+              onChange={setModName}
+            />
+            <Field
+              control="textarea"
+              label={t("views.queuePage.proposalPurposeLabel")}
+              disabled={isLocked}
+              value={modPurpose}
+              onChange={setModPurpose}
+            />
+            <Field
+              control="textarea"
+              label={t("views.queuePage.proposalIncludesLabel")}
+              placeholder={t("views.queuePage.proposalListPlaceholder")}
+              disabled={isLocked}
+              value={modIncludes}
+              onChange={setModIncludes}
+            />
+            <Field
+              control="textarea"
+              label={t("views.queuePage.proposalExcludesLabel")}
+              placeholder={t("views.queuePage.proposalListPlaceholder")}
+              disabled={isLocked}
+              value={modExcludes}
+              onChange={setModExcludes}
+            />
+            <Field
+              control="textarea"
+              label={t("views.queuePage.proposalInitialPromptLabel")}
+              disabled={isLocked}
+              value={modInitialPrompt}
+              onChange={setModInitialPrompt}
+            />
+            <Field
+              control="textarea"
+              label={t("views.queuePage.proposalRationaleLabel")}
+              disabled={isLocked}
+              value={modRationale}
+              onChange={setModRationale}
+            />
+            <div className="pt-1">
+              <Button variant="secondary" type="submit" disabled={isLocked}>
+                {t("governance.forms.decisionManualEditSubmit")}
+              </Button>
+            </div>
+          </form>
+        ) : null}
+      </details>
+    </div>
   );
+
+  if (embedded) {
+    return formBody;
+  }
+
+  return <Card title={t("governance.forms.decisionTitle")}>{formBody}</Card>;
 }
