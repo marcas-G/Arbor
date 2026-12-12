@@ -350,4 +350,161 @@ describe("exact approval recovery for the same ToolInvocationId", () => {
     expect(executorCalls).toBe(1);
     expect(settlementCalls).toBe(1);
   });
+
+  const invokeRejectedApproval = async (
+    decisionReason: string | null,
+    replayAfterSettlement = false,
+  ) => {
+    const runtimeApprovalId = "eap_p4_rejected_reason";
+    const p38Intent = { ...intent, approvalId: runtimeApprovalId };
+    const principal = parse(Principal)("user:reviewer");
+    const binding: ExecutableApprovalBinding = {
+      projectId: approvalProjectId,
+      workspaceId: approvalWorkspaceId,
+      executionId: approvalExecutionId,
+      logicalStepNo: 4,
+      repairAttempt: 0,
+      actionIndex: 0,
+      logicalActionId: "lac_p4_rejected_reason",
+      subject: principal,
+      callRef: intent.callRef,
+      toolInvocationId: invocationId,
+      toolName: "read",
+      toolVersion: "1",
+      sideEffectSemantics: "Idempotent",
+      argumentsJson: intent.argumentsJson,
+      actionDigest: actionDigestOf(intent),
+      targetResourceSpaceIds: [],
+      controlBasisDigest: context.controlBasisDigest,
+    };
+    const rejectedApproval: ExecutableApprovalRecord = {
+      ...binding,
+      approvalId: runtimeApprovalId,
+      routeKind: "Executable",
+      revision: 2,
+      requestedAt: "2026-10-05T00:00:00.000Z",
+      expiresAt: "2999-01-01T00:00:00.000Z",
+      state: "Rejected",
+      decidedAt: "2026-10-05T00:00:01.000Z",
+      decidedBy: principal,
+      decisionReason,
+      cancelledAt: null,
+      cancelledBy: null,
+      cancellationReason: null,
+      consumedAt: null,
+      consumedBy: null,
+    };
+    const executableContext = {
+      ...context,
+      authority: {
+        ...context.authority,
+        sourceRevision: "authority-revision-p38-reject",
+      },
+      executionFence: {
+        executionId: approvalExecutionId,
+        workerId: "worker-p38",
+        workerIncarnationId: "incarnation-p38",
+        fencingGeneration: 7 as never,
+      },
+      executableApproval: {
+        approvalId: runtimeApprovalId,
+        expectedRevision: 2,
+        state: "Rejected",
+        binding,
+      },
+    } as typeof context;
+    let recorded: import("@arbor/ports").ToolInvocationRecord | undefined;
+    const executor: ToolExecutor = {
+      name: "read",
+      write: false,
+      requiresApproval: () => true,
+      execute: () => Effect.die(new Error("rejected tool must not execute")),
+    };
+    const p38Approvals: ExecutableApprovalStoreService = {
+      findByActionKey: () => Effect.succeed(Option.none()),
+      findById: () => Effect.succeed(Option.some(rejectedApproval)),
+      findPendingForExecution: () => Effect.succeed(Option.none()),
+      putPendingExact: () => Effect.die(new Error("unexpected approval issue")),
+      decide: () => Effect.succeed(Option.none()),
+      listResolved: () => Effect.succeed([]),
+      expireDue: () => Effect.succeed([]),
+      cancelForExecution: () => Effect.succeed([]),
+      consumeApproved: () => Effect.die(new Error("unexpected consume")),
+    };
+    const toolInvocations = {
+      recordIntent: () => Effect.die(new Error("unexpected recordIntent")),
+      settle: () => Effect.die(new Error("unexpected settle")),
+      consumeApproval: () =>
+        Effect.die(new Error("legacy approval route used")),
+      recordNoEffectDenial: (
+        invocation: import("@arbor/ports").ToolInvocationIntent,
+        reasonCode: import("@arbor/ports").NoEffectDenialCode,
+        settledAt: string,
+      ) => {
+        recorded = {
+          ...invocation,
+          effectAdmissionState: "NotAdmitted",
+          settledAt,
+          settlement: { _tag: "Denied", reasonCode },
+          resultRef: null,
+        };
+        return Effect.succeed(recorded);
+      },
+      recordNoEffectInterruption: () => Effect.succeed(false),
+      admitEffect: () => Effect.die(new Error("unexpected admitEffect")),
+      findApproval: () => Effect.succeed(Option.none()),
+      findById: () =>
+        Effect.succeed(
+          recorded === undefined ? Option.none() : Option.some(recorded),
+        ),
+      findUnsettled: () => Effect.succeed([]),
+    };
+    const dependencies = Layer.mergeAll(
+      approvalPipelineDeps({
+        sandboxHandleId: "sandbox-p38-reject",
+        environmentRevision: "env-p38-reject",
+        now: "2026-10-05T00:00:02.000Z",
+      }),
+      Layer.succeed(ToolInvocationStore, toolInvocations as never),
+      Layer.succeed(ExecutableApprovalStore, p38Approvals),
+    );
+    const app = Layer.mergeAll(
+      dependencies,
+      Layer.provide(ToolRuntimeLive([executor]), dependencies),
+    );
+    const runInvoke = () =>
+      Effect.runPromise(
+        Effect.provide(
+          Effect.gen(function* () {
+            const runtime = yield* ToolRuntimePort;
+            return yield* runtime.invoke(p38Intent, executableContext);
+          }),
+          app,
+        ),
+      );
+    const first = await runInvoke();
+    if (!replayAfterSettlement) return first;
+    return await runInvoke();
+  };
+
+  it("passes human decisionReason through ApprovalRejected observation on initial denial and replay", async () => {
+    const reason = "只跑 packages/domain 单测，不要跑全量";
+    const expected = {
+      _tag: "Denied",
+      reasonCode: "ApprovalRejected",
+      reason: `approval rejected: ${reason}`,
+    };
+    expect(await invokeRejectedApproval(reason, false)).toEqual(expected);
+    expect(await invokeRejectedApproval(reason, true)).toEqual(expected);
+  });
+
+  it("keeps canonical approval rejected text when decisionReason is null or whitespace", async () => {
+    const expected = {
+      _tag: "Denied",
+      reasonCode: "ApprovalRejected",
+      reason: "approval rejected",
+    };
+    expect(await invokeRejectedApproval(null, false)).toEqual(expected);
+    expect(await invokeRejectedApproval("   ", false)).toEqual(expected);
+  });
 });

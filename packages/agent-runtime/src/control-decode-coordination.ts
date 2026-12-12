@@ -94,6 +94,44 @@ const decodeProposalPlannedSubdivisions = (
   return Effect.succeed(subdivisions.map((item) => item.trim()));
 };
 
+const decodeProposalSupersedesIds = (
+  toolName: string,
+  rawIds: unknown,
+): Effect.Effect<
+  ProposeChildProposal["supersedesProposalIds"],
+  ControlToolDecodeError
+> => {
+  if (rawIds === undefined) return Effect.succeed(undefined);
+  const ids = stringList(rawIds);
+  if (ids === null || ids.length > 8) {
+    return invalidControlArguments(
+      toolName,
+      "supersedesProposalIds must be an array of at most 8 proposal IDs (fpr_...)",
+    );
+  }
+  const deduped: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of ids) {
+    const trimmed = raw.trim();
+    if (
+      trimmed.length === 0 ||
+      trimmed.length > 128 ||
+      !trimmed.startsWith("fpr_") ||
+      trimmed.length <= 4
+    ) {
+      return invalidControlArguments(
+        toolName,
+        'supersedesProposalIds entries must be non-empty "fpr_..." proposal IDs of at most 128 characters',
+      );
+    }
+    if (!seen.has(trimmed)) {
+      seen.add(trimmed);
+      deduped.push(trimmed);
+    }
+  }
+  return Effect.succeed(deduped.length > 0 ? deduped : undefined);
+};
+
 const decodeProposalInitialWork = (
   toolName: string,
   rawWork: unknown,
@@ -213,6 +251,7 @@ export const decodeChildWorkspaceProposal = (
         "initialWork",
         "formationDepthHint",
         "plannedSubdivisions",
+        "supersedesProposalIds",
       ]) ||
       typeof object.name !== "string" ||
       object.name.length === 0 ||
@@ -322,6 +361,10 @@ export const decodeChildWorkspaceProposal = (
       invocation.toolName,
       object.plannedSubdivisions,
     );
+    const supersedesProposalIds = yield* decodeProposalSupersedesIds(
+      invocation.toolName,
+      object.supersedesProposalIds,
+    );
     let resourceOwnershipDelegation:
       | { readonly addresses: ReadonlyArray<(typeof addresses)[number]> }
       | undefined;
@@ -413,6 +456,7 @@ export const decodeChildWorkspaceProposal = (
       ...(initialWork === undefined ? {} : { initialWork }),
       ...(formationDepthHint === undefined ? {} : { formationDepthHint }),
       ...(plannedSubdivisions === undefined ? {} : { plannedSubdivisions }),
+      ...(supersedesProposalIds === undefined ? {} : { supersedesProposalIds }),
     };
   });
 

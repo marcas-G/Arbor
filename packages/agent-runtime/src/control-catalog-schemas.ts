@@ -385,6 +385,13 @@ export const PROPOSE_CHILD_WORKSPACE_SCHEMA = JSON.stringify({
       description:
         "Short labels of planned L2+ child domains when formationDepthHint is Recursive.",
     },
+    supersedesProposalIds: {
+      type: "array",
+      items: { type: "string", minLength: 1, maxLength: 128 },
+      maxItems: 8,
+      description:
+        "Optional IDs of existing Pending formation proposals from this workspace (fpr_...) to supersede and replace when revising, splitting, or merging proposals after human feedback.",
+    },
     resourceOwnershipDelegation: {
       type: "object",
       additionalProperties: false,

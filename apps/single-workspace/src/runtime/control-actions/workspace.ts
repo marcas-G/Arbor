@@ -49,6 +49,10 @@ import { Effect, Option } from "effect";
 import { executeDeepLayerFormation } from "../deep-layer-formation.js";
 import { commitDurableControlActionEffect } from "../durable-control-action-effect.js";
 import {
+  formatProposalRecordedObservation,
+  supersedePendingProposals,
+} from "../proposal-supersede.js";
+import {
   actionError,
   actionOperationalFailure,
   findPriorCommandReceipt,
@@ -81,7 +85,7 @@ export interface ProposeChildDependencies {
   readonly proposals: FormationProposalStoreService;
   readonly fulfillments?: Pick<FormationFulfillmentStoreService, "put">;
   readonly inbox: Pick<InboxProjectionStoreService, "admitUpsert"> &
-    Partial<Pick<InboxProjectionStoreService, "findByKey">>;
+    Partial<Pick<InboxProjectionStoreService, "findByKey" | "markConsumed">>;
   readonly clock: ClockService;
   readonly workspaces: WorkspaceRepositoryService;
   readonly tx: TransactionPortService;
@@ -506,6 +510,7 @@ export const proposeChildWorkspaceHandler = (
           ),
         );
       }
+      const supersedeSet = new Set(action.proposal.supersedesProposalIds ?? []);
       const preflight = yield* dependencies.tx.transact(
         Effect.gen(function* () {
           const sender = yield* dependencies.workspaces.findById(
@@ -527,8 +532,9 @@ export const proposeChildWorkspaceHandler = (
           return {
             sender: sender.value,
             activeCount: activeChildren.length,
-            pendingCount: existingProposals.filter((p) => p.state === "Pending")
-              .length,
+            pendingCount: existingProposals.filter(
+              (p) => p.state === "Pending" && !supersedeSet.has(p.proposalId),
+            ).length,
           };
         }),
       );
@@ -676,6 +682,15 @@ export const proposeChildWorkspaceHandler = (
             record.proposalId,
             record.revision,
           );
+          const supersededIds = yield* supersedePendingProposals({
+            parentWorkspaceId: execution.workspaceId,
+            targetIds: action.proposal.supersedesProposalIds ?? [],
+            proposals: dependencies.proposals,
+            ...(dependencies.fulfillments === undefined
+              ? {}
+              : { fulfillments: dependencies.fulfillments }),
+            inbox: dependencies.inbox,
+          });
           yield* dependencies.proposals.insert(record);
           if (dependencies.fulfillments !== undefined) {
             yield* dependencies.fulfillments.put({
@@ -699,7 +714,7 @@ export const proposeChildWorkspaceHandler = (
             summary: `formation proposal "${record.proposal.name}" revision ${record.revision} awaiting human decision`,
             admittedAt,
           });
-          return record;
+          return { record, supersededIds };
         });
       if (
         dependencies.loopSteps !== undefined &&
@@ -716,11 +731,14 @@ export const proposeChildWorkspaceHandler = (
           clock: dependencies.clock,
           effect: () =>
             persistProposal().pipe(
-              Effect.map((record) => ({
+              Effect.map(({ record, supersededIds }) => ({
                 value: record,
                 result: {
                   observation: {
-                    text: `ProposalRecorded(${record.proposalId}); awaiting a human RecordDecision (Approve/Reject/Modify)`,
+                    text: formatProposalRecordedObservation(
+                      record.proposalId,
+                      supersededIds,
+                    ),
                     truncated: false as const,
                   },
                   canonicalRefs: [record.proposalId],
@@ -740,9 +758,11 @@ export const proposeChildWorkspaceHandler = (
           ),
         );
       }
-      const record = yield* dependencies.tx.transact(persistProposal());
+      const { record, supersededIds } = yield* dependencies.tx.transact(
+        persistProposal(),
+      );
       return proposeObservation(
-        `ProposalRecorded(${record.proposalId}); awaiting a human RecordDecision (Approve/Reject/Modify)`,
+        formatProposalRecordedObservation(record.proposalId, supersededIds),
       );
     }).pipe(Effect.mapError(actionOperationalFailure("ProposeChildWorkspace"))),
 });

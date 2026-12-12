@@ -629,6 +629,10 @@ export const resolveInvocationAuthority = (
                 definition.sideEffectSemantics,
                 regions,
                 terminalDenial,
+                false,
+                terminalDenial === "ApprovalRejected"
+                  ? currentApproval.decisionReason
+                  : undefined,
               ),
             };
           }
