@@ -48,6 +48,10 @@
   --text-caption: var(--arbor-text-caption);
   --text-title: var(--arbor-text-title);
   --text-display: var(--arbor-text-display);
+  --text-prose-h1: var(--arbor-text-prose-h1);
+  --text-prose-h2: var(--arbor-text-prose-h2);
+  --text-prose-h3: var(--arbor-text-prose-h3);
+  --text-prose-body: var(--arbor-text-prose-body);
   --radius-sm: var(--arbor-radius-small);
   --radius-md: var(--arbor-radius);
   --radius-lg: var(--arbor-radius-large);

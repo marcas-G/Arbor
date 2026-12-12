@@ -31,7 +31,7 @@ ol {
 }
 
 :where(p, li, dd, dt, td, th, pre, code) {
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 button,

@@ -36,6 +36,6 @@ const styles = {
   receiptRejected:
     "m-0 p-ui-2 rounded-md text-small bg-card text-destructive border border-solid border-destructive/50",
   targetList:
-    "grid w-full min-w-0 gap-ui-2 text-small [&_dt]:text-muted-foreground [&_dt]:text-caption [&_dd]:m-0 [&_dd]:wrap-anywhere",
+    "grid w-full min-w-0 grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-2.5 text-small [&_dt]:text-muted-foreground [&_dt]:text-caption [&_dd]:m-0 [&_dd]:wrap-break-word",
 } as const;
 export default styles;

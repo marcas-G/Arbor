@@ -441,4 +441,7 @@ export const studioEn: StudioMessages = {
   clarificationFollowUpSent:
     "Follow-up sent to Agent. This clarification remains open.",
   clarificationFollowUpFailed: "Failed to send follow-up. Please retry.",
+  conversationPendingItems: "Pending items ({count})",
+  conversationPendingCollapse: "Collapse",
+  conversationPendingExpand: "Expand",
 };

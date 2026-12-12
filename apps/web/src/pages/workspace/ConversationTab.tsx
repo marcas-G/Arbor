@@ -27,6 +27,11 @@ import { ErrorBoundary } from "../../ErrorBoundary.js";
 import { useI18n } from "../../i18n/I18nProvider.js";
 import { cn } from "../../lib/utils.js";
 import { ProblemCard } from "../../problems/ProblemCard.js";
+import {
+  parseControlApprovalEntryKey,
+  parseExecutableApprovalEntry,
+  parseGovernanceEntryKey,
+} from "../../queue/governance-target.js";
 import { useSession } from "../../session/SessionContext.js";
 import { presentResponsibilityTree } from "../tree/treePresentation.js";
 import { MessageRow, ResponseStatusPanel } from "./ConversationMessageRow.js";
@@ -133,8 +138,20 @@ export function ConversationTab({
     atBottomByWorkspace.workspaceId === workspaceId
       ? atBottomByWorkspace.atBottom
       : true;
+  const [pendingCollapsedByWorkspace, setPendingCollapsedByWorkspace] =
+    useState<{
+      readonly workspaceId: string;
+      readonly collapsed: boolean;
+    }>({ workspaceId, collapsed: false });
+  const pendingCollapsed =
+    pendingCollapsedByWorkspace.workspaceId === workspaceId
+      ? pendingCollapsedByWorkspace.collapsed
+      : false;
   const prefersReducedMotion = usePrefersReducedMotion();
   const conversation = useConversation(workspaceId);
+  const inboxQuery = useViewQuery("inbox-view", {
+    workspaceId: workspaceId as never,
+  });
 
   const childWelcomeDetail = useViewQuery(
     "workspace-detail",
@@ -256,6 +273,27 @@ export function ConversationTab({
   });
   const clarifications = clarificationsQuery.data ?? [];
 
+  const pendingInboxCount = useMemo(() => {
+    const rawEntries = inboxQuery.data?.unconsumed;
+    if (!Array.isArray(rawEntries)) return 0;
+    let count = 0;
+    for (const entry of rawEntries) {
+      if (
+        parseExecutableApprovalEntry(
+          entry.entryKey,
+          entry.kind,
+          entry.target,
+        ) !== null ||
+        parseControlApprovalEntryKey(entry.entryKey, entry.kind) !== null ||
+        parseGovernanceEntryKey(entry.entryKey, entry.kind) !== null
+      ) {
+        count += 1;
+      }
+    }
+    return count;
+  }, [inboxQuery.data]);
+  const totalPendingCount = pendingInboxCount + clarifications.length;
+
   const conversationCharCount = useMemo(
     () =>
       conversation.messages.reduce(
@@ -350,8 +388,8 @@ export function ConversationTab({
         <p className="sr-only">{t("views.conversationTab.mainLabel")}</p>
       ) : null}
       {searchOpen && conversation.messages.length > 0 ? (
-        <div className="border-0 border-b border-solid border-border/65 bg-background px-ui-4 py-1.5">
-          <div className="mx-auto flex w-full max-w-[43.75rem] items-center gap-2">
+        <div className="border-0 border-b border-solid border-border/65 bg-background px-ui-4 py-1.5 sm:px-6">
+          <div className="mx-auto flex w-full max-w-[64rem] items-center gap-2">
             <Icon
               name="command"
               size={13}
@@ -397,12 +435,12 @@ export function ConversationTab({
       ) : null}
       {conversation.loadingHistory && conversation.messages.length === 0 ? (
         <div
-          className="flex flex-1 flex-col justify-end px-ui-4 py-6"
+          className="flex flex-1 flex-col justify-end px-ui-4 py-6 sm:px-6"
           role="status"
           aria-busy="true"
           data-testid="conversation-loading-skeleton"
         >
-          <div className="mx-auto flex w-full max-w-[43.75rem] flex-col gap-4">
+          <div className="mx-auto flex w-full max-w-[64rem] flex-col gap-4">
             <div className="h-10 w-2/5 rounded-xl bg-surface-subtle/80 motion-safe:animate-pulse" />
             <div className="flex flex-col gap-2">
               <div className="h-4 w-24 rounded bg-surface-subtle/80 motion-safe:animate-pulse" />
@@ -422,8 +460,8 @@ export function ConversationTab({
           />
         </div>
       ) : conversation.messages.length === 0 ? (
-        <div className="flex flex-1 flex-col items-center justify-center px-ui-4 py-10">
-          <div className="mx-auto flex w-full max-w-[43.75rem] flex-col items-start gap-4">
+        <div className="flex flex-1 flex-col items-center justify-center px-ui-4 py-10 sm:px-6">
+          <div className="mx-auto flex w-full max-w-[64rem] flex-col items-start gap-4">
             <div className="flex items-center gap-2.5">
               <span
                 aria-hidden="true"
@@ -437,7 +475,7 @@ export function ConversationTab({
                 </strong>
               ) : null}
             </div>
-            <p className="m-0 max-w-[54ch] text-body leading-relaxed text-muted-foreground">
+            <p className="m-0 max-w-[68ch] text-body leading-relaxed text-muted-foreground">
               {!isRoot && childWelcomePurpose
                 ? childWelcomePurpose
                 : t("studio.streamEmptyHint")}
@@ -517,8 +555,8 @@ export function ConversationTab({
             }}
             components={virtuosoComponents}
             itemContent={(_, message) => (
-              <div className="px-ui-4">
-                <div className="mx-auto w-full max-w-[43.75rem]">
+              <div className="px-ui-4 sm:px-6">
+                <div className="mx-auto w-full max-w-[64rem]">
                   <ErrorBoundary variant="inline" resetKey={message.key}>
                     <MessageRow
                       message={message}
@@ -543,52 +581,101 @@ export function ConversationTab({
             )}
           />
           {!atBottom ? (
-            <div className="pointer-events-none absolute right-0 bottom-2 left-0 z-10 flex justify-center">
-              <Button
-                variant="quiet"
-                type="button"
-                className="pointer-events-auto min-h-8 min-w-8 rounded-full border border-solid border-border/75 bg-card/95 p-0 text-foreground shadow-float backdrop-blur-xs hover:bg-accent"
-                aria-label={t("views.conversationTab.scrollToBottom")}
-                title={t("views.conversationTab.scrollToBottom")}
-                onClick={() => {
-                  virtuosoRef.current?.scrollToIndex({
-                    index: Math.max(0, displayedMessages.length - 1),
-                    align: "end",
-                    behavior: prefersReducedMotion ? "auto" : "smooth",
-                  });
-                }}
-              >
-                <Icon name="arrow-down" size={15} />
-              </Button>
+            <div className="pointer-events-none absolute right-0 bottom-3 left-0 z-10 px-ui-4 sm:px-6">
+              <div className="mx-auto flex w-full max-w-[64rem] justify-end">
+                <Button
+                  variant="quiet"
+                  type="button"
+                  className="pointer-events-auto min-h-8 min-w-8 rounded-full border border-solid border-border/75 bg-card/95 p-0 text-foreground shadow-float backdrop-blur-xs hover:bg-accent"
+                  aria-label={t("views.conversationTab.scrollToBottom")}
+                  title={t("views.conversationTab.scrollToBottom")}
+                  onClick={() => {
+                    virtuosoRef.current?.scrollToIndex({
+                      index: Math.max(0, displayedMessages.length - 1),
+                      align: "end",
+                      behavior: prefersReducedMotion ? "auto" : "smooth",
+                    });
+                  }}
+                >
+                  <Icon name="arrow-down" size={15} />
+                </Button>
+              </div>
             </div>
           ) : null}
         </div>
       )}
-      <div className="arbor-thin-scroll mx-auto max-h-[42vh] w-full max-w-[43.75rem] shrink-0 overflow-y-auto px-ui-4 empty:hidden">
-        <InlineApprovalCard
-          projectId={projectId}
-          workspaceId={workspaceId}
-          proposalDetailsByKey={proposalDetailsByKey}
-        />
-        {clarifications.map((req) => (
-          <ClarificationCard
-            key={req.requestId}
-            request={req}
+      {totalPendingCount > 0 ? (
+        <div className="shrink-0 border-0 border-t border-solid border-border/65 bg-background/95">
+          <div className="mx-auto flex w-full max-w-[64rem] items-center justify-between gap-2 px-ui-4 py-1.5 sm:px-6">
+            <div className="flex min-w-0 items-center gap-2 font-sans text-caption font-medium text-foreground">
+              <span
+                aria-hidden="true"
+                className="size-1.5 shrink-0 rounded-full bg-attention"
+              />
+              <span className="truncate tabular-nums">
+                {t("studio.conversationPendingItems", {
+                  count: totalPendingCount,
+                })}
+              </span>
+            </div>
+            <button
+              type="button"
+              data-testid="conversation-pending-toggle"
+              aria-expanded={!pendingCollapsed}
+              onClick={() =>
+                setPendingCollapsedByWorkspace({
+                  workspaceId,
+                  collapsed: !pendingCollapsed,
+                })
+              }
+              className="arbor-ui-ease inline-flex min-h-6 cursor-pointer items-center gap-1 rounded-md border-0 bg-transparent px-2 py-0.5 font-sans text-caption font-medium text-muted-foreground hover:bg-surface-subtle hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            >
+              <span>
+                {pendingCollapsed
+                  ? t("studio.conversationPendingExpand")
+                  : t("studio.conversationPendingCollapse")}
+              </span>
+              <Icon
+                name={pendingCollapsed ? "chevron-up" : "chevron-down"}
+                size={12}
+                className="shrink-0"
+              />
+            </button>
+          </div>
+        </div>
+      ) : null}
+      {!pendingCollapsed ? (
+        <div
+          className={cn(
+            "arbor-thin-scroll mx-auto max-h-[36vh] w-full max-w-[64rem] shrink-0 overflow-y-auto px-ui-4 empty:hidden sm:px-6",
+            totalPendingCount > 0 ? "pt-1.5 pb-1" : "",
+          )}
+        >
+          <InlineApprovalCard
             projectId={projectId}
-            actor={actor ?? undefined}
-            token={token}
-            onAnswered={() => {
-              void queryClient.invalidateQueries({
-                queryKey: ["workspace-clarifications", workspaceId],
-              });
-              conversation.retryHistory();
-            }}
+            workspaceId={workspaceId}
+            proposalDetailsByKey={proposalDetailsByKey}
           />
-        ))}
-      </div>
+          {clarifications.map((req) => (
+            <ClarificationCard
+              key={req.requestId}
+              request={req}
+              projectId={projectId}
+              actor={actor ?? undefined}
+              token={token}
+              onAnswered={() => {
+                void queryClient.invalidateQueries({
+                  queryKey: ["workspace-clarifications", workspaceId],
+                });
+                conversation.retryHistory();
+              }}
+            />
+          ))}
+        </div>
+      ) : null}
       {canInteract ? (
-        <div className="mt-auto px-ui-4 pt-2 pb-5">
-          <div className="mx-auto flex w-full max-w-[43.75rem] flex-col gap-2">
+        <div className="mt-auto px-ui-4 pt-2 pb-5 sm:px-6">
+          <div className="mx-auto flex w-full max-w-[64rem] flex-col gap-2">
             <SubmitHumanMessageForm
               key={workspaceId}
               actor={actor ?? ""}
@@ -618,10 +705,10 @@ export function ConversationTab({
           </div>
         </div>
       ) : presented !== undefined && isRetired ? (
-        <div className="mt-auto px-ui-4 pt-2 pb-4">
+        <div className="mt-auto px-ui-4 pt-2 pb-4 sm:px-6">
           <div
             role="status"
-            className="mx-auto flex w-full max-w-[43.75rem] flex-wrap items-center justify-between gap-3 rounded-xl border border-solid border-border/70 bg-card px-4 py-2.5 text-small text-muted-foreground shadow-card"
+            className="mx-auto flex w-full max-w-[64rem] flex-wrap items-center justify-between gap-3 rounded-xl border border-solid border-border/70 bg-card px-4 py-2.5 text-small text-muted-foreground shadow-card"
           >
             <span>{t("studio.workspaceRetiredReadOnly")}</span>
             {childExtraControls}

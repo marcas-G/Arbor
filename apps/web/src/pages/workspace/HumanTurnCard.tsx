@@ -128,8 +128,11 @@ export function HumanTurnCard({
               className="font-mono text-caption text-subtle tabular-nums"
             />
           </header>
-          <div className="min-w-0 text-body leading-[1.65] wrap-anywhere">
-            <MarkdownContent content={parsed.promptText} />
+          <div className="min-w-0 wrap-break-word">
+            <MarkdownContent
+              content={parsed.promptText}
+              className="text-body leading-[1.68]"
+            />
           </div>
           <footer className="flex items-center gap-2 pt-0.5 opacity-0 transition-opacity group-hover/turn:opacity-100 group-focus-within/turn:opacity-100">
             <button
@@ -198,20 +201,34 @@ export function HumanTurnCard({
 
       <div
         className={cn(
-          "w-fit max-w-[92%] min-w-0 rounded-xl px-4 py-2.5 text-body leading-[1.6] text-foreground wrap-anywhere",
+          "w-fit max-w-[92%] min-w-0 rounded-xl px-4 py-2.5 text-body leading-[1.6] text-foreground wrap-break-word",
           isParentOrigin
             ? "border border-solid border-[color-mix(in_srgb,var(--arbor-sky)_35%,transparent)] bg-[color-mix(in_srgb,var(--arbor-sky)_8%,var(--arbor-surface))]"
             : "bg-surface-subtle",
         )}
       >
-        <div
-          className={cn(
-            "whitespace-pre-wrap",
-            isLongPrompt && !promptExpanded ? "line-clamp-8" : "",
-          )}
-        >
-          {parsed.promptText}
-        </div>
+        {isParentOrigin ? (
+          <div
+            className={cn(
+              "min-w-0",
+              isLongPrompt && !promptExpanded ? "max-h-56 overflow-hidden" : "",
+            )}
+          >
+            <MarkdownContent
+              content={parsed.promptText}
+              className="text-body leading-[1.68]"
+            />
+          </div>
+        ) : (
+          <div
+            className={cn(
+              "whitespace-pre-wrap",
+              isLongPrompt && !promptExpanded ? "line-clamp-8" : "",
+            )}
+          >
+            {parsed.promptText}
+          </div>
+        )}
         {isLongPrompt ? (
           <button
             type="button"

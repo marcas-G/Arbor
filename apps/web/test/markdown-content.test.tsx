@@ -48,6 +48,61 @@ describe("MarkdownContent", () => {
     expect(screen.getByText("Cell 2")).toBeTruthy();
   });
 
+  it("applies prose heading hierarchy, non-italic blockquotes, rounded tables, inline code border, and wrap-break-word", () => {
+    const md = [
+      "# Main Heading",
+      "",
+      "## Section Heading",
+      "",
+      "### Sub Heading",
+      "",
+      "Body copy with **bold** and `inlineCode()`.",
+      "",
+      "> 中文引用不应斜体渲染",
+      "",
+      "- [x] Completed task",
+      "",
+      "| 列名一 | Column Two |",
+      "| --- | --- |",
+      "| Value A | Value B |",
+    ].join("\n");
+
+    const { container } = render(
+      <I18nProvider>
+        <ThemeProvider>
+          <MarkdownContent content={md} />
+        </ThemeProvider>
+      </I18nProvider>,
+    );
+
+    const root = container.firstElementChild as HTMLElement | null;
+    expect(root?.className).toContain("wrap-break-word");
+    expect(root?.className).toContain("text-prose-body");
+    expect(root?.className).not.toContain("wrap-anywhere");
+
+    expect(container.querySelector("h1")?.className).toContain("text-prose-h1");
+    expect(container.querySelector("h2")?.className).toContain("text-prose-h2");
+    expect(container.querySelector("h3")?.className).toContain("text-prose-h3");
+
+    const quote = container.querySelector("blockquote");
+    expect(quote?.className).toContain("border-l-[3px]");
+    expect(quote?.className).toContain("not-italic");
+    expect(quote?.className.split(/\s+/u)).not.toContain("italic");
+
+    const inlineCode = container.querySelector("p code");
+    expect(inlineCode?.className).toContain("border");
+
+    const checkbox = container.querySelector('input[type="checkbox"]');
+    expect(checkbox?.className).toContain("accent-primary");
+
+    const tableWrapper = container.querySelector("table")?.parentElement;
+    expect(tableWrapper?.className).toContain("rounded-lg");
+    expect(tableWrapper?.className).toContain("border");
+
+    const th = container.querySelector("th");
+    expect(th?.className).toContain("whitespace-nowrap");
+  });
+
   it("neutralizes raw HTML and unsafe javascript: links while securing external links", () => {
     const md = [
       '<script>window.__xss = true;</script><img src="x" onerror="alert(1)" />',

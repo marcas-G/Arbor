@@ -13,7 +13,7 @@ describe("responsive app shell", () => {
       "utf8",
     );
     expect(reset).toMatch(/:focus-visible/);
-    expect(reset).toMatch(/overflow-wrap:\s*anywhere/);
+    expect(reset).toMatch(/overflow-wrap:\s*break-word/);
     expect(motion).toMatch(/prefers-reduced-motion:\s*reduce/);
   });
 });

@@ -166,9 +166,9 @@ export function StudioActiveWorkBar({
     <section
       aria-label={t("studio.activeWorkBarLabel")}
       data-testid="studio-active-work-bar"
-      className="border-0 border-b border-solid border-border/60 bg-rail/35 px-ui-4 py-2"
+      className="border-0 border-b border-solid border-border/60 bg-rail/35 px-ui-4 py-2 sm:px-6"
     >
-      <div className="mx-auto flex w-full max-w-[43.75rem] flex-col gap-2">
+      <div className="mx-auto flex w-full max-w-[64rem] flex-col gap-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex min-w-0 flex-1 items-center gap-2">
             <Badge tone={badge.tone} className="shrink-0">

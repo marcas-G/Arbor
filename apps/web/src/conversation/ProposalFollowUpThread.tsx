@@ -15,6 +15,7 @@ import { submitCommand } from "../commands/submitCommand.js";
 import { uuidv7 } from "../commands/uuid7.js";
 import { Button } from "../components/Button.js";
 import { Field } from "../components/Field.js";
+import { MarkdownContent } from "../components/MarkdownContent.js";
 import { useI18n } from "../i18n/I18nProvider.js";
 import { CommandInlineError } from "../problems/CommandInlineError.js";
 import { ProblemCard } from "../problems/ProblemCard.js";
@@ -481,9 +482,10 @@ export function ProposalFollowUpThread({
                   <span className="shrink-0 font-semibold text-muted-foreground">
                     {t("studio.proposalFollowUpAgentLabel")}:
                   </span>
-                  <p className="m-0 whitespace-pre-wrap text-foreground">
-                    {turn.replyText}
-                  </p>
+                  <MarkdownContent
+                    content={turn.replyText}
+                    className="min-w-0 flex-1 text-small leading-[1.65]"
+                  />
                 </div>
               ) : null}
             </div>

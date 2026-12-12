@@ -5,6 +5,7 @@ import type {
 import { Badge } from "../components/Badge.js";
 import { Button } from "../components/Button.js";
 import { Icon } from "../components/Icon.js";
+import { MarkdownContent } from "../components/MarkdownContent.js";
 import { useI18n } from "../i18n/I18nProvider.js";
 import type { TranslateFn } from "../i18n/types.js";
 
@@ -274,7 +275,7 @@ export function ProposalDetailsBody({
           <span className="font-medium text-subtle">
             {t("studio.toolProposalPurpose")}
           </span>
-          <p className="m-0 leading-relaxed text-foreground">
+          <p className="m-0 leading-[1.65] text-foreground">
             {details.purpose}
           </p>
         </div>
@@ -335,7 +336,7 @@ export function ProposalDetailsBody({
           <span className="font-medium text-subtle">
             {t("studio.toolProposalRationale")}
           </span>
-          <p className="m-0 leading-relaxed text-muted-foreground">
+          <p className="m-0 leading-[1.65] text-muted-foreground">
             {details.rationale}
           </p>
         </div>
@@ -346,9 +347,12 @@ export function ProposalDetailsBody({
           <span className="font-medium text-subtle">
             {t("studio.toolProposalInitialPrompt")}
           </span>
-          <pre className="arbor-thin-scroll m-0 max-h-32 overflow-y-auto rounded-sm border border-solid border-border/60 bg-surface-subtle px-2 py-1.5 font-sans text-caption leading-relaxed whitespace-pre-wrap text-foreground">
-            {details.initialPrompt}
-          </pre>
+          <div className="arbor-thin-scroll max-h-56 overflow-y-auto rounded-md border border-solid border-border/60 bg-surface-subtle/60 px-3 py-2">
+            <MarkdownContent
+              content={details.initialPrompt}
+              className="text-caption leading-[1.6]"
+            />
+          </div>
         </div>
       ) : null}
     </div>
