@@ -17,6 +17,7 @@ import {
   type ModelDecisionOutcome,
   safetyStop,
 } from "../../agent-loop-policy.js";
+import { resolveResponseLanguageInstruction } from "../../agent-preferences.js";
 import { runConversationCheckpointCompaction } from "../../checkpoint/conversation/compaction.js";
 import {
   runCompaction,
@@ -183,6 +184,10 @@ export const resumePinnedOverflowCompaction = (
                     createdAt: latest.message.createdAt,
                     messageId: latest.message.messageId,
                   };
+            const responseLanguageInstruction =
+              resolveResponseLanguageInstruction(
+                options.loadAgentPreferences?.(),
+              );
             return yield* runConversationCheckpointCompaction(
               {
                 execution: input.execution,
@@ -201,6 +206,9 @@ export const resumePinnedOverflowCompaction = (
                   resumeOverflowNativeCompaction && providerNativeSupported
                     ? "ProviderNative"
                     : "Summary",
+                ...(responseLanguageInstruction === undefined
+                  ? {}
+                  : { responseLanguageInstruction }),
                 bindingFingerprint: currentBindingFingerprint,
                 modelRef: capability.modelRef,
                 ...(options.secretRef === undefined

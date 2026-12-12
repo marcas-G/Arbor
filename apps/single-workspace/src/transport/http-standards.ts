@@ -162,6 +162,7 @@ const HOST_CONFIG_SUCCESSOR: Readonly<Record<string, string>> = {
   "/host-config/memory": "/api/v1/settings/memory",
   "/host-config/migrate": "/api/v1/settings/migrate",
   "/host-config/routing": "/api/v1/settings/routing",
+  "/host-config/agent-preferences": "/api/v1/settings/agent-preferences",
   "/host-config/ollama": "/api/v1/settings/ollama",
   "/host-config/schedules": "/api/v1/settings/schedules",
 };
@@ -287,7 +288,8 @@ export const allowedMethodsForKnownV1Path = (
     path === "/api/v1/settings/hooks" ||
     path === "/api/v1/settings/finops" ||
     path === "/api/v1/settings/notifications" ||
-    path === "/api/v1/settings/routing"
+    path === "/api/v1/settings/routing" ||
+    path === "/api/v1/settings/agent-preferences"
   ) {
     return ["GET", "POST", "PUT"];
   }

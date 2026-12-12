@@ -14,6 +14,7 @@ import type {
 import { DecisionRequestStore } from "@arbor/ports";
 import { Effect, Option } from "effect";
 import type { ModelDecisionOutcome } from "../../agent-loop-policy.js";
+import type { AgentPreferenceFragmentSpec } from "../../agent-preferences.js";
 import type { SummaryCompactionInput } from "../../compaction-coordinator.js";
 import {
   GENERIC_INSTRUCTION_ASSETS,
@@ -66,6 +67,7 @@ export const assembleDecisionInstructions = (
     readonly providerTurnId: ProviderTurnId;
     readonly inputItems: PortableInputItem[];
     readonly messageContextRefs: string[];
+    readonly languagePreferenceFragment?: AgentPreferenceFragmentSpec;
     readonly proposeSettlement: (
       settlement: ExecutionSettlement,
     ) => Effect.Effect<ModelDecisionOutcome, ExecutionDriverError>;
@@ -95,25 +97,48 @@ export const assembleDecisionInstructions = (
       input.execution,
       phase.hierarchy,
     );
+    const languagePin = phase.languagePreferenceFragment;
     const compactionWorkPinning =
       executionEpisode(input.execution)?._tag === "WorkEpisode"
         ? {
-            pinnedInstructions: workContext.fragments.map((fragment) => ({
-              slotId: fragment.scope,
-              authorityRole: fragment.authorityRole,
-              text:
-                workContext.contents.get(fragment.contentRef) ??
-                fragment.contentRef,
-            })),
-            pinnedInstructionFragments: workContext.fragments.map(
-              (fragment) => ({
+            pinnedInstructions: [
+              ...workContext.fragments.map((fragment) => ({
+                slotId: fragment.scope,
+                authorityRole: fragment.authorityRole,
+                text:
+                  workContext.contents.get(fragment.contentRef) ??
+                  fragment.contentRef,
+              })),
+              ...(languagePin === undefined
+                ? []
+                : [
+                    {
+                      slotId: "agent-response-language",
+                      authorityRole: "A3" as const,
+                      text: languagePin.text,
+                    },
+                  ]),
+            ],
+            pinnedInstructionFragments: [
+              ...workContext.fragments.map((fragment) => ({
                 identity: fragment.identity,
                 revision: fragment.revision,
                 hash: fragment.hash,
                 source: fragment.source,
                 scope: fragment.scope,
-              }),
-            ),
+              })),
+              ...(languagePin === undefined
+                ? []
+                : [
+                    {
+                      identity: languagePin.fragment.identity,
+                      revision: languagePin.fragment.revision,
+                      hash: languagePin.fragment.hash,
+                      source: languagePin.fragment.source,
+                      scope: languagePin.fragment.scope,
+                    },
+                  ]),
+            ],
             controlBasis,
           }
         : {};

@@ -257,3 +257,53 @@ export const UpsertWebSearchSettingsStandardSchema = Schema.toStandardSchemaV1(
 export const UpsertGitHttpsCredentialStandardSchema = Schema.toStandardSchemaV1(
   UpsertGitHttpsCredentialInputSchema,
 );
+
+export const MAX_GLOBAL_INSTRUCTIONS_CHARS = 4000;
+
+export const AgentResponseLanguageModeSchema = Schema.Literals([
+  "follow-ui",
+  "zh-CN",
+  "en",
+  "follow-input",
+]);
+export type AgentResponseLanguageMode =
+  typeof AgentResponseLanguageModeSchema.Type;
+
+export const UiLocalePreferenceSchema = Schema.Literals(["zh-CN", "en"]);
+export type UiLocalePreference = typeof UiLocalePreferenceSchema.Type;
+
+export const AgentPreferencesDtoSchema = Schema.Struct({
+  responseLanguage: AgentResponseLanguageModeSchema,
+  uiLocale: UiLocalePreferenceSchema,
+  effectiveLanguage: Schema.NullOr(UiLocalePreferenceSchema),
+  globalInstructions: Schema.String.pipe(
+    Schema.check(Schema.isMaxLength(MAX_GLOBAL_INSTRUCTIONS_CHARS)),
+  ),
+  updatedAt: StrictIsoTimestampSchema,
+});
+export interface AgentPreferencesDto {
+  readonly responseLanguage: AgentResponseLanguageMode;
+  readonly uiLocale: UiLocalePreference;
+  readonly effectiveLanguage: UiLocalePreference | null;
+  readonly globalInstructions: string;
+  readonly updatedAt: string;
+}
+
+export const UpsertAgentPreferencesInputSchema = Schema.Struct({
+  responseLanguage: Schema.optional(AgentResponseLanguageModeSchema),
+  uiLocale: Schema.optional(UiLocalePreferenceSchema),
+  globalInstructions: Schema.optional(
+    Schema.String.pipe(
+      Schema.check(Schema.isMaxLength(MAX_GLOBAL_INSTRUCTIONS_CHARS)),
+    ),
+  ),
+});
+export interface UpsertAgentPreferencesInput {
+  readonly responseLanguage?: AgentResponseLanguageMode;
+  readonly uiLocale?: UiLocalePreference;
+  readonly globalInstructions?: string;
+}
+
+export const UpsertAgentPreferencesStandardSchema = Schema.toStandardSchemaV1(
+  UpsertAgentPreferencesInputSchema,
+);

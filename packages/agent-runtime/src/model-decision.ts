@@ -35,6 +35,7 @@ import {
 } from "@arbor/ports";
 import { Effect, Option } from "effect";
 import { type ModelDecisionOutcome, safetyStop } from "./agent-loop-policy.js";
+import { buildAgentPreferenceFragments } from "./agent-preferences.js";
 import {
   foldDecisionSessionContextError,
   foldDecisionWorkspaceContextError,
@@ -256,21 +257,48 @@ export const runModelDecision = (
           input.execution,
         );
         const controlBasis = yield* currentControlBasis();
+        const languagePin = buildAgentPreferenceFragments(
+          options.loadAgentPreferences?.(),
+        ).languageFragment;
         return {
-          pinnedInstructions: workContext.fragments.map((fragment) => ({
-            slotId: fragment.scope,
-            authorityRole: fragment.authorityRole,
-            text:
-              workContext.contents.get(fragment.contentRef) ??
-              fragment.contentRef,
-          })),
-          pinnedInstructionFragments: workContext.fragments.map((fragment) => ({
-            identity: fragment.identity,
-            revision: fragment.revision,
-            hash: fragment.hash,
-            source: fragment.source,
-            scope: fragment.scope,
-          })),
+          pinnedInstructions: [
+            ...workContext.fragments.map((fragment) => ({
+              slotId: fragment.scope,
+              authorityRole: fragment.authorityRole,
+              text:
+                workContext.contents.get(fragment.contentRef) ??
+                fragment.contentRef,
+            })),
+            ...(languagePin === undefined
+              ? []
+              : [
+                  {
+                    slotId: "agent-response-language",
+                    authorityRole: "A3" as const,
+                    text: languagePin.text,
+                  },
+                ]),
+          ],
+          pinnedInstructionFragments: [
+            ...workContext.fragments.map((fragment) => ({
+              identity: fragment.identity,
+              revision: fragment.revision,
+              hash: fragment.hash,
+              source: fragment.source,
+              scope: fragment.scope,
+            })),
+            ...(languagePin === undefined
+              ? []
+              : [
+                  {
+                    identity: languagePin.fragment.identity,
+                    revision: languagePin.fragment.revision,
+                    hash: languagePin.fragment.hash,
+                    source: languagePin.fragment.source,
+                    scope: languagePin.fragment.scope,
+                  },
+                ]),
+          ],
           controlBasis,
         };
       });

@@ -9,6 +9,10 @@ import {
   realpathSync,
 } from "node:fs";
 import { isAbsolute, relative, resolve, sep } from "node:path";
+import {
+  buildAgentPreferenceFragments,
+  type ResolvedAgentPreferences,
+} from "@arbor/agent-runtime";
 import { newUuid7 } from "@arbor/application";
 import { ProviderTurnId, parse, type WorkspaceId } from "@arbor/domain";
 import type {
@@ -242,6 +246,9 @@ export interface WorkspaceVerifyAgentDeps {
     readonly secretStore?: SecretStorePortService | undefined;
   } | null;
   readonly sandboxProcessPort?: SandboxProcessPortService | undefined;
+  readonly loadAgentPreferences?:
+    | (() => ResolvedAgentPreferences | undefined)
+    | undefined;
   readonly runShellCommand?:
     | ((input: {
         readonly workspaceId: WorkspaceId;
@@ -334,6 +341,20 @@ export const makeWorkspaceVerifyAgentRunner = (
       const turnId = parse(ProviderTurnId)(
         `ptn_${newUuid7("ws-verify-agent", `${input.workspaceId}:${turn}:${randomUUID()}`)}`,
       );
+      const preferenceFragments = buildAgentPreferenceFragments(
+        deps.loadAgentPreferences?.(),
+      );
+      const preferenceInstructions = preferenceFragments.fragments.map(
+        (fragment) => ({
+          slotId: fragment.scope,
+          authorityRole: fragment.authorityRole,
+          text:
+            preferenceFragments.contents.get(fragment.contentRef) ??
+            fragment.contentRef,
+          trust: "CanonicalInstruction" as const,
+          cacheClass: fragment.cacheClass,
+        }),
+      );
       const request: PortableModelRequestV2 = {
         requestVersion: 2,
         operationKind: "Inference",
@@ -346,6 +367,7 @@ export const makeWorkspaceVerifyAgentRunner = (
             trust: "CanonicalInstruction",
             cacheClass: "Stable",
           },
+          ...preferenceInstructions,
         ],
         inputItems: items,
         toolDefinitions: VERIFIER_TOOL_DEFINITIONS,

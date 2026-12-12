@@ -30,6 +30,7 @@ import {
   runtimeSafetyFragment,
   safetyStop,
 } from "../../agent-loop-policy.js";
+import { buildAgentPreferenceFragments } from "../../agent-preferences.js";
 import { runConversationCheckpointCompaction } from "../../checkpoint/conversation/compaction.js";
 import { runCompaction } from "../../compaction-coordinator.js";
 import {
@@ -198,6 +199,9 @@ export const prepareTurnForDecision = (
     const modelContext = yield* ModelContext;
     const turnProfileResolver = yield* TurnProfileResolver;
     let compactionAttempts = phase.compactionAttempts;
+    const agentPreferences = options.loadAgentPreferences?.();
+    const agentPreferenceFragments =
+      buildAgentPreferenceFragments(agentPreferences);
     const instructions = yield* assembleDecisionInstructions(dependencies, {
       workspace,
       currentWork,
@@ -208,6 +212,12 @@ export const prepareTurnForDecision = (
       providerTurnId,
       inputItems,
       messageContextRefs,
+      ...(agentPreferenceFragments.languageFragment === undefined
+        ? {}
+        : {
+            languagePreferenceFragment:
+              agentPreferenceFragments.languageFragment,
+          }),
       proposeSettlement,
     });
     if (instructions._tag !== "Assembled") return instructions;
@@ -288,6 +298,12 @@ export const prepareTurnForDecision = (
       );
     }
     const extraProtocolFragments: InstructionFragment[] = [];
+    if (agentPreferences !== undefined) {
+      extraProtocolFragments.push(...agentPreferenceFragments.fragments);
+      for (const [ref, text] of agentPreferenceFragments.contents) {
+        instructionContents.set(ref, text);
+      }
+    }
     const isPlanWorkspaceTurn =
       phase.effectivePermissionMode === "Plan" &&
       turnProfile.purpose !== "Verifier" &&
@@ -517,6 +533,12 @@ export const prepareTurnForDecision = (
                 currentMessageId: exactConversation?.messageId ?? "",
                 currentResponseJob: conversationCurrentJob,
                 checkpointKind: nativeSupported ? "ProviderNative" : "Summary",
+                ...(agentPreferenceFragments.languageFragment === undefined
+                  ? {}
+                  : {
+                      responseLanguageInstruction:
+                        agentPreferenceFragments.languageFragment.text,
+                    }),
                 bindingFingerprint: currentBindingFingerprint,
                 modelRef:
                   options.resolveModelForRole?.(

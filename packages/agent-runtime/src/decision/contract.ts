@@ -23,6 +23,7 @@ import type {
   WorkspaceRepositoryService,
 } from "@arbor/ports";
 import type { Effect } from "effect";
+import type { ResolvedAgentPreferences } from "../agent-preferences.js";
 import type { AgentLoopQualificationProbe } from "../qualification-probe.js";
 
 export interface WorkspaceSessionActionDirective {
@@ -74,6 +75,9 @@ export interface ModelDecisionOptions {
   readonly loadWorkspaceSessionAction?: (
     workspaceId: Execution["workspaceId"],
   ) => WorkspaceSessionActionDirective | undefined;
+  /** Optional live loader for global Agent response language and user
+   * global instructions. Returns `undefined` when unconfigured on disk. */
+  readonly loadAgentPreferences?: () => ResolvedAgentPreferences | undefined;
   readonly loadAttachmentBlob?: (sha256: string) => Uint8Array | undefined;
   readonly loadWorkspaceMediaBlob?: (
     workspaceId: Execution["workspaceId"],

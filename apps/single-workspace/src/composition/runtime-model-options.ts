@@ -11,6 +11,7 @@ import { Effect, Option } from "effect";
 import type { SingleWorkspaceConfig } from "../composition/config.js";
 import { buildWorkspaceEnvironmentSnapshot } from "../runtime/workspace-environment-snapshot.js";
 import { resolveWorkspaceTreePath } from "../sandbox/workspace-isolation-materializer.js";
+import { makeAgentPreferencesStore } from "../settings/agent-preferences.js";
 import { makeExternalServiceSettings } from "../settings/external-service-settings.js";
 import { makeModelRoutingStore } from "../settings/model-routing.js";
 import { discoverProjectInstructionsFromRoot } from "../settings/workspace-customization-loader.js";
@@ -27,6 +28,7 @@ export interface RuntimeModelDecisionLoaders {
     ModelDecisionServiceOptions["loadWorkspaceSessionAction"]
   >;
   readonly resolveModelForRole?: ModelDecisionServiceOptions["resolveModelForRole"];
+  readonly loadAgentPreferences?: ModelDecisionServiceOptions["loadAgentPreferences"];
   readonly resolveWireModelName: (modelRef: string) => string | undefined;
 }
 
@@ -139,6 +141,16 @@ export const buildRuntimeModelDecisionLoaders = (input: {
           modelRoutingStore.resolveModelForRole(role, fallbackModelRef)
       : undefined;
 
+  const agentPreferencesStore =
+    hostConfigDir !== undefined
+      ? makeAgentPreferencesStore(hostConfigDir)
+      : undefined;
+
+  const loadAgentPreferences: RuntimeModelDecisionLoaders["loadAgentPreferences"] =
+    agentPreferencesStore !== undefined
+      ? () => agentPreferencesStore.readPersisted()
+      : undefined;
+
   const resolveWireModelName = makeWireModelNameResolver(input);
 
   return {
@@ -146,6 +158,7 @@ export const buildRuntimeModelDecisionLoaders = (input: {
     loadWorkspaceEnvironmentContext,
     loadWorkspaceSessionAction,
     ...(resolveModelForRole !== undefined ? { resolveModelForRole } : {}),
+    ...(loadAgentPreferences !== undefined ? { loadAgentPreferences } : {}),
     resolveWireModelName,
   };
 };

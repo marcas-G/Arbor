@@ -30,6 +30,7 @@ import {
   isV20OverflowReplacementManifestBound,
   resolveOverflowReplacementChain,
 } from "../agent-loop-step-recovery.js";
+import { resolveResponseLanguageInstruction } from "../agent-preferences.js";
 import { conversationCheckpointBindingUse } from "../checkpoint/conversation/binding.js";
 import { runConversationCheckpointCompaction } from "../checkpoint/conversation/compaction.js";
 import {
@@ -552,6 +553,10 @@ export const loadConversationDecisionContext = (
             `conversation-checkpoint:${input.execution.workspaceId}:${checkpoint.contextEpoch}`,
           );
         } else {
+          const responseLanguageInstruction =
+            resolveResponseLanguageInstruction(
+              options.loadAgentPreferences?.(),
+            );
           const compacted = yield* runConversationCheckpointCompaction(
             {
               execution: input.execution,
@@ -576,6 +581,9 @@ export const loadConversationDecisionContext = (
               currentMessageId: exactConversation.messageId,
               currentResponseJob,
               checkpointKind: "Summary",
+              ...(responseLanguageInstruction === undefined
+                ? {}
+                : { responseLanguageInstruction }),
               bindingFingerprint: currentBindingFingerprint,
               modelRef:
                 options.resolveModelForRole?.(

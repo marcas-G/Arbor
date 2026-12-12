@@ -62,6 +62,7 @@ export const runConversationCheckpointCompaction = (
     readonly currentResponseJob: ConversationResponseJob;
     readonly checkpointKind: "Summary" | "ProviderNative";
     readonly focusHint?: string;
+    readonly responseLanguageInstruction?: string;
     readonly bindingFingerprint: string;
     readonly modelRef: string;
     readonly secretRef?: import("@arbor/ports").SecretRef;
@@ -169,6 +170,19 @@ export const runConversationCheckpointCompaction = (
         text: source.responseBody,
       },
     ]);
+    const trimmedLanguageInstruction =
+      input.responseLanguageInstruction?.trim();
+    const languageInstructionSlot =
+      trimmedLanguageInstruction !== undefined &&
+      trimmedLanguageInstruction.length > 0
+        ? [
+            {
+              slotId: "agent-response-language",
+              authorityRole: "A3" as const,
+              text: trimmedLanguageInstruction,
+            },
+          ]
+        : [];
     const request: PortableModelRequestV2 = {
       requestVersion: 2 as const,
       operationKind,
@@ -187,8 +201,9 @@ export const runConversationCheckpointCompaction = (
                     : {}),
                 }),
               },
+              ...languageInstructionSlot,
             ]
-          : [],
+          : languageInstructionSlot,
       inputItems,
       toolDefinitions: [],
       outputContractRef,
