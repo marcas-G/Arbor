@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { dirname, join } from "node:path";
 import { sendMethodNotAllowed } from "./http-standards.js";
 import {
+  handleAgentPreferencesRoute,
   handleMemoryItemRoute,
   handleMemoryRoute,
   handleMigrateRoute,
@@ -40,10 +41,12 @@ const BATCH4_PATHS = new Set([
   "/host-config/memory",
   "/host-config/migrate",
   "/host-config/routing",
+  "/host-config/agent-preferences",
   "/host-config/ollama",
   "/host-config/schedules",
   "/api/v1/global-search",
   "/api/v1/settings/routing",
+  "/api/v1/settings/agent-preferences",
   "/api/v1/settings/ollama",
   "/api/v1/settings/schedules",
   "/api/v1/settings/memory",
@@ -120,6 +123,16 @@ export const handleBatch4PlatformRoute = async (
       return true;
     }
     return handleRoutingRoute(request, response, method, hostDir);
+  }
+  if (
+    path === "/host-config/agent-preferences" ||
+    path === "/api/v1/settings/agent-preferences"
+  ) {
+    if (method !== "GET" && method !== "PUT" && method !== "POST") {
+      sendMethodNotAllowed(response, ["GET", "PUT", "POST"]);
+      return true;
+    }
+    return handleAgentPreferencesRoute(request, response, method, hostDir);
   }
   if (path === "/host-config/ollama" || path === "/api/v1/settings/ollama") {
     if (method !== "GET") {

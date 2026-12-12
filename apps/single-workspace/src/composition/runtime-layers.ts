@@ -517,6 +517,9 @@ export const assembleDaemonAndTransportLayers = (params: {
             ...(loaders.resolveModelForRole !== undefined
               ? { resolveModelForRole: loaders.resolveModelForRole }
               : {}),
+            ...(loaders.loadAgentPreferences !== undefined
+              ? { loadAgentPreferences: loaders.loadAgentPreferences }
+              : {}),
             loadAttachmentBlob,
             loadWorkspaceMediaBlob,
           });

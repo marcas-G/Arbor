@@ -11,6 +11,7 @@ import type {
   PortableInputItem,
 } from "@arbor/ports";
 import { Effect } from "effect";
+import { resolveResponseLanguageInstruction } from "../agent-preferences.js";
 import { runConversationCheckpointCompaction } from "../checkpoint/conversation/compaction.js";
 import type { ConversationCheckpointProjection } from "../checkpoint/conversation/projection.js";
 import type {
@@ -191,6 +192,9 @@ export const maybeRunSessionActionCompaction = (input: {
       ...beforeCutoff,
     ];
     const latestSource = sourcesToCompact.at(-1);
+    const responseLanguageInstruction = resolveResponseLanguageInstruction(
+      input.options.loadAgentPreferences?.(),
+    );
     const compacted = yield* runConversationCheckpointCompaction(
       {
         execution: input.execution,
@@ -210,6 +214,9 @@ export const maybeRunSessionActionCompaction = (input: {
         ...(activeSessionAction.focusHint !== undefined
           ? { focusHint: activeSessionAction.focusHint }
           : {}),
+        ...(responseLanguageInstruction === undefined
+          ? {}
+          : { responseLanguageInstruction }),
         bindingFingerprint: input.currentBindingFingerprint,
         modelRef:
           input.options.resolveModelForRole?.(

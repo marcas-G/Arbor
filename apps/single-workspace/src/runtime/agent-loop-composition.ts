@@ -16,6 +16,7 @@ interface ModelDecisionCompositionOptions {
   readonly resolveWorkspaceNetworkEnabled?: ModelDecisionServiceOptions["resolveWorkspaceNetworkEnabled"];
   readonly loadWorkspaceSessionAction?: ModelDecisionServiceOptions["loadWorkspaceSessionAction"];
   readonly resolveModelForRole?: ModelDecisionServiceOptions["resolveModelForRole"];
+  readonly loadAgentPreferences?: ModelDecisionServiceOptions["loadAgentPreferences"];
   readonly loadAttachmentBlob?: ModelDecisionServiceOptions["loadAttachmentBlob"];
   readonly loadWorkspaceMediaBlob?: ModelDecisionServiceOptions["loadWorkspaceMediaBlob"];
 }
@@ -58,6 +59,9 @@ export const makeModelDecisionServiceOptions = (
   ...(input.resolveModelForRole === undefined
     ? {}
     : { resolveModelForRole: input.resolveModelForRole }),
+  ...(input.loadAgentPreferences === undefined
+    ? {}
+    : { loadAgentPreferences: input.loadAgentPreferences }),
   ...(input.loadAttachmentBlob === undefined
     ? {}
     : { loadAttachmentBlob: input.loadAttachmentBlob }),

@@ -2,8 +2,15 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import type {
   ModelRoutingConfigDto,
   ProjectMemoryEntryDto,
+  UpsertAgentPreferencesInput,
 } from "@arbor/api-contracts";
 import { makeCronScheduleStore } from "../runtime/cron-and-git-pr.js";
+import {
+  AgentPreferencesValidationError,
+  isAgentResponseLanguageMode,
+  isUiLocalePreference,
+  makeAgentPreferencesStore,
+} from "../settings/agent-preferences.js";
 import {
   discoverOllamaModels,
   makeModelRoutingStore,
@@ -238,6 +245,120 @@ export const handleRoutingRoute = async (
     return true;
   }
   sendJson(response, 200, { ok: true, status: 200, body: routingStore.read() });
+  return true;
+};
+
+export const handleAgentPreferencesRoute = async (
+  request: IncomingMessage,
+  response: ServerResponse,
+  method: string,
+  hostDir: string,
+): Promise<boolean> => {
+  if (method !== "GET" && method !== "PUT" && method !== "POST") {
+    sendMethodNotAllowed(response, ["GET", "PUT", "POST"]);
+    return true;
+  }
+  const store = makeAgentPreferencesStore(hostDir);
+  if (method === "GET") {
+    sendJson(response, 200, { ok: true, status: 200, body: store.read() });
+    return true;
+  }
+  const read = await readStrictJsonBody(
+    request,
+    response,
+    MAX_PLATFORM_BODY_BYTES,
+    { requireObject: true },
+  );
+  if (!read.ok) return true;
+  if (
+    read.body === undefined ||
+    read.body === null ||
+    typeof read.body !== "object" ||
+    Array.isArray(read.body)
+  ) {
+    sendProblem(
+      response,
+      makeProblem(
+        "agent-preferences/invalid-input",
+        "validation",
+        "non-retryable",
+        { detail: "JSON object body is required" },
+      ),
+    );
+    return true;
+  }
+  const raw = read.body as Record<string, unknown>;
+  let responseLanguage: UpsertAgentPreferencesInput["responseLanguage"];
+  let uiLocale: UpsertAgentPreferencesInput["uiLocale"];
+  let globalInstructions: UpsertAgentPreferencesInput["globalInstructions"];
+  if ("responseLanguage" in raw && raw.responseLanguage !== undefined) {
+    if (!isAgentResponseLanguageMode(raw.responseLanguage)) {
+      sendProblem(
+        response,
+        makeProblem(
+          "agent-preferences/invalid-input",
+          "validation",
+          "non-retryable",
+          {
+            detail:
+              "responseLanguage must be one of follow-ui, zh-CN, en, follow-input",
+          },
+        ),
+      );
+      return true;
+    }
+    responseLanguage = raw.responseLanguage;
+  }
+  if ("uiLocale" in raw && raw.uiLocale !== undefined) {
+    if (!isUiLocalePreference(raw.uiLocale)) {
+      sendProblem(
+        response,
+        makeProblem(
+          "agent-preferences/invalid-input",
+          "validation",
+          "non-retryable",
+          { detail: "uiLocale must be zh-CN or en" },
+        ),
+      );
+      return true;
+    }
+    uiLocale = raw.uiLocale;
+  }
+  if ("globalInstructions" in raw && raw.globalInstructions !== undefined) {
+    if (typeof raw.globalInstructions !== "string") {
+      sendProblem(
+        response,
+        makeProblem(
+          "agent-preferences/invalid-input",
+          "validation",
+          "non-retryable",
+          { detail: "globalInstructions must be a string" },
+        ),
+      );
+      return true;
+    }
+    globalInstructions = raw.globalInstructions;
+  }
+  const input: UpsertAgentPreferencesInput = {
+    ...(responseLanguage !== undefined ? { responseLanguage } : {}),
+    ...(uiLocale !== undefined ? { uiLocale } : {}),
+    ...(globalInstructions !== undefined ? { globalInstructions } : {}),
+  };
+  try {
+    const updated = store.update(input);
+    sendJson(response, 200, { ok: true, status: 200, body: updated });
+  } catch (error) {
+    if (error instanceof AgentPreferencesValidationError) {
+      sendProblem(
+        response,
+        makeProblem(error.code, "validation", "non-retryable", {
+          detail: error.message,
+        }),
+      );
+      return true;
+    }
+    throw error;
+  }
   return true;
 };
 

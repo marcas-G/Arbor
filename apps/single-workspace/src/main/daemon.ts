@@ -1,3 +1,4 @@
+import { dirname } from "node:path";
 import { Principal, parse, WorkspaceId } from "@arbor/domain";
 import { startupRecovery } from "@arbor/execution-runtime";
 import { withSerializedSqliteRead } from "@arbor/persistence-sqlite";
@@ -33,6 +34,7 @@ import {
 } from "../runtime/work-diff-provider.js";
 import { makeWorkspaceTerminalRunnerFactory } from "../runtime/workspace-terminal-runner.js";
 import { makeWorkspaceVerifyAgentRunner } from "../sandbox/workspace-verify-agent.js";
+import { makeAgentPreferencesStore } from "../settings/agent-preferences.js";
 import { makeExternalServiceSettings } from "../settings/external-service-settings.js";
 import { probeV1DeploymentConnection } from "../settings/provider-adapters-v1.js";
 import { defaultArborConfigPath } from "../settings/provider-config.js";
@@ -201,7 +203,11 @@ export const runProductionDaemon = (
       const environmentService = createEnvironmentRecheckService();
       const workDiffProvider = makeDaemonWorkDiffProvider(sql);
       const workspaceDiffProvider = makeDaemonWorkspaceDiffProvider(sql);
+      const agentPreferencesStore = makeAgentPreferencesStore(
+        dirname(settingsConfigPath),
+      );
       const workspaceVerifyAgentRunner = makeWorkspaceVerifyAgentRunner({
+        loadAgentPreferences: () => agentPreferencesStore.readPersisted(),
         getProvider: () => {
           if (config.modelSetup?.configured === false) return null;
           if (config.providerHotReload !== undefined) {
