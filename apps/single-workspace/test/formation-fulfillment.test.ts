@@ -464,21 +464,27 @@ describe("MAC-formation fulfillment", () => {
             ).toContain("SpanOfControlLimitReached");
 
             // 1. 1-to-1 revision succeeds even at cap of 6
-            const p1 = seededIds[0] as FormationProposalId;
+            const firstProposalId = seededIds[0] as FormationProposalId;
             const revised = yield* handler.handle(
-              makeInput("domain-1-v2", [p1]),
+              makeInput("domain-1-v2", [firstProposalId]),
             );
             expect(revised._tag).toBe("Observation");
             if (revised._tag !== "Observation") return;
-            expect(revised.observation.text).toContain(`superseded=[${p1}]`);
-            const p1v2 = extractId(revised.observation.text);
-            const p1Row = yield* tx.transact(proposals.findById(p1));
-            expect(Option.isSome(p1Row) && p1Row.value.state).toBe("Rejected");
-            const p1Fulfillment = yield* tx.transact(
-              fulfillments.findByProposal(p1, 1),
+            expect(revised.observation.text).toContain(
+              `superseded=[${firstProposalId}]`,
+            );
+            const revisedFirstId = extractId(revised.observation.text);
+            const firstRow = yield* tx.transact(
+              proposals.findById(firstProposalId),
+            );
+            expect(Option.isSome(firstRow) && firstRow.value.state).toBe(
+              "Rejected",
+            );
+            const firstFulfillment = yield* tx.transact(
+              fulfillments.findByProposal(firstProposalId, 1),
             );
             expect(
-              Option.isSome(p1Fulfillment) && p1Fulfillment.value,
+              Option.isSome(firstFulfillment) && firstFulfillment.value,
             ).toMatchObject({
               state: "Blocked",
               typedBlock: "FormationSuperseded",
@@ -489,38 +495,53 @@ describe("MAC-formation fulfillment", () => {
             );
             expect(
               rootUnconsumedAfterRevise.some(
-                (entry) => entry.entryKey === `gov:${p1}:1`,
+                (entry) => entry.entryKey === `gov:${firstProposalId}:1`,
               ),
             ).toBe(false);
             expect(
               rootUnconsumedAfterRevise.some(
-                (entry) => entry.entryKey === `gov:${p1v2}:1`,
+                (entry) => entry.entryKey === `gov:${revisedFirstId}:1`,
               ),
             ).toBe(true);
             if (inbox.findStoredByKey !== undefined) {
-              const storedP1 = yield* tx.transact(
-                inbox.findStoredByKey(rootWorkspaceId, `gov:${p1}:1`),
+              const storedFirstInbox = yield* tx.transact(
+                inbox.findStoredByKey(
+                  rootWorkspaceId,
+                  `gov:${firstProposalId}:1`,
+                ),
               );
               expect(
-                Option.isSome(storedP1) && storedP1.value.consumedAt !== null,
+                Option.isSome(storedFirstInbox) &&
+                  storedFirstInbox.value.consumedAt !== null,
               ).toBe(true);
             }
 
             // 2. N-to-1 merge supersedes two pending proposals in one call (6 -> 5 pending)
-            const p2 = seededIds[1] as FormationProposalId;
-            const p3 = seededIds[2] as FormationProposalId;
+            const secondProposalId = seededIds[1] as FormationProposalId;
+            const thirdProposalId = seededIds[2] as FormationProposalId;
             const merged = yield* handler.handle(
-              makeInput("domain-2-3-merged", [p2, p3]),
+              makeInput("domain-2-3-merged", [
+                secondProposalId,
+                thirdProposalId,
+              ]),
             );
             expect(merged._tag).toBe("Observation");
             if (merged._tag !== "Observation") return;
             expect(merged.observation.text).toContain(
-              `superseded=[${p2}, ${p3}]`,
+              `superseded=[${secondProposalId}, ${thirdProposalId}]`,
             );
-            const p2Row = yield* tx.transact(proposals.findById(p2));
-            const p3Row = yield* tx.transact(proposals.findById(p3));
-            expect(Option.isSome(p2Row) && p2Row.value.state).toBe("Rejected");
-            expect(Option.isSome(p3Row) && p3Row.value.state).toBe("Rejected");
+            const secondRow = yield* tx.transact(
+              proposals.findById(secondProposalId),
+            );
+            const thirdRow = yield* tx.transact(
+              proposals.findById(thirdProposalId),
+            );
+            expect(Option.isSome(secondRow) && secondRow.value.state).toBe(
+              "Rejected",
+            );
+            expect(Option.isSome(thirdRow) && thirdRow.value.state).toBe(
+              "Rejected",
+            );
             const pendingAfterMerge = (yield* tx.transact(
               proposals.listByParent(rootWorkspaceId),
             )).filter((item) => item.state === "Pending");
@@ -529,22 +550,26 @@ describe("MAC-formation fulfillment", () => {
             );
 
             // 3. 1-to-N split idempotency + Security guard (Approved & foreign workspace skipped)
-            const p4 = seededIds[3] as FormationProposalId;
+            const fourthProposalId = seededIds[3] as FormationProposalId;
             const splitA = yield* handler.handle(
               makeInput("domain-4-a", [
-                p4,
+                fourthProposalId,
                 approvedProposalId,
                 foreignProposalId,
               ]),
             );
             expect(splitA._tag).toBe("Observation");
             if (splitA._tag !== "Observation") return;
-            expect(splitA.observation.text).toContain(`superseded=[${p4}]`);
+            expect(splitA.observation.text).toContain(
+              `superseded=[${fourthProposalId}]`,
+            );
             expect(splitA.observation.text).not.toContain(approvedProposalId);
             expect(splitA.observation.text).not.toContain(foreignProposalId);
 
-            // Second sibling referencing already-superseded p4 succeeds idempotently
-            const splitB = yield* handler.handle(makeInput("domain-4-b", [p4]));
+            // Second sibling referencing already-superseded fourth proposal succeeds idempotently
+            const splitB = yield* handler.handle(
+              makeInput("domain-4-b", [fourthProposalId]),
+            );
             expect(splitB._tag).toBe("Observation");
             if (splitB._tag !== "Observation") return;
             expect(splitB.observation.text).toContain("ProposalRecorded(");

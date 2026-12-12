@@ -306,13 +306,12 @@ export const PROPOSE_CHILD_WORKSPACE_SCHEMA = JSON.stringify({
     name: {
       type: "string",
       minLength: 1,
-      description: "Stable short name for the proposed child workspace.",
+      description: "Short child workspace name.",
     },
     rationale: {
       type: "string",
       minLength: 1,
-      description:
-        "Why this responsibility should be a long-lived child workspace rather than local work.",
+      description: "Why this needs a child workspace.",
     },
     responsibilityDraft: {
       type: "object",
@@ -325,13 +324,12 @@ export const PROPOSE_CHILD_WORKSPACE_SCHEMA = JSON.stringify({
         includes: {
           type: "array",
           items: { type: "string" },
-          description:
-            "Clean repo-relative path/glob patterns only (no prose).",
+          description: "Repo-relative path/glob patterns only.",
         },
         excludes: {
           type: "array",
           items: { type: "string" },
-          description: "Clean repo-relative excluded path/glob patterns only.",
+          description: "Excluded repo-relative path/glob patterns.",
         },
         interfaces: { type: "array", items: { type: "string" } },
       },
@@ -340,7 +338,7 @@ export const PROPOSE_CHILD_WORKSPACE_SCHEMA = JSON.stringify({
       type: "object",
       additionalProperties: false,
       required: ["addresses"],
-      description: "Subsystem FileTree paths (Runtime isolates automatically).",
+      description: "Subsystem FileTree paths.",
       properties: {
         addresses: {
           type: "array",
@@ -361,8 +359,7 @@ export const PROPOSE_CHILD_WORKSPACE_SCHEMA = JSON.stringify({
       type: "object",
       additionalProperties: false,
       required: ["allowedWriteGlobs"],
-      description:
-        "Explicit repo-relative write glob ceiling for the child workspace (must stay within parent's scope).",
+      description: "Write glob ceiling within parent scope.",
       properties: {
         allowedWriteGlobs: {
           type: "array",
@@ -375,29 +372,26 @@ export const PROPOSE_CHILD_WORKSPACE_SCHEMA = JSON.stringify({
     formationDepthHint: {
       type: "string",
       enum: ["Single", "Recursive"],
-      description:
-        "Use Single for leaf domain workspaces or Recursive when this domain workspace will subdivide L2+ children autonomously.",
+      description: "Single for leaf; Recursive to subdivide L2+.",
     },
     plannedSubdivisions: {
       type: "array",
       maxItems: 8,
       items: { type: "string", minLength: 1, maxLength: 160 },
-      description:
-        "Short labels of planned L2+ child domains when formationDepthHint is Recursive.",
+      description: "Planned L2+ labels when Recursive.",
     },
     supersedesProposalIds: {
       type: "array",
       items: { type: "string", minLength: 1, maxLength: 128 },
       maxItems: 8,
       description:
-        "Optional IDs of existing Pending formation proposals from this workspace (fpr_...) to supersede and replace when revising, splitting, or merging proposals after human feedback.",
+        "Pending fpr_... IDs from this workspace to supersede/replace.",
     },
     resourceOwnershipDelegation: {
       type: "object",
       additionalProperties: false,
       required: ["addresses"],
-      description:
-        "Optional write delegation (normally omitted for isolated children).",
+      description: "Optional write delegation.",
       properties: {
         addresses: {
           type: "array",
@@ -419,14 +413,12 @@ export const PROPOSE_CHILD_WORKSPACE_SCHEMA = JSON.stringify({
       type: "string",
       minLength: 1,
       maxLength: 8192,
-      description:
-        "Preferred initial child conversation directive (over initialWork).",
+      description: "Initial child directive (prefer over initialWork).",
     },
     initialWork: {
       type: "object",
       additionalProperties: false,
-      description:
-        "Optional legacy Open Work contract for explicit Work-based verification workflows; prefer initialPrompt for unified child conversation execution.",
+      description: "Optional legacy Work contract (prefer initialPrompt).",
       required: [
         "objective",
         "why",

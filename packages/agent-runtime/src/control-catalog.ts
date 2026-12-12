@@ -166,7 +166,7 @@ export const controlToolDefinitions =
         stableId: "core.control.propose-workspace",
         name: "propose_workspace",
         description:
-          "Create or propose one durable child workspace for an independent long-lived responsibility. First layer (L0 Root): proposes an L1 domain workspace awaiting human decision (Rule of 3–5 domains, hard cap 6 per layer; align an L1+L2 blueprint first for >= 2 domains; pass supersedesProposalIds to revise, split, or merge existing Pending proposals after human feedback). Below first layer (L1+): autonomously creates a bounded L2+ child workspace within Parent scope and depth ceiling (no human gate required). Keep arguments concise, omit optional draft arrays when empty, and emit exactly one valid JSON object with no trailing content.",
+          "Create or propose one child workspace. First layer (L0 Root): proposes an L1 domain awaiting human decision (3–5 domains, cap 6; pass supersedesProposalIds to revise/split/merge pending proposals). Below first layer (L1+): autonomously creates a bounded L2+ child workspace within Parent scope/depth. Keep concise, omit optional draft arrays when empty, emit exactly one valid JSON object with no trailing content.",
         schemaJson: PROPOSE_CHILD_WORKSPACE_SCHEMA,
         version: "2",
         requiredCapability: "agent:formation",
