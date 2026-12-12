@@ -686,12 +686,14 @@ describe("PR-4B InlineApprovalCard (Transparent 3-Button Stream Card)", () => {
     );
 
     fireEvent.click(
-      await screen.findByRole("button", { name: "Reject with Feedback" }),
+      await screen.findByRole("button", { name: "Revise / Reject" }),
     );
-    fireEvent.change(screen.getByLabelText(/Modification Feedback/i), {
+    fireEvent.change(screen.getByLabelText(/Correction feedback/i), {
       target: { value: "Push to staging branch first" },
     });
-    fireEvent.click(screen.getByRole("button", { name: /Confirm Reject/i }));
+    fireEvent.click(
+      screen.getByRole("button", { name: /Send Feedback & Reject/i }),
+    );
 
     await waitFor(() => expect(commandCalls).toHaveLength(4));
     expect(commandCalls[3]).toMatchObject({

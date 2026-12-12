@@ -441,10 +441,7 @@ describe("RecordDecisionForm", () => {
     );
     expect(screen.getByText(proposal.summary)).toBeTruthy();
     expect(screen.queryByLabelText(/proposal|revision/i)).toBeNull();
-    fireEvent.change(screen.getByLabelText("决策"), {
-      target: { value: "Reject" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "提交决策" }));
+    fireEvent.click(screen.getByRole("button", { name: "拒绝" }));
     await waitFor(() => expect(fetchMock.mock.calls.length).toBe(1));
     const { envelope } = readCall(fetchMock);
     expect(envelope.commandType).toBe("RecordDecision");
@@ -471,7 +468,7 @@ describe("RecordDecisionForm", () => {
         onSubmitted={vi.fn()}
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: "提交决策" }));
+    fireEvent.click(screen.getByRole("button", { name: "批准创建" }));
     await waitFor(() => expect(fetchMock.mock.calls.length).toBe(1));
     const payload = payloadOf(readCall(fetchMock).envelope);
     expect(payload).toEqual({
@@ -500,14 +497,14 @@ describe("RecordDecisionForm", () => {
         onSubmitted={vi.fn()}
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: "提交决策" }));
+    fireEvent.click(screen.getByRole("button", { name: "批准创建" }));
     await waitFor(() =>
       expect(
         screen.getByText("authority/denied: 缺少 RecordDecision 权限"),
       ).toBeTruthy(),
     );
     expect(screen.getByRole("alert").textContent).toContain("重新提交");
-    fireEvent.click(screen.getByRole("button", { name: "提交决策" }));
+    fireEvent.click(screen.getByRole("button", { name: "批准创建" }));
     await waitFor(() => expect(fetchMock.mock.calls.length).toBe(2));
     const firstId = readCall(fetchMock, 0).envelope.commandId;
     const secondId = readCall(fetchMock, 1).envelope.commandId;

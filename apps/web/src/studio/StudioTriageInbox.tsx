@@ -301,6 +301,10 @@ export function StudioTriageInbox({
         : [],
     );
 
+  const batchProposalWorkspaceId = queueItems.find(
+    (item) => item.type === "decision",
+  )?.workspaceId;
+
   const attentionRows: ReadonlyArray<AttentionRow> = attention.data?.rows ?? [];
   const totalCount =
     queueItems.length + pendingClarifications.length + attentionRows.length;
@@ -420,6 +424,8 @@ export function StudioTriageInbox({
                     <div className="px-3 py-1">
                       <ClarificationCard
                         request={item.request}
+                        projectId={projectId}
+                        actor={actor ?? undefined}
                         token={token}
                         onAnswered={() => {
                           void queryClient.invalidateQueries({
@@ -441,6 +447,7 @@ export function StudioTriageInbox({
                 <BatchProposalActionBar
                   proposals={pendingProposalTargets}
                   projectId={projectId}
+                  workspaceId={batchProposalWorkspaceId}
                   actor={actor ?? "user:local"}
                   token={token ?? undefined}
                   onUnauthenticated={reportUnauthenticated}

@@ -574,6 +574,8 @@ export function ConversationTab({
           <ClarificationCard
             key={req.requestId}
             request={req}
+            projectId={projectId}
+            actor={actor ?? undefined}
             token={token}
             onAnswered={() => {
               void queryClient.invalidateQueries({

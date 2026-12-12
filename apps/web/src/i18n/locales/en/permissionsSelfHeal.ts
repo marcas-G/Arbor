@@ -77,12 +77,14 @@ export const permissionsSelfHealEn: PermissionsSelfHealMessages = {
       "This approval request has expired and can no longer be approved or rejected.",
     approveOnce: "Approve Once",
     alwaysAllowWorkspace: "Always Allow in Workspace",
-    rejectWithFeedback: "Reject with Feedback",
-    feedbackLabel: "Modification feedback (tell Arbor how to adjust)",
+    rejectWithFeedback: "Revise / Reject",
+    feedbackLabel:
+      "Correction feedback (optional — sent back to Agent to adjust and re-propose)",
     feedbackPlaceholder:
-      "e.g. Push to the staging branch first instead of main",
-    feedbackShortcutHint: "Provide adjustment feedback and confirm below",
-    confirmReject: "Confirm Reject & Send Feedback",
+      "e.g. Run only packages/domain unit tests instead of full suite; leave blank to reject directly",
+    feedbackShortcutHint:
+      "Submitting rejects this action and sends your feedback back to the Agent to adjust and re-propose (Ctrl/Cmd + Enter)",
+    confirmReject: "Send Feedback & Reject",
     cancelReject: "Cancel",
   },
   workProgress: {

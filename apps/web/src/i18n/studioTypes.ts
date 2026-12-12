@@ -380,4 +380,27 @@ export interface StudioMessages {
   readonly railCollapseSubtree: string;
   readonly streamBreadcrumbAria: string;
   readonly graphPendingProposals: string;
+  readonly proposalFollowUpHeading: string;
+  readonly proposalFollowUpToggle: string;
+  readonly proposalFollowUpLabel: string;
+  readonly proposalFollowUpPlaceholder: string;
+  readonly proposalFollowUpSend: string;
+  readonly proposalFollowUpSending: string;
+  readonly proposalFollowUpWaiting: string;
+  readonly proposalFollowUpOpenConversation: string;
+  readonly proposalFollowUpShortcutHint: string;
+  readonly proposalFollowUpUserLabel: string;
+  readonly proposalFollowUpAgentLabel: string;
+  readonly batchProposalReviseAll: string;
+  readonly batchProposalReviseLabel: string;
+  readonly batchProposalRevisePlaceholder: string;
+  readonly batchProposalReviseSend: string;
+  readonly batchProposalReviseSent: string;
+  readonly clarificationAskFollowUp: string;
+  readonly clarificationFollowUpLabel: string;
+  readonly clarificationFollowUpPlaceholder: string;
+  readonly clarificationFollowUpSend: string;
+  readonly clarificationFollowUpSending: string;
+  readonly clarificationFollowUpSent: string;
+  readonly clarificationFollowUpFailed: string;
 }

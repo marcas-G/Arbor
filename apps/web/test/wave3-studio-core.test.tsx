@@ -432,16 +432,19 @@ describe("Wave 3 Studio Core Regression Suite", () => {
     expect(screen.getByText(/子工作区汇报.*docs-audit/)).toBeTruthy();
     expect(screen.getByText("All checks passed")).toBeTruthy();
 
-    // ProposalDecisionItemCard Modify action submits RecordDecision with _tag: "Modify"
-    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(() =>
-      Promise.resolve(
+    // ProposalDecisionItemCard follow-up action submits SubmitHumanMessage without closing proposal
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation((url) => {
+      if (String(url).endsWith("/views/transcript")) {
+        return Promise.resolve(okView({ entries: [] }));
+      }
+      return Promise.resolve(
         jsonRes({
           ok: true,
           status: 200,
           body: { commandId: "cmd_1", resolution: "Committed" },
         }),
-      ),
-    );
+      );
+    });
     const onSettled = vi.fn();
     const { Wrapper: Wrapper3 } = makeWrapper();
     render(
@@ -465,17 +468,26 @@ describe("Wave 3 Studio Core Regression Suite", () => {
       />,
       { wrapper: Wrapper3 },
     );
-    fireEvent.click(screen.getByRole("button", { name: "带意见修改" }));
-    fireEvent.change(screen.getByLabelText("修改意见 / 调整说明"), {
+    fireEvent.click(screen.getByRole("button", { name: "追问 / 提意见" }));
+    fireEvent.change(screen.getByLabelText("向 Agent 追问或提修改意见"), {
       target: { value: "Include scripts/** as well" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "提交修改" }));
-    await waitFor(() => expect(onSettled).toHaveBeenCalled());
-    const sentInit = fetchSpy.mock.calls[0]?.[1];
-    const parsedBody = JSON.parse(String(sentInit?.body ?? "{}")) as {
-      readonly payload?: { readonly outcome?: { readonly _tag?: string } };
+    fireEvent.click(screen.getByRole("button", { name: "发送给 Agent" }));
+    await waitFor(() =>
+      expect(
+        fetchSpy.mock.calls.some(([url]) => String(url) === "/commands"),
+      ).toBe(true),
+    );
+    const cmdCall = fetchSpy.mock.calls.find(
+      ([url]) => String(url) === "/commands",
+    );
+    const parsedBody = JSON.parse(String(cmdCall?.[1]?.body ?? "{}")) as {
+      readonly commandType?: string;
+      readonly payload?: { readonly bodyRef?: string };
     };
-    expect(parsedBody.payload?.outcome?._tag).toBe("Modify");
+    expect(parsedBody.commandType).toBe("SubmitHumanMessage");
+    expect(parsedBody.payload?.bodyRef).toContain("Include scripts/** as well");
+    expect(onSettled).not.toHaveBeenCalled();
 
     // /bypass parser + localized @ mention kind badges
     expect(parseComposerSlashInput("/bypass", [], [])).toEqual({

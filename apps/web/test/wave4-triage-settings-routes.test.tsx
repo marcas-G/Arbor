@@ -383,14 +383,12 @@ describe("Wave 4 — Step 11 Triage Inbox, WorkEpisodeBlocked & Proposal Modify"
     expect(screen.getByText("实现 /api/v1 路由")).toBeTruthy();
     expect(screen.getByText("隔离后端与前端并行改动")).toBeTruthy();
 
-    fireEvent.change(screen.getByLabelText("决策"), {
-      target: { value: "Modify" },
-    });
+    fireEvent.click(screen.getByText("高级：手动编辑提案字段"));
     const purposeInput = await screen.findByLabelText("目标与职责");
     fireEvent.change(purposeInput, {
       target: { value: "负责 REST API、鉴权与校验层" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "提交决策" }));
+    fireEvent.click(screen.getByRole("button", { name: "提交手动修改" }));
 
     await waitFor(() => expect(commandSubmissions).toHaveLength(1));
     expect(commandSubmissions[0]).toMatchObject({

@@ -247,12 +247,22 @@ describe("Wave C — Deliverable 1: QueueDetail AssistantConversationTurn lookup
     const submitted: Array<Record<string, unknown>> = [];
     vi.stubGlobal(
       "fetch",
-      vi.fn(async (_input: unknown, init?: RequestInit) => {
+      vi.fn(async (input: unknown, init?: RequestInit) => {
+        const url = String(input);
+        if (url === "/views/transcript") {
+          return jsonRes({
+            ok: true,
+            status: 200,
+            body: { value: { entries: [] }, watermark: 1 },
+          });
+        }
         const body = JSON.parse(String(init?.body ?? "{}")) as Record<
           string,
           unknown
         >;
-        submitted.push(body);
+        if (url === "/commands") {
+          submitted.push(body);
+        }
         return jsonRes({
           ok: true,
           status: 200,
@@ -292,26 +302,19 @@ describe("Wave C — Deliverable 1: QueueDetail AssistantConversationTurn lookup
       { wrapper: Wrapper },
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "带意见修改" }));
-    fireEvent.change(screen.getByLabelText("修改意见 / 调整说明"), {
+    fireEvent.click(screen.getByRole("button", { name: "追问 / 提意见" }));
+    fireEvent.change(screen.getByLabelText("向 Agent 追问或提修改意见"), {
       target: { value: "Tighten session expiry rules" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "提交修改" }));
+    fireEvent.click(screen.getByRole("button", { name: "发送给 Agent" }));
 
     await waitFor(() => expect(submitted).toHaveLength(1));
     expect(submitted[0]).toMatchObject({
-      commandType: "RecordDecision",
+      commandType: "SubmitHumanMessage",
       payload: {
-        outcome: {
-          _tag: "Modify",
-          proposal: {
-            resourceBoundaryDraft: {
-              addresses: [{ _tag: "FileTree", path: "packages/auth" }],
-            },
-            formationDepthHint: "Recursive",
-            plannedSubdivisions: ["oauth", "jwt"],
-          },
-        },
+        targetWorkspaceId: "ws_l0",
+        bodyRef:
+          "[待办提案追问 · fpr_auth_1] 关于提案「auth-domain」(v1)：\nTighten session expiry rules",
       },
     });
     cleanup();
@@ -334,13 +337,11 @@ describe("Wave C — Deliverable 1: QueueDetail AssistantConversationTurn lookup
       { wrapper: Wrapper2 },
     );
 
-    fireEvent.change(screen.getByLabelText("决策"), {
-      target: { value: "Modify" },
-    });
+    fireEvent.click(screen.getByText("高级：手动编辑提案字段"));
     fireEvent.change(await screen.findByLabelText("包含范围"), {
       target: { value: "packages/auth/**\npackages/session/*" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "提交决策" }));
+    fireEvent.click(screen.getByRole("button", { name: "提交手动修改" }));
 
     await waitFor(() => expect(submitted).toHaveLength(2));
     expect(submitted[1]).toMatchObject({

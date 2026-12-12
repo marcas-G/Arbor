@@ -67,27 +67,26 @@ describe("command submission safety state machine", () => {
       />,
     );
 
-    const decisionSelect = screen.getByLabelText(
-      "审批决定",
-    ) as HTMLSelectElement;
-    const reasonTextarea = screen.getByLabelText(
-      "原因（可选）",
-    ) as HTMLTextAreaElement;
-    expect(decisionSelect.value).toBe("Approve");
+    const approveBtn = screen.getByRole("button", {
+      name: "批准执行",
+    }) as HTMLButtonElement;
+    const redoBtn = screen.getByRole("button", {
+      name: "纠正并让 Agent 重做",
+    }) as HTMLButtonElement;
+    const directRejectBtn = screen.getByRole("button", {
+      name: "直接拒绝",
+    }) as HTMLButtonElement;
 
-    fireEvent.click(screen.getByRole("button", { name: "批准并继续" }));
+    fireEvent.click(approveBtn);
 
     await waitFor(() =>
       expect(screen.getByText("提交结果待确认，已暂锁表单")).toBeTruthy(),
     );
 
-    // All inputs and primary submit button are locked while retry-locked
-    expect(decisionSelect.disabled).toBe(true);
-    expect(reasonTextarea.disabled).toBe(true);
-    expect(
-      (screen.getByRole("button", { name: "批准并继续" }) as HTMLButtonElement)
-        .disabled,
-    ).toBe(true);
+    // All action buttons are locked while retry-locked
+    expect(approveBtn.disabled).toBe(true);
+    expect(redoBtn.disabled).toBe(true);
+    expect(directRejectBtn.disabled).toBe(true);
 
     // Clicking "放弃并解锁" triggers view refetch first, shows unconfirmed notice, and unlocks inputs
     fireEvent.click(screen.getByRole("button", { name: "放弃并解锁" }));
@@ -95,13 +94,18 @@ describe("command submission safety state machine", () => {
     expect(
       screen.getByText(/请核对最新状态以确认上次提交是否生效/u),
     ).toBeTruthy();
-    expect(decisionSelect.disabled).toBe(false);
-    expect(reasonTextarea.disabled).toBe(false);
+    expect(approveBtn.disabled).toBe(false);
+    expect(redoBtn.disabled).toBe(false);
+    expect(directRejectBtn.disabled).toBe(false);
 
-    // Now user deliberately switches to Reject and submits under a brand new commandId
-    fireEvent.change(decisionSelect, { target: { value: "Reject" } });
-    fireEvent.change(reasonTextarea, { target: { value: "Need safer path" } });
-    fireEvent.click(screen.getByRole("button", { name: "拒绝动作" }));
+    // Now user deliberately switches to Reject with correction and submits under a brand new commandId
+    fireEvent.click(redoBtn);
+    fireEvent.change(screen.getByLabelText("修改要求（退回给 Agent 重做）"), {
+      target: { value: "Need safer path" },
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: "退回并让 Agent 重做" }),
+    );
 
     await waitFor(() => expect(envelopes).toHaveLength(2));
     expect(envelopes[0]?.payload).toMatchObject({ decision: "Approve" });
@@ -141,7 +145,7 @@ describe("command submission safety state machine", () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "批准并继续" }));
+    fireEvent.click(screen.getByRole("button", { name: "批准执行" }));
     const retryBtn = await screen.findByRole("button", { name: "重试原请求" });
     fireEvent.click(retryBtn);
 

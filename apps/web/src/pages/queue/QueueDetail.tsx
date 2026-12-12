@@ -215,7 +215,7 @@ export function QueueDetail({
   const listSeparator = locale === "zh-CN" ? "、" : ", ";
   const decisionTranscript = useViewQuery(
     "transcript",
-    item?.type === "decision" && item.proposalDetails === undefined
+    item?.type === "decision"
       ? { workspaceId: item.workspaceId as never, limit: 50 }
       : null,
   );
@@ -393,9 +393,15 @@ export function QueueDetail({
               proposalId: item.target.proposalId,
               proposalRevision: item.target.proposalRevision,
               summary: decisionSummary(item.summary, t),
+              proposalName:
+                proposalDetails?.workspaceName ??
+                extractProposalNameFromSummary(item.summary) ??
+                item.summary,
               ...(proposalDetails !== undefined ? { proposalDetails } : {}),
             }}
             token={token}
+            transcript={decisionTranscript.data}
+            onOpenConversation={openTarget}
             onSubmitted={onSubmitted}
             onAbandonRefetch={onAbandonRefetch}
           />
