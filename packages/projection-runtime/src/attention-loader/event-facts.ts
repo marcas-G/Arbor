@@ -121,6 +121,7 @@ const handleReconciliationEscalated = (
       executionId,
       workspaceId,
       sourceKind: "ReconciliationEscalated",
+      allowWorkspaceEpisode: true,
     });
     acc.escalationEvents.push({
       executionId,
