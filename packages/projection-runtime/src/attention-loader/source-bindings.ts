@@ -173,7 +173,8 @@ const validateSourceBinding = (
     return { reasonCode: "SourceEpisodeStateMissing" };
   }
   if (
-    source.sourceKind === "RuntimeSafetyEnvelope" &&
+    (source.sourceKind === "RuntimeSafetyEnvelope" ||
+      source.sourceKind === "ReconciliationEscalated") &&
     binding.bindingKind === "execution_bound"
   ) {
     const reasonCode = validateExecutionBoundIdentity(
