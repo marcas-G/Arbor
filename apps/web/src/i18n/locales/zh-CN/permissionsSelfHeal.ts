@@ -70,11 +70,13 @@ export const permissionsSelfHealZhCN: PermissionsSelfHealMessages = {
     expiredNotice: "此确认请求已过期，无法继续批准或拒绝。",
     approveOnce: "批准本次",
     alwaysAllowWorkspace: "本工作区记住此类操作",
-    rejectWithFeedback: "拒绝并附修改意见",
-    feedbackLabel: "调整说明（告诉 Arbor 如何修改）",
-    feedbackPlaceholder: "例如：请先推送到测试分支，不要直接推送主干",
-    feedbackShortcutHint: "填写调整说明后点击确认发送",
-    confirmReject: "确认拒绝并发送意见",
+    rejectWithFeedback: "纠正并重做 / 拒绝",
+    feedbackLabel: "纠正说明（可选，提交后将传给 Agent 调整并重新生成待办）",
+    feedbackPlaceholder:
+      "例如：只跑 packages/domain 单测，不要跑全量；留空则直接拒绝本次操作",
+    feedbackShortcutHint:
+      "提交后将退回本次操作，并把你的修改意见传给 Agent 调整方案（Ctrl/Cmd + Enter 快捷发送）",
+    confirmReject: "退回并发送给 Agent",
     cancelReject: "取消",
   },
   workProgress: {

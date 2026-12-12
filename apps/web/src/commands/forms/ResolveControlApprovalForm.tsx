@@ -1,13 +1,11 @@
-import { useState } from "react";
-import { Button } from "../../components/Button.js";
 import { Card } from "../../components/Card.js";
-import { Field } from "../../components/Field.js";
 import { formatMessage, useI18n } from "../../i18n/I18nProvider.js";
 import { zhCNMessages } from "../../i18n/locales/zh-CN/index.js";
 import type { TranslateFn } from "../../i18n/types.js";
 import { cn } from "../../lib/utils.js";
 import type { CommandReceiptView } from "../submitCommand.js";
 import { useCommandSubmission } from "../useCommandSubmission.js";
+import { ApprovalDecisionActions } from "./ApprovalDecisionActions.js";
 import { FormFeedback } from "./FormFeedback.js";
 
 function assignmentSummary(summary: string): Record<string, unknown> | null {
@@ -183,8 +181,6 @@ export function ResolveControlApprovalForm({
   readonly onAbandonRefetch?: (() => void) | undefined;
 }) {
   const { t } = useI18n();
-  const [decision, setDecision] = useState<"Approve" | "Reject">("Approve");
-  const [reason, setReason] = useState("");
   const { state, isLocked, submit, retryPending, abandonAndUnlock } =
     useCommandSubmission({
       actor,
@@ -192,12 +188,15 @@ export function ResolveControlApprovalForm({
       onSubmitted,
       onAbandonRefetch,
     });
-  const doSubmit = (): void => {
+  const submitDecision = (
+    decision: "Approve" | "Reject",
+    reason: string | null,
+  ): void => {
     void submit("ResolveControlApproval", projectId, {
       approvalId,
       expectedRevision: approvalRevision,
       decision,
-      reason: reason.trim().length === 0 ? null : reason.trim(),
+      reason,
     });
   };
   return (
@@ -208,50 +207,19 @@ export function ResolveControlApprovalForm({
           workspaceId={workspaceId}
           workspaceNames={workspaceNames}
         />
-        <Field
-          control="select"
-          label={t("governance.forms.approvalDecision")}
-          disabled={isLocked}
-          value={decision}
-          onChange={(next) => setDecision(next as "Approve" | "Reject")}
-          options={[
-            { value: "Approve", label: t("governance.forms.approvalApprove") },
-            { value: "Reject", label: t("governance.forms.approvalReject") },
-          ]}
-        />
-        <Field
-          control="textarea"
-          label={t("governance.common.optionalReason")}
-          disabled={isLocked}
-          value={reason}
-          onChange={setReason}
-          onKeyDown={(event) => {
-            if (
-              (event.ctrlKey || event.metaKey) &&
-              event.key === "Enter" &&
-              !event.nativeEvent.isComposing &&
-              !isLocked
-            ) {
-              event.preventDefault();
-              doSubmit();
-            }
-          }}
+        <ApprovalDecisionActions
+          isLocked={isLocked}
+          onApprove={() => submitDecision("Approve", null)}
+          onRedoWithCorrection={(correction) =>
+            submitDecision("Reject", correction)
+          }
+          onDirectReject={() => submitDecision("Reject", null)}
         />
         <FormFeedback
           state={state}
           onRetry={() => void retryPending()}
           onAbandon={() => abandonAndUnlock(onAbandonRefetch)}
         />
-        <Button
-          variant={decision === "Approve" ? "primary" : "danger"}
-          type="button"
-          disabled={isLocked}
-          onClick={doSubmit}
-        >
-          {decision === "Approve"
-            ? t("governance.forms.approvalSubmit")
-            : t("governance.forms.approvalRejectAction")}
-        </Button>
       </div>
     </Card>
   );

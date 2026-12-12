@@ -94,6 +94,10 @@ export const governanceEn: GovernanceMessages = {
     decisionApprove: "Approve",
     decisionReject: "Reject",
     decisionSubmit: "Submit Decision",
+    decisionApproveCreate: "Approve & Create",
+    decisionRejectAction: "Reject",
+    decisionManualEditTitle: "Advanced: Edit Proposal Fields Manually",
+    decisionManualEditSubmit: "Submit Manual Modification",
     controlAssignTitle: "Assign Work: {objective}",
     controlObjective: "Objective",
     controlReason: "Reason",
@@ -113,6 +117,16 @@ export const governanceEn: GovernanceMessages = {
     approvalSubmit: "Approve & Continue",
     approvalRejectAction: "Reject Action",
     approvalShortcutHint: "Review details and click below to submit",
+    approvalRedoWithFeedback: "Correct & Ask Agent to Redo",
+    approvalDirectReject: "Reject Directly",
+    approvalCorrectionLabel: "Correction instructions (sent to Agent to redo)",
+    approvalCorrectionPlaceholder:
+      "Describe what to change (e.g. run only packages/domain unit tests instead of full suite). Submitting returns this action with your feedback so the Agent can re-propose.",
+    approvalCorrectionHint:
+      "Submitting rejects this action and passes your instructions to the Agent so it can adjust and re-propose.",
+    approvalCorrectionRequired:
+      "Please enter correction instructions before submitting.",
+    approvalRedoSubmit: "Send Correction & Redo",
     execTitle: "Executable Tool Approval",
     execApprove: "Approve this exact action",
     execExpired:

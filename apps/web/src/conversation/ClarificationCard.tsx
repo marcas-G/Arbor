@@ -1,24 +1,61 @@
 import type { ClarificationRequestDto } from "@arbor/api-contracts";
-import { useState } from "react";
+import { QueryClientContext } from "@tanstack/react-query";
+import { type FormEvent, useContext, useRef, useState } from "react";
 import { answerWorkspaceClarification } from "../api/workspaceInteractions.js";
+import { buildEnvelope, newCommandId } from "../commands/envelope.js";
+import { submitCommand } from "../commands/submitCommand.js";
+import { uuidv7 } from "../commands/uuid7.js";
 import { Button } from "../components/Button.js";
+import { Field } from "../components/Field.js";
 import { Icon } from "../components/Icon.js";
 import { useI18n } from "../i18n/I18nProvider.js";
+import { SessionContext } from "../session/SessionContext.js";
+
+export function formatClarificationFollowUpMessage(
+  requestId: string,
+  text: string,
+): string {
+  return `[针对澄清问题 (${requestId}) 的追问]\n${text.trim()}`;
+}
 
 export function ClarificationCard({
   request,
+  projectId,
+  actor,
   token,
   onAnswered,
+  onFollowUpSent,
 }: {
   readonly request: ClarificationRequestDto;
+  readonly projectId?: string | undefined;
+  readonly actor?: string | undefined;
   readonly token?: string | null;
   readonly onAnswered: (updated: ClarificationRequestDto) => void;
+  readonly onFollowUpSent?: (() => void) | undefined;
 }) {
   const { locale, t } = useI18n();
+  const session = useContext(SessionContext);
+  const queryClient = useContext(QueryClientContext);
   const [selected, setSelected] = useState<Record<string, string[]>>({});
   const [otherText, setOtherText] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+
+  const [followUpOpen, setFollowUpOpen] = useState(false);
+  const [followUpText, setFollowUpText] = useState("");
+  const [sendingFollowUp, setSendingFollowUp] = useState(false);
+  const [followUpSent, setFollowUpSent] = useState(false);
+  const [followUpError, setFollowUpError] = useState<string | null>(null);
+  const pendingFollowUpRef = useRef<{
+    readonly commandId: string;
+    readonly messageId: string;
+    readonly rawText: string;
+    readonly bodyRef: string;
+  } | null>(null);
+
+  const effectiveProjectId = projectId ?? session?.projectId ?? null;
+  const effectiveActor = actor ?? session?.actor ?? "user:local";
+  const effectiveToken = token ?? session?.token ?? undefined;
 
   const toggleOption = (
     questionId: string,
@@ -84,6 +121,76 @@ export function ClarificationCard({
     } finally {
       setSubmitting(false);
     }
+  };
+
+  const handleFollowUpSubmit = async (event?: FormEvent): Promise<void> => {
+    event?.preventDefault();
+    if (sendingFollowUp || effectiveProjectId === null) return;
+    const rawText = followUpText.trim();
+    if (rawText.length === 0) return;
+
+    const existing =
+      pendingFollowUpRef.current?.rawText === rawText
+        ? pendingFollowUpRef.current
+        : null;
+    const step = existing ?? {
+      commandId: newCommandId(),
+      messageId: `msg_${uuidv7()}`,
+      rawText,
+      bodyRef: formatClarificationFollowUpMessage(request.requestId, rawText),
+    };
+    pendingFollowUpRef.current = step;
+    setSendingFollowUp(true);
+    setFollowUpError(null);
+    setFollowUpSent(false);
+
+    const res = await submitCommand(
+      buildEnvelope({
+        commandType: "SubmitHumanMessage",
+        commandId: step.commandId,
+        projectId: effectiveProjectId,
+        actor: effectiveActor,
+        payload: {
+          messageId: step.messageId,
+          targetWorkspaceId: request.workspaceId,
+          bodyRef: step.bodyRef,
+        },
+      }),
+      effectiveToken,
+      session?.reportUnauthenticated,
+    );
+    setSendingFollowUp(false);
+
+    if (!res.ok) {
+      if (
+        res.problem.category === "unauthenticated" ||
+        res.problem.retryDisposition !== "retryable"
+      ) {
+        pendingFollowUpRef.current = null;
+      }
+      setFollowUpError(
+        res.problem.message || t("studio.clarificationFollowUpFailed"),
+      );
+      return;
+    }
+
+    if (res.body.resolution !== "Committed") {
+      pendingFollowUpRef.current = null;
+      setFollowUpError(
+        res.body.rejectionReason ??
+          res.body.rejection ??
+          t("studio.clarificationFollowUpFailed"),
+      );
+      return;
+    }
+
+    pendingFollowUpRef.current = null;
+    setFollowUpText("");
+    setFollowUpSent(true);
+    if (queryClient !== undefined) {
+      void queryClient.invalidateQueries({ queryKey: ["view", "transcript"] });
+    }
+    onFollowUpSent?.();
   };
 
   return (
@@ -163,12 +270,104 @@ export function ClarificationCard({
           );
         })}
       </div>
+
+      {followUpOpen && effectiveProjectId !== null ? (
+        <form
+          data-testid="clarification-followup-form"
+          className="flex flex-col gap-2 rounded-lg border border-solid border-border/75 bg-surface-subtle/50 p-3"
+          onSubmit={(event) => {
+            void handleFollowUpSubmit(event);
+          }}
+        >
+          <Field
+            control="textarea"
+            rows={2}
+            label={t("studio.clarificationFollowUpLabel")}
+            placeholder={t("studio.clarificationFollowUpPlaceholder")}
+            disabled={sendingFollowUp}
+            value={followUpText}
+            onChange={(next) => {
+              setFollowUpText(next);
+              if (followUpError !== null) setFollowUpError(null);
+            }}
+            onKeyDown={(event) => {
+              if (event.key === "Escape" && !sendingFollowUp) {
+                event.preventDefault();
+                setFollowUpOpen(false);
+                return;
+              }
+              if (
+                (event.ctrlKey || event.metaKey) &&
+                event.key === "Enter" &&
+                !event.nativeEvent.isComposing &&
+                !sendingFollowUp &&
+                followUpText.trim().length > 0
+              ) {
+                event.preventDefault();
+                void handleFollowUpSubmit();
+              }
+            }}
+          />
+          <div className="flex flex-wrap items-center justify-end gap-1.5">
+            <Button
+              type="button"
+              variant="quiet"
+              disabled={sendingFollowUp}
+              className="min-h-7 h-7 px-2.5 py-0 text-caption"
+              onClick={() => setFollowUpOpen(false)}
+            >
+              {t("governance.common.cancel")}
+            </Button>
+            <Button
+              type="submit"
+              variant="secondary"
+              disabled={sendingFollowUp || followUpText.trim().length === 0}
+              className="min-h-7 h-7 px-3 py-0 text-caption"
+            >
+              {sendingFollowUp
+                ? t("studio.clarificationFollowUpSending")
+                : t("studio.clarificationFollowUpSend")}
+            </Button>
+          </div>
+          {followUpError !== null ? (
+            <p role="alert" className="m-0 text-caption text-danger">
+              {followUpError}
+            </p>
+          ) : null}
+        </form>
+      ) : null}
+
+      {followUpSent ? (
+        <p
+          role="status"
+          data-testid="clarification-followup-sent"
+          className="m-0 text-caption text-muted-foreground"
+        >
+          {t("studio.clarificationFollowUpSent")}
+        </p>
+      ) : null}
+
       {submitError !== null ? (
         <p role="alert" className="m-0 text-caption text-danger">
           {submitError}
         </p>
       ) : null}
-      <div className="flex justify-end">
+
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        {effectiveProjectId !== null ? (
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={submitting || sendingFollowUp}
+            aria-expanded={followUpOpen}
+            onClick={() => {
+              setFollowUpOpen((prev) => !prev);
+              setFollowUpError(null);
+            }}
+          >
+            {t("studio.clarificationAskFollowUp")}
+          </Button>
+        ) : null}
         <Button
           type="button"
           variant="primary"

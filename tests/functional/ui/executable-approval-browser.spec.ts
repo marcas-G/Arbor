@@ -387,7 +387,6 @@ test("browser approval resumes the same action under explicitly configured Trust
       request.method() === "POST"
     );
   });
-  await page.getByLabel("审批决定").selectOption("Approve");
   await page.getByRole("button", { name: "批准并继续" }).click();
   const approveResponse = await approveResponsePromise;
   const approveRequest = approveResponse.request().postDataJSON() as {
@@ -514,10 +513,11 @@ test("Queue Reject resumes the same action without an effect", async ({
     .click();
   const approvalDetails = page.getByLabel("待处理详情");
   await expect(approvalDetails).toContainText(run.target.executionId);
-  const decision = page.getByLabel("审批决定");
-  await decision.selectOption("Reject");
-  await expect(decision).toHaveValue("Reject");
-  await page.getByRole("button", { name: "拒绝动作" }).click();
+  await page.getByRole("button", { name: "纠正并让 Agent 重做" }).click();
+  await page
+    .getByLabel("修改要求（退回给 Agent 重做）")
+    .fill("不要移动该文件，请先核对目标路径");
+  await page.getByRole("button", { name: "退回并让 Agent 重做" }).click();
   await expect
     .poll(
       () => {
@@ -684,9 +684,11 @@ test("Queue renders an expired approval and recovers without an effect", async (
   await expect(approvalDetails).toContainText(
     "此工具动作审批已过期，不能再批准或拒绝。",
   );
-  await expect(page.getByLabel("审批决定")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "批准并继续" })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "拒绝动作" })).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "纠正并让 Agent 重做" }),
+  ).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "直接拒绝" })).toHaveCount(0);
 
   const db = new DatabaseSync(fixture?.databaseFile ?? "");
   try {

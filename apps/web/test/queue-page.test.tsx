@@ -117,7 +117,7 @@ describe("W-08 Governance Queue（待处理）", () => {
         "创建工作区“拆分”需要你的决定",
       ),
     ).toBeTruthy();
-    expect(screen.getByRole("button", { name: "提交决策" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "批准创建" })).toBeTruthy();
   });
 
   it("omits inbox entries without an exact structured action target", async () => {
@@ -174,7 +174,7 @@ describe("W-08 Governance Queue（待处理）", () => {
         { timeout: 5000 },
       ),
     );
-    fireEvent.click(screen.getByRole("button", { name: "提交决策" }));
+    fireEvent.click(screen.getByRole("button", { name: "批准创建" }));
     await waitFor(() => expect(recorded.urls).toContain("/commands"));
     const command = recorded.bodies[recorded.urls.indexOf("/commands")] as {
       payload: unknown;
@@ -237,10 +237,10 @@ describe("W-08 Governance Queue（待处理）", () => {
     );
     renderQueue();
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: "提交决策" })).toBeTruthy(),
+      expect(screen.getByRole("button", { name: "批准创建" })).toBeTruthy(),
     );
     expect(screen.getByText("处理待决事项")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "提交决策" }));
+    fireEvent.click(screen.getByRole("button", { name: "批准创建" }));
     await waitFor(() =>
       expect(recorded.urls.some((url) => url === "/commands")).toBe(true),
     );
@@ -524,8 +524,8 @@ describe("W-08 Governance Queue（待处理）", () => {
     expect(
       screen.getByText("此工具动作审批已过期，不能再批准或拒绝。"),
     ).toBeTruthy();
-    expect(screen.queryByLabelText("审批决定")).toBeNull();
     expect(screen.queryByRole("button", { name: "批准并继续" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "直接拒绝" })).toBeNull();
   });
 
   it("submits an Executable rejection with its optional reason", async () => {
@@ -547,13 +547,15 @@ describe("W-08 Governance Queue（待处理）", () => {
       () => ({}),
     );
     renderQueue();
-    fireEvent.change(await screen.findByLabelText("审批决定"), {
-      target: { value: "Reject" },
-    });
-    fireEvent.change(screen.getByLabelText("原因（可选）"), {
+    fireEvent.click(
+      await screen.findByRole("button", { name: "纠正并让 Agent 重做" }),
+    );
+    fireEvent.change(screen.getByLabelText("修改要求（退回给 Agent 重做）"), {
       target: { value: "Reviewed target; action is not required." },
     });
-    fireEvent.click(screen.getByRole("button", { name: "拒绝动作" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "退回并让 Agent 重做" }),
+    );
     await waitFor(() =>
       expect(recorded.urls.some((url) => url === "/commands")).toBe(true),
     );

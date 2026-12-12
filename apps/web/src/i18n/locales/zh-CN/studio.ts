@@ -399,4 +399,32 @@ export const studioZhCN: StudioMessages = {
   railCollapseSubtree: "收起子工作区",
   streamBreadcrumbAria: "工作区层级路径",
   graphPendingProposals: "{count} 待审提案",
+  proposalFollowUpHeading: "追问或要求 Agent 修改提案",
+  proposalFollowUpToggle: "追问 / 提意见",
+  proposalFollowUpLabel: "向 Agent 追问或提修改意见",
+  proposalFollowUpPlaceholder:
+    "直接追问原因，或输入修改意见让 Agent 重新生成待办（如：为什么要拆这个？/ 把 packages/ports 移出去重提）…",
+  proposalFollowUpSend: "发送给 Agent",
+  proposalFollowUpSending: "发送中…",
+  proposalFollowUpWaiting: "Agent 正在处理你的追问 / 修订意见…",
+  proposalFollowUpOpenConversation: "去对话查看完整回复",
+  proposalFollowUpShortcutHint:
+    "发送后不会关闭当前待办 · Ctrl/Cmd + Enter 快捷发送",
+  proposalFollowUpUserLabel: "你",
+  proposalFollowUpAgentLabel: "Agent",
+  batchProposalReviseAll: "整体提意见",
+  batchProposalReviseLabel: "整体修改意见",
+  batchProposalRevisePlaceholder:
+    "输入整体调整意见（如：合并相邻工作区、调整目录边界或重排拆分子域），Agent 将重新生成待办…",
+  batchProposalReviseSend: "发送给 Agent",
+  batchProposalReviseSent:
+    "已发送整体修改意见给 Agent，当前待办保持开启并将在回复后更新。",
+  clarificationAskFollowUp: "先追问一句",
+  clarificationFollowUpLabel: "向 Agent 追问（无需先选定答案）",
+  clarificationFollowUpPlaceholder:
+    "对问题或选项影响有疑问？先问清楚，不会提交或关闭当前澄清卡片…",
+  clarificationFollowUpSend: "发送追问",
+  clarificationFollowUpSending: "发送中…",
+  clarificationFollowUpSent: "已发送追问给 Agent，当前问题保持开启",
+  clarificationFollowUpFailed: "发送追问失败，请重试。",
 };

@@ -248,6 +248,10 @@ export interface GovernanceMessages {
     readonly decisionApprove: string;
     readonly decisionReject: string;
     readonly decisionSubmit: string;
+    readonly decisionApproveCreate: string;
+    readonly decisionRejectAction: string;
+    readonly decisionManualEditTitle: string;
+    readonly decisionManualEditSubmit: string;
     readonly controlAssignTitle: string;
     readonly controlObjective: string;
     readonly controlReason: string;
@@ -266,6 +270,13 @@ export interface GovernanceMessages {
     readonly approvalSubmit: string;
     readonly approvalRejectAction: string;
     readonly approvalShortcutHint: string;
+    readonly approvalRedoWithFeedback: string;
+    readonly approvalDirectReject: string;
+    readonly approvalCorrectionLabel: string;
+    readonly approvalCorrectionPlaceholder: string;
+    readonly approvalCorrectionHint: string;
+    readonly approvalCorrectionRequired: string;
+    readonly approvalRedoSubmit: string;
     readonly execTitle: string;
     readonly execApprove: string;
     readonly execExpired: string;

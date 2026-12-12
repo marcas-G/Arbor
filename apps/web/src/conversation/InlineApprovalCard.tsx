@@ -648,6 +648,7 @@ export function InlineApprovalCard({
       <BatchProposalActionBar
         proposals={pendingProposalTargets}
         projectId={projectId}
+        workspaceId={workspaceId}
         actor={session?.actor ?? "user:local"}
         token={session?.token ?? undefined}
         onUnauthenticated={session?.reportUnauthenticated}

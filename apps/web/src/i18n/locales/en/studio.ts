@@ -411,4 +411,34 @@ export const studioEn: StudioMessages = {
   railCollapseSubtree: "Collapse child workspaces",
   streamBreadcrumbAria: "Workspace hierarchy breadcrumb",
   graphPendingProposals: "{count} proposals pending",
+  proposalFollowUpHeading: "Ask or Request Revision",
+  proposalFollowUpToggle: "Ask / Revise",
+  proposalFollowUpLabel: "Follow-up question or revision feedback",
+  proposalFollowUpPlaceholder:
+    "Ask a follow-up question or describe changes for the Agent to revise this proposal…",
+  proposalFollowUpSend: "Send to Agent",
+  proposalFollowUpSending: "Sending…",
+  proposalFollowUpWaiting:
+    "Agent is processing your follow-up / revision request…",
+  proposalFollowUpOpenConversation: "View full reply in chat",
+  proposalFollowUpShortcutHint:
+    "Keeps this pending proposal open · Ctrl/Cmd + Enter to send",
+  proposalFollowUpUserLabel: "You",
+  proposalFollowUpAgentLabel: "Agent",
+  batchProposalReviseAll: "Revise All",
+  batchProposalReviseLabel: "Batch revision feedback",
+  batchProposalRevisePlaceholder:
+    "Describe overall adjustments (e.g. merge related workspaces, narrow scope) for the Agent to revise these proposals…",
+  batchProposalReviseSend: "Send to Agent",
+  batchProposalReviseSent:
+    "Batch feedback sent to Agent. Pending proposals stay open and will update after the Agent replies.",
+  clarificationAskFollowUp: "Ask a Follow-up First",
+  clarificationFollowUpLabel: "Ask Agent a follow-up (no answers required yet)",
+  clarificationFollowUpPlaceholder:
+    "Unsure about an option or trade-off? Ask first without closing this clarification card…",
+  clarificationFollowUpSend: "Send Follow-up",
+  clarificationFollowUpSending: "Sending…",
+  clarificationFollowUpSent:
+    "Follow-up sent to Agent. This clarification remains open.",
+  clarificationFollowUpFailed: "Failed to send follow-up. Please retry.",
 };

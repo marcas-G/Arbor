@@ -97,7 +97,7 @@ describe("W-08 Governance Queue resilience & isolation", () => {
     await waitFor(() =>
       expect(screen.getByText("没有等你处理的事项")).toBeTruthy(),
     );
-    expect(screen.queryByRole("button", { name: "提交决策" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "批准创建" })).toBeNull();
   });
 
   it("keeps successful actionable inbox items when another workspace inbox fails, and does not truncate the tree", async () => {
@@ -381,7 +381,7 @@ describe("W-08 Governance Queue resilience & isolation", () => {
     const invalidateSpy = vi.spyOn(client, "invalidateQueries");
 
     await screen.findByRole("button", { name: /事项 A/ }, { timeout: 5000 });
-    fireEvent.click(screen.getByRole("button", { name: "提交决策" }));
+    fireEvent.click(screen.getByRole("button", { name: "批准创建" }));
 
     const detail = screen.getByLabelText("待处理详情");
     expect(

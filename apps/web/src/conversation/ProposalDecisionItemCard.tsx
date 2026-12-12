@@ -1,21 +1,18 @@
 import type {
-  ChildWorkspaceProposalPayload,
   Problem,
   ToolProposalDetails,
-  WorkspaceDetailRes,
+  TranscriptRes,
 } from "@arbor/api-contracts";
-import { QueryClientContext } from "@tanstack/react-query";
-import { useContext, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { buildEnvelope, newCommandId } from "../commands/envelope.js";
 import { submitCommand } from "../commands/submitCommand.js";
 import { Badge } from "../components/Badge.js";
 import { Button } from "../components/Button.js";
-import { Field } from "../components/Field.js";
 import { useI18n } from "../i18n/I18nProvider.js";
 import { CommandInlineError } from "../problems/CommandInlineError.js";
 import { ProblemCard } from "../problems/ProblemCard.js";
 import type { GovernanceTarget } from "../queue/governance-target.js";
-import { deriveModifiedBoundaryAddresses } from "../queue/proposalBoundary.js";
+import { ProposalFollowUpThread } from "./ProposalFollowUpThread.js";
 import { ProposalDetailsBody } from "./ToolCallDetailView.js";
 
 export interface PendingProposalDecisionItem {
@@ -43,71 +40,12 @@ function formatProposalSummary(
     : t("views.queuePage.decisionSummaryFormat", { name });
 }
 
-function buildModifiedProposalPayload(input: {
-  readonly summary: string;
-  readonly details: ToolProposalDetails | undefined;
-  readonly feedback: string;
-  readonly parentDetail: WorkspaceDetailRes | undefined;
-}): ChildWorkspaceProposalPayload {
-  const trimmedFeedback = input.feedback.trim();
-  const fallbackName =
-    input.details?.workspaceName ??
-    extractProposalNameFromSummary(input.summary) ??
-    "child-workspace";
-  const basePurpose =
-    input.details?.purpose ??
-    extractProposalNameFromSummary(input.summary) ??
-    fallbackName;
-  const baseRationale = input.details?.rationale?.trim() ?? "";
-  const rationale =
-    baseRationale.length > 0
-      ? `${baseRationale}\n\n[Human revision]: ${trimmedFeedback}`
-      : trimmedFeedback;
-  const basePrompt = input.details?.initialPrompt?.trim() ?? "";
-  const initialPrompt =
-    basePrompt.length > 0
-      ? `${basePrompt}\n\n[Human revision]: ${trimmedFeedback}`
-      : trimmedFeedback;
-
-  const addresses = deriveModifiedBoundaryAddresses({
-    includes: input.details?.includes,
-    parentDetail: input.parentDetail,
-  });
-
-  return {
-    name: fallbackName,
-    responsibilityDraft: {
-      purpose: basePurpose,
-      ownedResponsibilities: input.details?.ownedResponsibilities ?? [
-        basePurpose,
-      ],
-      obligations: [],
-      includes: input.details?.includes ?? [],
-      excludes: input.details?.excludes ?? [],
-      interfaces: [],
-    },
-    resourceBoundaryDraft: {
-      basisResponsibilityRevision:
-        input.parentDetail?.boundary?.basisResponsibilityRevision ?? 0,
-      addresses,
-    },
-    rationale,
-    ...(initialPrompt.length > 0 ? { initialPrompt } : {}),
-    ...(input.details?.formationDepthHint !== undefined
-      ? { formationDepthHint: input.details.formationDepthHint }
-      : {}),
-    ...(input.details?.plannedSubdivisions !== undefined &&
-    input.details.plannedSubdivisions.length > 0
-      ? { plannedSubdivisions: input.details.plannedSubdivisions }
-      : {}),
-  };
-}
-
 export function ProposalDecisionItemCard({
   item,
   projectId,
   workspaceId,
   proposalDetails,
+  transcript,
   actor,
   token,
   onUnauthenticated,
@@ -117,67 +55,38 @@ export function ProposalDecisionItemCard({
   readonly projectId: string;
   readonly workspaceId: string;
   readonly proposalDetails?: ToolProposalDetails | undefined;
+  readonly transcript?: TranscriptRes | undefined;
   readonly actor: string;
   readonly token?: string | undefined;
   readonly onUnauthenticated?: ((problem: Problem) => void) | undefined;
   readonly onSettled: () => void;
 }) {
   const { t } = useI18n();
-  const queryClient = useContext(QueryClientContext);
-  const [modifyOpen, setModifyOpen] = useState(false);
-  const [modifyFeedback, setModifyFeedback] = useState("");
+  const [followUpOpen, setFollowUpOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [problem, setProblem] = useState<Problem | null>(null);
   const [rejectionCode, setRejectionCode] = useState<string | null>(null);
   const [rejectionReason, setRejectionReason] = useState<string | null>(null);
   const pendingStepRef = useRef<{
-    readonly outcome: "Approve" | "Reject" | "Modify";
+    readonly outcome: "Approve" | "Reject";
     readonly commandId: string;
-    readonly feedback: string;
   } | null>(null);
 
-  const runDecision = async (
-    outcome: "Approve" | "Reject" | "Modify",
-    feedbackOverride?: string,
-  ): Promise<void> => {
+  const runDecision = async (outcome: "Approve" | "Reject"): Promise<void> => {
     if (submitting) return;
-    const effectiveFeedback = (feedbackOverride ?? modifyFeedback).trim();
-    if (outcome === "Modify" && effectiveFeedback.length === 0) return;
-
     const existing =
-      pendingStepRef.current?.outcome === outcome &&
-      pendingStepRef.current.feedback === effectiveFeedback
+      pendingStepRef.current?.outcome === outcome
         ? pendingStepRef.current
         : null;
     const step = existing ?? {
       outcome,
       commandId: newCommandId(),
-      feedback: effectiveFeedback,
     };
     pendingStepRef.current = step;
     setSubmitting(true);
     setProblem(null);
     setRejectionCode(null);
     setRejectionReason(null);
-
-    const parentDetail = queryClient?.getQueryData<WorkspaceDetailRes>([
-      "view",
-      "workspace-detail",
-      { workspaceId },
-    ]);
-
-    const decisionOutcome =
-      outcome === "Modify"
-        ? {
-            _tag: "Modify" as const,
-            proposal: buildModifiedProposalPayload({
-              summary: item.summary,
-              details: proposalDetails,
-              feedback: step.feedback,
-              parentDetail,
-            }),
-          }
-        : { _tag: outcome };
 
     const res = await submitCommand(
       buildEnvelope({
@@ -188,7 +97,7 @@ export function ProposalDecisionItemCard({
         payload: {
           proposalId: item.target.proposalId,
           expectedProposalRevision: item.target.proposalRevision,
-          outcome: decisionOutcome,
+          outcome: { _tag: outcome },
         },
       }),
       token,
@@ -213,10 +122,14 @@ export function ProposalDecisionItemCard({
       return;
     }
     pendingStepRef.current = null;
-    setModifyOpen(false);
-    setModifyFeedback("");
+    setFollowUpOpen(false);
     onSettled();
   };
+
+  const resolvedProposalName =
+    proposalDetails?.workspaceName?.trim() ||
+    extractProposalNameFromSummary(item.summary) ||
+    item.target.proposalId;
 
   return (
     <section
@@ -246,11 +159,11 @@ export function ProposalDecisionItemCard({
             type="button"
             variant="secondary"
             disabled={submitting}
-            aria-expanded={modifyOpen}
+            aria-expanded={followUpOpen}
             className="min-h-7 h-7 px-2.5 py-0 text-caption"
-            onClick={() => setModifyOpen((prev) => !prev)}
+            onClick={() => setFollowUpOpen((prev) => !prev)}
           >
-            {t("studio.inlineProposalModify")}
+            {t("studio.proposalFollowUpToggle")}
           </Button>
           <Button
             type="button"
@@ -270,47 +183,19 @@ export function ProposalDecisionItemCard({
         <ProposalDetailsBody details={proposalDetails} />
       ) : null}
 
-      {modifyOpen ? (
-        <form
-          className="flex flex-col gap-2 rounded-md border border-solid border-border/70 bg-surface-subtle/60 p-2.5"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void runDecision("Modify");
-          }}
-        >
-          <Field
-            control="textarea"
-            label={t("studio.inlineProposalModifyLabel")}
-            placeholder={t("studio.inlineProposalModifyPlaceholder")}
-            disabled={submitting}
-            value={modifyFeedback}
-            onChange={setModifyFeedback}
-          />
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-caption text-muted-foreground">
-              {t("studio.inlineProposalModifyHint")}
-            </span>
-            <div className="flex items-center gap-1.5">
-              <Button
-                type="button"
-                variant="quiet"
-                disabled={submitting}
-                className="min-h-7 h-7 px-2.5 py-0 text-caption"
-                onClick={() => setModifyOpen(false)}
-              >
-                {t("studio.composerCancel")}
-              </Button>
-              <Button
-                type="submit"
-                variant="primary"
-                disabled={submitting || modifyFeedback.trim().length === 0}
-                className="min-h-7 h-7 px-3 py-0 text-caption"
-              >
-                {t("studio.inlineProposalModifySubmit")}
-              </Button>
-            </div>
-          </div>
-        </form>
+      {followUpOpen ? (
+        <ProposalFollowUpThread
+          projectId={projectId}
+          workspaceId={workspaceId}
+          proposalId={item.target.proposalId}
+          proposalRevision={item.target.proposalRevision}
+          proposalName={resolvedProposalName}
+          actor={actor}
+          token={token}
+          transcript={transcript}
+          onUnauthenticated={onUnauthenticated}
+          defaultOpen
+        />
       ) : null}
 
       {rejectionCode === null ? null : (
@@ -325,7 +210,7 @@ export function ProposalDecisionItemCard({
           onRetry={() => {
             const pending = pendingStepRef.current;
             if (pending !== null) {
-              void runDecision(pending.outcome, pending.feedback);
+              void runDecision(pending.outcome);
             }
           }}
         />
