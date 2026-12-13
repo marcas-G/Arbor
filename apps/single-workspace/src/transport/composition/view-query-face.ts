@@ -122,13 +122,17 @@ export const viewQueryFaceWithRetryAvailability = (
           projection.recipientWorkspaceId === facts.project.rootWorkspaceId
         );
       }
+      const localSingleUserHuman =
+        String(principal) === "user:local" &&
+        inputs.governance.authenticatedHumans.includes(principal);
       return (
         workspace.parentWorkspaceId === projection.recipientWorkspaceId &&
-        inputs.governance.directParentOf.some(
-          (edge) =>
-            edge.workspaceId === projection.ownerWorkspaceId &&
-            edge.parentPrincipal === principal,
-        )
+        (localSingleUserHuman ||
+          inputs.governance.directParentOf.some(
+            (edge) =>
+              edge.workspaceId === projection.ownerWorkspaceId &&
+              edge.parentPrincipal === principal,
+          ))
       );
     });
   };
