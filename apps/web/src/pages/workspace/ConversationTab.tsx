@@ -138,15 +138,11 @@ export function ConversationTab({
     atBottomByWorkspace.workspaceId === workspaceId
       ? atBottomByWorkspace.atBottom
       : true;
-  const [pendingCollapsedByWorkspace, setPendingCollapsedByWorkspace] =
+  const [pendingCollapsedOverrideByWorkspace, setPendingCollapsedOverride] =
     useState<{
       readonly workspaceId: string;
       readonly collapsed: boolean;
-    }>({ workspaceId, collapsed: false });
-  const pendingCollapsed =
-    pendingCollapsedByWorkspace.workspaceId === workspaceId
-      ? pendingCollapsedByWorkspace.collapsed
-      : false;
+    } | null>(null);
   const prefersReducedMotion = usePrefersReducedMotion();
   const conversation = useConversation(workspaceId);
   const inboxQuery = useViewQuery("inbox-view", {
@@ -293,6 +289,24 @@ export function ConversationTab({
     return count;
   }, [inboxQuery.data]);
   const totalPendingCount = pendingInboxCount + clarifications.length;
+  const singleClarification =
+    pendingInboxCount === 0 && clarifications.length === 1
+      ? clarifications[0]
+      : undefined;
+  const defaultPendingCollapsed =
+    pendingInboxCount === 0 &&
+    clarifications.length > 0 &&
+    conversation.messages.length > 0;
+  const effectivePendingCollapsed =
+    pendingCollapsedOverrideByWorkspace?.workspaceId === workspaceId
+      ? pendingCollapsedOverrideByWorkspace.collapsed
+      : defaultPendingCollapsed;
+  const togglePendingCollapsed = (): void => {
+    setPendingCollapsedOverride({
+      workspaceId,
+      collapsed: !effectivePendingCollapsed,
+    });
+  };
 
   const conversationCharCount = useMemo(
     () =>
@@ -604,74 +618,93 @@ export function ConversationTab({
           ) : null}
         </div>
       )}
-      {totalPendingCount > 0 ? (
-        <div className="shrink-0 border-0 border-t border-solid border-border/65 bg-background/95">
-          <div className="mx-auto flex w-full max-w-[64rem] items-center justify-between gap-2 px-ui-4 py-1.5 sm:px-6">
-            <div className="flex min-w-0 items-center gap-2 font-sans text-caption font-medium text-foreground">
-              <span
-                aria-hidden="true"
-                className="size-1.5 shrink-0 rounded-full bg-attention"
-              />
-              <span className="truncate tabular-nums">
-                {t("studio.conversationPendingItems", {
-                  count: totalPendingCount,
-                })}
-              </span>
-            </div>
-            <button
-              type="button"
-              data-testid="conversation-pending-toggle"
-              aria-expanded={!pendingCollapsed}
-              onClick={() =>
-                setPendingCollapsedByWorkspace({
-                  workspaceId,
-                  collapsed: !pendingCollapsed,
-                })
-              }
-              className="arbor-ui-ease inline-flex min-h-6 cursor-pointer items-center gap-1 rounded-md border-0 bg-transparent px-2 py-0.5 font-sans text-caption font-medium text-muted-foreground hover:bg-surface-subtle hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-            >
-              <span>
-                {pendingCollapsed
-                  ? t("studio.conversationPendingExpand")
-                  : t("studio.conversationPendingCollapse")}
-              </span>
-              <Icon
-                name={pendingCollapsed ? "chevron-up" : "chevron-down"}
-                size={12}
-                className="shrink-0"
-              />
-            </button>
-          </div>
-        </div>
-      ) : null}
-      {!pendingCollapsed ? (
-        <div
-          className={cn(
-            "arbor-thin-scroll mx-auto max-h-[36vh] w-full max-w-[64rem] shrink-0 overflow-y-auto px-ui-4 empty:hidden sm:px-6",
-            totalPendingCount > 0 ? "pt-1.5 pb-1" : "",
-          )}
-        >
-          <InlineApprovalCard
+      {singleClarification !== undefined ? (
+        <div className="arbor-thin-scroll mx-auto max-h-[min(36vh,24rem)] w-full max-w-[64rem] shrink-0 overflow-y-auto px-ui-4 pt-1 pb-0.5 sm:px-6">
+          <ClarificationCard
+            key={singleClarification.requestId}
+            request={singleClarification}
             projectId={projectId}
-            workspaceId={workspaceId}
-            proposalDetailsByKey={proposalDetailsByKey}
+            actor={actor ?? undefined}
+            token={token}
+            collapsible
+            collapsed={effectivePendingCollapsed}
+            onToggleCollapsed={togglePendingCollapsed}
+            toggleTestId="conversation-pending-toggle"
+            onAnswered={() => {
+              setPendingCollapsedOverride(null);
+              void queryClient.invalidateQueries({
+                queryKey: ["workspace-clarifications", workspaceId],
+              });
+              conversation.retryHistory();
+            }}
           />
-          {clarifications.map((req) => (
-            <ClarificationCard
-              key={req.requestId}
-              request={req}
-              projectId={projectId}
-              actor={actor ?? undefined}
-              token={token}
-              onAnswered={() => {
-                void queryClient.invalidateQueries({
-                  queryKey: ["workspace-clarifications", workspaceId],
-                });
-                conversation.retryHistory();
-              }}
-            />
-          ))}
         </div>
+      ) : totalPendingCount > 0 ? (
+        <>
+          <button
+            type="button"
+            data-testid="conversation-pending-toggle"
+            aria-expanded={!effectivePendingCollapsed}
+            onClick={togglePendingCollapsed}
+            className="arbor-ui-ease w-full shrink-0 cursor-pointer border-0 border-y border-solid border-attention/25 bg-[color-mix(in_srgb,var(--arbor-attention)_10%,var(--arbor-paper))] text-left hover:bg-[color-mix(in_srgb,var(--arbor-attention)_16%,var(--arbor-paper))] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring"
+          >
+            <span className="mx-auto flex w-full max-w-[64rem] items-center justify-between gap-3 px-ui-4 py-1.5 sm:px-6">
+              <span className="flex min-w-0 items-center gap-2 font-sans text-caption font-medium text-foreground">
+                <span
+                  aria-hidden="true"
+                  className="size-2 shrink-0 rounded-full bg-attention"
+                />
+                <span className="truncate tabular-nums">
+                  {t("studio.conversationPendingItems", {
+                    count: totalPendingCount,
+                  })}
+                </span>
+              </span>
+              <span className="inline-flex shrink-0 items-center gap-1 rounded-md border border-solid border-border-strong/50 bg-card px-2.5 py-0.5 font-sans text-caption font-medium text-foreground shadow-xs">
+                <span>
+                  {effectivePendingCollapsed
+                    ? t("studio.conversationPendingExpand")
+                    : t("studio.conversationPendingCollapse")}
+                </span>
+                <Icon
+                  name={
+                    effectivePendingCollapsed ? "chevron-up" : "chevron-down"
+                  }
+                  size={12}
+                  className="shrink-0"
+                />
+              </span>
+            </span>
+          </button>
+          {!effectivePendingCollapsed ? (
+            <div className="arbor-thin-scroll mx-auto max-h-[min(36vh,24rem)] w-full max-w-[64rem] shrink-0 overflow-y-auto px-ui-4 pt-1.5 pb-1 empty:hidden sm:px-6">
+              <InlineApprovalCard
+                projectId={projectId}
+                workspaceId={workspaceId}
+                proposalDetailsByKey={proposalDetailsByKey}
+              />
+              {clarifications.map((req) => (
+                <ClarificationCard
+                  key={req.requestId}
+                  request={req}
+                  projectId={projectId}
+                  actor={actor ?? undefined}
+                  token={token}
+                  collapsible
+                  onAnswered={() => {
+                    if (pendingInboxCount === 0 && clarifications.length <= 1) {
+                      setPendingCollapsedOverride(null);
+                    }
+                    void queryClient.invalidateQueries({
+                      queryKey: ["workspace-clarifications", workspaceId],
+                    });
+                    conversation.retryHistory();
+                  }}
+                />
+              ))}
+            </div>
+          ) : null}
+        </>
       ) : null}
       {canInteract ? (
         <div className="mt-auto px-ui-4 pt-2 pb-5 sm:px-6">

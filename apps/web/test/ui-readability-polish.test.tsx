@@ -469,5 +469,160 @@ describe("UI readability polish — Markdown surfaces & flattened triage layout"
     expect(
       screen.getAllByText("Approve workspace control action").length,
     ).toBeGreaterThan(0);
+    expect(screen.getByTestId("clarification-collapse-toggle")).toBeTruthy();
+  });
+
+  it("defaults clarification-only ConversationTab with messages to a compact collapsible banner and preserves answers across toggle", async () => {
+    const clarification: ClarificationRequestDto = {
+      requestId: "clr_only_1",
+      workspaceId: "ws_1",
+      status: "Pending",
+      createdAt: "2026-12-12T10:00:00Z",
+      questions: [
+        {
+          id: "q1",
+          question: "确认默认主题模式？",
+          multiSelect: false,
+          options: [{ label: "浅色", recommended: true }, { label: "深色" }],
+        },
+        {
+          id: "q2",
+          question: "需要自动保存草稿吗？",
+          multiSelect: false,
+          options: [{ label: "开启" }, { label: "关闭" }],
+        },
+      ],
+    };
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: unknown) => {
+        const url = String(input);
+        if (url === "/views/responsibility-tree") {
+          return jsonRes({
+            ok: true,
+            status: 200,
+            body: {
+              watermark: 1,
+              value: {
+                nodes: [
+                  {
+                    workspaceId: "ws_1",
+                    parentWorkspaceId: null,
+                    name: "主工作区",
+                    status: "idle",
+                    subtreeAttention: { attention: 0, actionRequired: 0 },
+                  },
+                ],
+              },
+            },
+          });
+        }
+        if (url === "/views/inbox-view") {
+          return jsonRes({
+            ok: true,
+            status: 200,
+            body: { watermark: 1, value: { unconsumed: [] } },
+          });
+        }
+        if (url.includes("/clarifications")) {
+          return jsonRes({
+            ok: true,
+            status: 200,
+            body: { requests: [clarification] },
+          });
+        }
+        if (url === "/views/transcript") {
+          return jsonRes({
+            ok: true,
+            status: 200,
+            body: {
+              watermark: 1,
+              value: {
+                entries: [
+                  {
+                    kind: "HumanConversationTurn",
+                    messageId: "msg_1",
+                    body: "请梳理配置方案",
+                    occurredAt: "2026-12-12T10:00:00Z",
+                  },
+                  {
+                    kind: "AssistantConversationTurn",
+                    executionId: "exe_1",
+                    messageId: "msg_1",
+                    body: "以下是详细方案说明，请确认两个细节。",
+                    occurredAt: "2026-12-12T10:00:05Z",
+                  },
+                ],
+              },
+            },
+          });
+        }
+        return jsonRes({
+          ok: true,
+          status: 200,
+          body: { value: null, watermark: 1 },
+        });
+      }),
+    );
+
+    const { Wrapper } = makeWrapper();
+    render(<ConversationTab projectId="prj_polish" workspaceId="ws_1" />, {
+      wrapper: Wrapper,
+    });
+
+    const toggle = await screen.findByTestId("conversation-pending-toggle");
+    await waitFor(() =>
+      expect(toggle.getAttribute("aria-expanded")).toBe("false"),
+    );
+
+    // No duplicate outer "待处理事项" bar for single clarification
+    expect(screen.queryByText(/待处理事项/)).toBeNull();
+    expect(screen.getByText("需要确认以下细节")).toBeTruthy();
+    expect(screen.getByText("2 题")).toBeTruthy();
+    expect(screen.getByText("展开回答")).toBeTruthy();
+    expect(screen.getAllByText(/确认默认主题模式？/)).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: "深色" })).toBeNull();
+
+    // Expand to answer
+    fireEvent.click(toggle);
+    await waitFor(() =>
+      expect(toggle.getAttribute("aria-expanded")).toBe("true"),
+    );
+    expect(screen.getByText("收起")).toBeTruthy();
+    expect(screen.getAllByText(/确认默认主题模式？/)).toHaveLength(1);
+
+    // Select an option and type custom text
+    const darkBtn = screen.getByRole("button", { name: "深色" });
+    fireEvent.click(darkBtn);
+    expect(darkBtn.getAttribute("aria-pressed")).toBe("true");
+    const otherInputs = screen.getAllByPlaceholderText("其他补充说明...");
+    fireEvent.change(otherInputs[0] as HTMLInputElement, {
+      target: { value: "按项目覆盖" },
+    });
+
+    // Collapse to re-read conversation — answered progress shown, body hidden
+    fireEvent.click(toggle);
+    await waitFor(() =>
+      expect(toggle.getAttribute("aria-expanded")).toBe("false"),
+    );
+    expect(
+      screen.getByTestId("clarification-answered-progress").textContent,
+    ).toBe("已选 1/2");
+    expect(screen.getAllByText(/确认默认主题模式？/)).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: "深色" })).toBeNull();
+
+    // Re-expand — selected option & custom text are 100% preserved
+    fireEvent.click(toggle);
+    await waitFor(() =>
+      expect(toggle.getAttribute("aria-expanded")).toBe("true"),
+    );
+    expect(
+      screen.getByRole("button", { name: "深色" }).getAttribute("aria-pressed"),
+    ).toBe("true");
+    expect(
+      (screen.getAllByPlaceholderText("其他补充说明...")[0] as HTMLInputElement)
+        .value,
+    ).toBe("按项目覆盖");
   });
 });

@@ -103,6 +103,62 @@ describe("Batch 1 (#210/#211) Web UI: slash commands, clarification & tool cards
       screen.getByRole("button", { name: /提交回复|Submit Answers/ }),
     );
     await vi.waitFor(() => expect(onAnswered).toHaveBeenCalledTimes(1));
+    expect(screen.queryByTestId("clarification-collapse-toggle")).toBeNull();
     fetchSpy.mockRestore();
+  });
+
+  it("supports native uncontrolled collapse/expand in ClarificationCard while preserving selection", () => {
+    render(
+      <ClarificationCard
+        collapsible
+        defaultCollapsed
+        request={{
+          requestId: "clr_col_1",
+          workspaceId: "ws_1",
+          status: "Pending",
+          createdAt: "2026-12-03T00:00:00.000Z",
+          questions: [
+            {
+              id: "q1",
+              question: "Pick storage backend?",
+              multiSelect: false,
+              options: [
+                { label: "SQLite", recommended: true },
+                { label: "Memory" },
+              ],
+            },
+          ],
+        }}
+        token="tok"
+        onAnswered={vi.fn()}
+      />,
+    );
+
+    const toggle = screen.getByTestId("clarification-collapse-toggle");
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.getAllByText(/Pick storage backend\?/)).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: "SQLite" })).toBeNull();
+
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getAllByText(/Pick storage backend\?/)).toHaveLength(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "Memory" }));
+    expect(
+      screen
+        .getByRole("button", { name: "Memory" })
+        .getAttribute("aria-pressed"),
+    ).toBe("true");
+
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.getByTestId("clarification-answered-progress")).toBeTruthy();
+
+    fireEvent.click(toggle);
+    expect(
+      screen
+        .getByRole("button", { name: "Memory" })
+        .getAttribute("aria-pressed"),
+    ).toBe("true");
   });
 });
