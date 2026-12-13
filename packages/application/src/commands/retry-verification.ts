@@ -347,6 +347,9 @@ export const makeRetryVerificationHandler = (
           const authenticatedHuman =
             principal.startsWith("user:") ||
             dependencies.governance.authenticatedHumans.includes(principal);
+          const localSingleUserHuman =
+            String(principal) === "user:local" &&
+            dependencies.governance.authenticatedHumans.includes(principal);
           const isRoot =
             work.workspaceId === projectOption.value.rootWorkspaceId;
           ownerAuthorized = isRoot && authenticatedHuman;
@@ -357,11 +360,12 @@ export const makeRetryVerificationHandler = (
             ownerAuthorized =
               Option.isSome(workspace) &&
               workspace.value.projectId === envelope.projectId &&
-              dependencies.governance.directParentOf.some(
-                (edge) =>
-                  edge.workspaceId === work.workspaceId &&
-                  edge.parentPrincipal === principal,
-              );
+              (localSingleUserHuman ||
+                dependencies.governance.directParentOf.some(
+                  (edge) =>
+                    edge.workspaceId === work.workspaceId &&
+                    edge.parentPrincipal === principal,
+                ));
           }
         }
         if (!ownerAuthorized) {
