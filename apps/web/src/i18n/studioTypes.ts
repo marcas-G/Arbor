@@ -153,6 +153,9 @@ export interface StudioMessages {
   readonly termIndexedStats: string;
   readonly termNoMatchingSymbols: string;
   readonly clarificationTitle: string;
+  readonly clarificationQuestionCount: string;
+  readonly clarificationExpandAnswer: string;
+  readonly clarificationAnsweredProgress: string;
   readonly clarificationMultiSelect: string;
   readonly clarificationOtherPlaceholder: string;
   readonly clarificationSubmitting: string;

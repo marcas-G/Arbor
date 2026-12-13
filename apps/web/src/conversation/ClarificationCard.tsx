@@ -24,6 +24,11 @@ export function ClarificationCard({
   actor,
   token,
   embedded = false,
+  collapsible = false,
+  collapsed,
+  defaultCollapsed,
+  onToggleCollapsed,
+  toggleTestId,
   onAnswered,
   onFollowUpSent,
 }: {
@@ -32,16 +37,40 @@ export function ClarificationCard({
   readonly actor?: string | undefined;
   readonly token?: string | null;
   readonly embedded?: boolean | undefined;
+  readonly collapsible?: boolean | undefined;
+  readonly collapsed?: boolean | undefined;
+  readonly defaultCollapsed?: boolean | undefined;
+  readonly onToggleCollapsed?: (() => void) | undefined;
+  readonly toggleTestId?: string | undefined;
   readonly onAnswered: (updated: ClarificationRequestDto) => void;
   readonly onFollowUpSent?: (() => void) | undefined;
 }) {
   const { locale, t } = useI18n();
   const session = useContext(SessionContext);
   const queryClient = useContext(QueryClientContext);
+  const [internalCollapsed, setInternalCollapsed] = useState(
+    () => defaultCollapsed ?? false,
+  );
   const [selected, setSelected] = useState<Record<string, string[]>>({});
   const [otherText, setOtherText] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+
+  const canCollapse = collapsible && !embedded;
+  const isCollapsed = canCollapse ? (collapsed ?? internalCollapsed) : false;
+  const handleToggleCollapse = (): void => {
+    if (!canCollapse) return;
+    if (collapsed === undefined) {
+      setInternalCollapsed((prev) => !prev);
+    }
+    onToggleCollapsed?.();
+  };
+  const answeredCount = request.questions.reduce((count, question) => {
+    const hasSelected = (selected[question.id]?.length ?? 0) > 0;
+    const hasCustom = (otherText[question.id] ?? "").trim().length > 0;
+    return hasSelected || hasCustom ? count + 1 : count;
+  }, 0);
+  const firstQuestion = request.questions[0];
 
   const [followUpOpen, setFollowUpOpen] = useState(false);
   const [followUpText, setFollowUpText] = useState("");
@@ -195,32 +224,23 @@ export function ClarificationCard({
     onFollowUpSent?.();
   };
 
-  return (
-    <section
-      className={
-        embedded
-          ? "flex flex-col gap-3 p-2.5 text-body"
-          : "my-2 flex flex-col gap-3 rounded-xl border border-solid border-primary/40 bg-card p-4 text-body shadow-card"
-      }
-      aria-label={t("studio.clarificationTitle")}
-    >
-      {embedded ? null : (
-        <header className="flex items-center justify-between gap-2">
-          <strong className="font-sans text-small font-semibold text-foreground">
-            {t("studio.clarificationTitle")}
-          </strong>
-          <span className="font-mono text-caption text-subtle tabular-nums">
-            {request.questions.length}
-          </span>
-        </header>
-      )}
-      <div className="flex flex-col gap-3">
+  const bodyContent = (
+    <>
+      <div
+        className={
+          canCollapse ? "flex flex-col gap-2.5" : "flex flex-col gap-3"
+        }
+      >
         {request.questions.map((question, idx) => {
           const chosen = selected[question.id] ?? [];
           return (
             <div
               key={question.id}
-              className="flex flex-col gap-2 rounded-lg border border-solid border-border/70 bg-surface-subtle/50 p-3"
+              className={
+                canCollapse
+                  ? "flex flex-col gap-2 rounded-lg border border-solid border-border/70 bg-surface-subtle/50 p-2.5"
+                  : "flex flex-col gap-2 rounded-lg border border-solid border-border/70 bg-surface-subtle/50 p-3"
+              }
             >
               <p className="m-0 text-small font-medium text-foreground">
                 {idx + 1}. {question.question}
@@ -237,6 +257,7 @@ export function ClarificationCard({
                     <button
                       key={option.label}
                       type="button"
+                      aria-pressed={active}
                       onClick={() =>
                         toggleOption(
                           question.id,
@@ -387,6 +408,89 @@ export function ClarificationCard({
             : t("studio.clarificationSubmit")}
         </Button>
       </div>
+    </>
+  );
+
+  return (
+    <section
+      className={
+        embedded
+          ? "flex flex-col gap-3 p-2.5 text-body"
+          : canCollapse
+            ? "my-1 overflow-clip rounded-xl border border-solid border-primary/40 bg-card text-body shadow-card"
+            : "my-2 flex flex-col gap-3 rounded-xl border border-solid border-primary/40 bg-card p-4 text-body shadow-card"
+      }
+      aria-label={t("studio.clarificationTitle")}
+    >
+      {embedded ? null : canCollapse ? (
+        <button
+          type="button"
+          data-testid={toggleTestId ?? "clarification-collapse-toggle"}
+          aria-expanded={!isCollapsed}
+          onClick={handleToggleCollapse}
+          className={`sticky top-0 z-10 flex w-full cursor-pointer items-center justify-between gap-3 border-0 bg-[color-mix(in_srgb,var(--arbor-leaf-pale)_60%,var(--arbor-surface))] px-3.5 py-2 text-left transition-colors hover:bg-[color-mix(in_srgb,var(--arbor-leaf-pale)_88%,var(--arbor-surface))] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring ${
+            isCollapsed ? "" : "border-b border-solid border-primary/25"
+          }`}
+        >
+          <span className="flex min-w-0 flex-1 items-center gap-2">
+            <span
+              aria-hidden="true"
+              className="size-2 shrink-0 rounded-full bg-primary motion-safe:animate-pulse"
+            />
+            <strong className="shrink-0 font-sans text-small font-semibold text-foreground">
+              {t("studio.clarificationTitle")}
+            </strong>
+            <span className="shrink-0 rounded-full border border-solid border-primary/25 bg-card/85 px-2 py-0.5 font-mono text-caption text-accent-foreground tabular-nums">
+              {t("studio.clarificationQuestionCount", {
+                count: request.questions.length,
+              })}
+            </span>
+            {isCollapsed && answeredCount > 0 ? (
+              <span
+                data-testid="clarification-answered-progress"
+                className="shrink-0 rounded-full border border-solid border-primary/35 bg-accent px-2 py-0.5 font-mono text-caption font-medium text-accent-foreground tabular-nums"
+              >
+                {t("studio.clarificationAnsweredProgress", {
+                  answered: answeredCount,
+                  total: request.questions.length,
+                })}
+              </span>
+            ) : null}
+            {isCollapsed && firstQuestion !== undefined ? (
+              <span className="min-w-0 flex-1 truncate font-sans text-caption text-muted-foreground">
+                1. {firstQuestion.question}
+              </span>
+            ) : null}
+          </span>
+          <span className="shrink-0">
+            {isCollapsed ? (
+              <span className="inline-flex items-center gap-1 rounded-md bg-primary px-2.5 py-1 font-sans text-caption font-medium text-primary-foreground shadow-xs">
+                <span>{t("studio.clarificationExpandAnswer")}</span>
+                <Icon name="chevron-up" size={12} className="shrink-0" />
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1 rounded-md border border-solid border-primary/35 bg-card px-2.5 py-1 font-sans text-caption font-medium text-foreground shadow-xs">
+                <span>{t("studio.conversationPendingCollapse")}</span>
+                <Icon name="chevron-down" size={12} className="shrink-0" />
+              </span>
+            )}
+          </span>
+        </button>
+      ) : (
+        <header className="flex items-center justify-between gap-2">
+          <strong className="font-sans text-small font-semibold text-foreground">
+            {t("studio.clarificationTitle")}
+          </strong>
+          <span className="font-mono text-caption text-subtle tabular-nums">
+            {request.questions.length}
+          </span>
+        </header>
+      )}
+      {isCollapsed ? null : canCollapse ? (
+        <div className="flex flex-col gap-2.5 p-3">{bodyContent}</div>
+      ) : (
+        bodyContent
+      )}
     </section>
   );
 }
