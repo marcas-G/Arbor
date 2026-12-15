@@ -115,4 +115,67 @@ describe("decodeTurn", () => {
   it("rejects an empty turn", () => {
     expect(decodeTurn(events([])).ok).toBe(false);
   });
+
+  it("rejects malformed or non-object tool argumentsJson as ModelOutputContractViolation without leaking raw content", () => {
+    const truncated = decodeTurn(
+      events([
+        {
+          _tag: "ToolCallProposed",
+          callRef: "c-bad-json",
+          toolName: "read",
+          argumentsJson: '{"secret":"TOP_SECRET_VALUE"',
+        },
+      ]),
+    );
+    expect(truncated.ok).toBe(false);
+    if (!truncated.ok) {
+      expect(truncated.violation).toBe("ProviderEventDecodeViolation");
+      expect(truncated.reason).toContain("read");
+      expect(truncated.reason).toContain("argumentsLength=28");
+      expect(truncated.reason).not.toContain("TOP_SECRET_VALUE");
+    }
+
+    const nonObject = decodeTurn(
+      events([
+        {
+          _tag: "ToolCallProposed",
+          callRef: "c-array",
+          toolName: "read",
+          argumentsJson: '["not-an-object"]',
+        },
+      ]),
+    );
+    expect(nonObject.ok).toBe(false);
+    if (!nonObject.ok) {
+      expect(nonObject.violation).toBe("ProviderEventDecodeViolation");
+      expect(nonObject.reason).toContain("JSON object");
+    }
+  });
+
+  it("reports max_output_tokens truncation specifically when finishReason is MaxOutputTokens", () => {
+    const result = decodeTurn([
+      {
+        _tag: "TurnStarted",
+        providerTurnId:
+          "ptn_exe_018f2b3c-4d5e-7abc-8def-0123456789a1_0" as never,
+        attemptNo: 0,
+        modelRef: "m",
+      },
+      {
+        _tag: "ToolCallProposed",
+        callRef: "c-trunc",
+        toolName: "edit",
+        argumentsJson:
+          '{"target":{"mount":"workspace","path":"a.py"},"newText":"...',
+      },
+      { _tag: "TurnCompleted", finishReason: "MaxOutputTokens" },
+    ]);
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.violation).toBe("ProviderEventDecodeViolation");
+      expect(result.reason).toContain("max_output_tokens");
+      expect(result.reason).toContain("edit");
+      expect(result.reason).not.toContain("a.py");
+    }
+  });
 });

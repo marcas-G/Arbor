@@ -193,7 +193,18 @@ export const readAnthropicSse = async function* (
   let finishReason: AnthropicSdkFinishReason | undefined;
   let finishReasonSeen = false;
   let messageStopSeen = false;
+  let sawInvalidToolArguments = false;
   let streamCompleted = false;
+
+  const isValidJson = (raw: string): boolean => {
+    if (raw.length === 0) return false;
+    try {
+      JSON.parse(raw);
+      return true;
+    } catch {
+      return false;
+    }
+  };
 
   const updateUsage = (usage: Record<string, unknown> | undefined): void => {
     if (usage === undefined) return;
@@ -423,19 +434,18 @@ export const readAnthropicSse = async function* (
             },
           ];
         case "tool_use": {
+          // The content_block_stop frame arrived cleanly on the wire; preserve
+          // raw model arguments so decodeTurn classifies malformed or
+          // max_tokens-truncated JSON as ModelOutputContractViolation for
+          // bounded repair instead of aborting the execution as ProtocolViolation.
           const rawJson =
             block.partialJson.length > 0
               ? block.partialJson
               : block.initialInput !== undefined
                 ? JSON.stringify(block.initialInput)
-                : undefined;
-          if (rawJson === undefined) {
-            throw new AnthropicProtocolError("tool_arguments_truncated");
-          }
-          try {
-            JSON.parse(rawJson);
-          } catch {
-            throw new AnthropicProtocolError("tool_arguments_truncated");
+                : "";
+          if (!isValidJson(rawJson)) {
+            sawInvalidToolArguments = true;
           }
           return [
             {
@@ -567,6 +577,10 @@ export const readAnthropicSse = async function* (
   }
 
   if (!messageStopSeen || !finishReasonSeen || blocks.size > 0) {
-    throw new AnthropicProtocolError("stream-termination-incomplete");
+    throw new AnthropicProtocolError(
+      sawInvalidToolArguments
+        ? "tool_arguments_truncated"
+        : "stream-termination-incomplete",
+    );
   }
 };

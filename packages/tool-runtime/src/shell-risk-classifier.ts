@@ -4,6 +4,12 @@ import {
   normalizeShellRememberPrefixPattern,
   type WorkspacePermissionMode,
 } from "@arbor/domain";
+import {
+  hasUnsafeSortFlag,
+  hasUnsafeUniqOutputFile,
+  SIMPLE_READ_ONLY_EXECUTABLES,
+  splitSafeReadOnlyPipeline,
+} from "./shell-readonly-pipeline.js";
 
 export {
   matchesShellRememberPattern,
@@ -126,25 +132,6 @@ const HARD_DENIED_EXECUTABLES = new Set([
   "halt",
   "poweroff",
   "mkfs",
-]);
-
-const SIMPLE_READ_ONLY_EXECUTABLES = new Set([
-  "pwd",
-  "ls",
-  "cat",
-  "head",
-  "tail",
-  "wc",
-  "stat",
-  "rg",
-  "grep",
-  "jq",
-  "find",
-  "get-childitem",
-  "get-content",
-  "get-item",
-  "select-string",
-  "test-path",
 ]);
 
 const SAFE_READ_ONLY_GIT_SUBCOMMANDS = new Set([
@@ -447,8 +434,15 @@ const parseSafeSimpleCommand = (
     }
     if (quote === '"') {
       if (ch === '"') quote = null;
-      else if (ch === "$" || ch === "`" || ch === "\\") return null;
-      else current += ch;
+      else if (ch === "$" || ch === "`") return null;
+      else if (ch === "\\") {
+        if (i + 1 >= command.length) return null;
+        const escaped = command[i + 1] as string;
+        if (escaped === "$" || escaped === "`") return null;
+        current +=
+          escaped === '"' || escaped === "\\" ? escaped : `\\${escaped}`;
+        i += 1;
+      } else current += ch;
       continue;
     }
     if (ch === "'" || ch === '"') {
@@ -551,7 +545,7 @@ const isSafeReadOnlyGitCommand = (args: ReadonlyArray<string>): boolean => {
   return SAFE_READ_ONLY_GIT_SUBCOMMANDS.has(subcommand);
 };
 
-const isSafeReadOnlyCommand = (command: string): boolean => {
+const isSafeReadOnlySingleCommand = (command: string): boolean => {
   if (SAFE_READ_ONLY_EXACT_PATTERNS.some((pattern) => pattern.test(command))) {
     return true;
   }
@@ -568,7 +562,22 @@ const isSafeReadOnlyCommand = (command: string): boolean => {
   if (executable === "rg") {
     return !args.some((arg) => arg === "--pre" || arg.startsWith("--pre="));
   }
+  if (executable === "sort") {
+    return !hasUnsafeSortFlag(args);
+  }
+  if (executable === "uniq") {
+    return !hasUnsafeUniqOutputFile(args);
+  }
   return true;
+};
+
+const isSafeReadOnlyCommand = (command: string): boolean => {
+  if (isSafeReadOnlySingleCommand(command)) {
+    return true;
+  }
+  const stages = splitSafeReadOnlyPipeline(command);
+  if (stages === null || stages.length === 0) return false;
+  return stages.every(isSafeReadOnlySingleCommand);
 };
 
 const isSafeLocalBuildOrTestCommand = (command: string): boolean => {

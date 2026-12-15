@@ -211,7 +211,7 @@ describe("harness loop & prompt regressions (S-07, 3.1, S-06)", () => {
       GENERIC_INSTRUCTION_ASSETS.runtimeSafety.contentRef,
     );
     expect(runtimeSafetyFragment.contentRef).not.toBe("runtime safety");
-    expect(MAX_TURNS).toBe(48);
+    expect(MAX_TURNS).toBe(96);
   });
 
   it("3.1: loads verified role-specific Markdown prompt programs as Stable cacheable fragments", () => {

@@ -6,7 +6,11 @@ import type {
 } from "@arbor/ports";
 import { type sessionCausalBindingForWork, sha256Hex } from "@arbor/ports";
 import { Effect } from "effect";
-import { safetyStop, stopRequestedSettlement } from "../agent-loop-policy.js";
+import {
+  MAX_TURNS,
+  safetyStop,
+  stopRequestedSettlement,
+} from "../agent-loop-policy.js";
 import type {
   AgentAction,
   AgentActionError,
@@ -441,8 +445,7 @@ export const executeParallelSpawnAgentBatch = (
           stepActionResult.loopAction,
           causalBinding,
         );
-        const effectiveMaxTurns = dependencies.maxTurns ?? 40;
-        if (turn + 1 < effectiveMaxTurns) {
+        if (turn + 1 < (dependencies.maxTurns ?? MAX_TURNS)) {
           yield* markDecisionStaleAndPrepareSuccessor(
             dependencies,
             state.currentLoopStep,
@@ -731,20 +734,16 @@ export const executeParallelSpawnAgentBatch = (
           observation: handled.outcome.observation,
         });
       }
-      state.durableProgress =
-        state.durableProgress ||
-        isDurableSuccessfulActionProgress({
-          persistenceCommitted: persisted,
-          status: "Succeeded",
-        });
-      state.mutatingProgress =
-        state.mutatingProgress ||
-        isMutatingSuccessfulActionProgress({
-          routeKind: "Control",
-          actionName: item.invocation.toolName,
-          persistenceCommitted: persisted,
-          status: "Succeeded",
-        });
+      state.durableProgress ||= isDurableSuccessfulActionProgress({
+        persistenceCommitted: persisted,
+        status: "Succeeded",
+      });
+      state.mutatingProgress ||= isMutatingSuccessfulActionProgress({
+        routeKind: "Control",
+        actionName: item.invocation.toolName,
+        persistenceCommitted: persisted,
+        status: "Succeeded",
+      });
     }
 
     if (trailingNonAuthorized !== undefined) {
@@ -786,14 +785,13 @@ export const tryExecuteParallelBatch = (
     );
   }
   const spawnEnd = findParallelSpawnAgentEnd(dependencies, actionIndex);
-  if (spawnEnd - actionIndex >= 2) {
-    return executeParallelSpawnAgentBatch(
-      dependencies,
-      state,
-      actionIndex,
-      spawnEnd,
-      causalBinding,
-    );
-  }
-  return Effect.succeed({ _tag: "FallbackSequential" as const });
+  return spawnEnd - actionIndex >= 2
+    ? executeParallelSpawnAgentBatch(
+        dependencies,
+        state,
+        actionIndex,
+        spawnEnd,
+        causalBinding,
+      )
+    : Effect.succeed({ _tag: "FallbackSequential" as const });
 };

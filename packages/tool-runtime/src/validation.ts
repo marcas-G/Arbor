@@ -9,6 +9,7 @@ interface JsonSchemaNode {
   readonly type?: string;
   readonly required?: ReadonlyArray<string>;
   readonly properties?: Record<string, JsonSchemaNode>;
+  readonly additionalProperties?: boolean;
   readonly items?: JsonSchemaNode;
 }
 
@@ -72,6 +73,24 @@ const validateValueAgainstSchema = (
       }
     }
     if (node.properties !== undefined) {
+      if (node.additionalProperties === false) {
+        const allowedKeys = Object.keys(node.properties);
+        for (const key of Object.keys(record)) {
+          if (!Object.hasOwn(node.properties, key)) {
+            const allowedSuffix =
+              allowedKeys.length > 0
+                ? ` (allowed: ${allowedKeys.join(", ")})`
+                : "";
+            return {
+              _tag: "Invalid",
+              reason:
+                path === "arguments"
+                  ? `unknown property ${key}${allowedSuffix}`
+                  : `unknown property ${key} inside ${path}${allowedSuffix}`,
+            };
+          }
+        }
+      }
       for (const [key, propSchema] of Object.entries(node.properties)) {
         if (record[key] !== undefined && propSchema !== undefined) {
           const propCheck = validateValueAgainstSchema(

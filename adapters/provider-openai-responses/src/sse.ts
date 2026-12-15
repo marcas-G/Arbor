@@ -149,6 +149,7 @@ export const readOpenAIResponsesSse = async function* (
   let dataLines: string[] = [];
   let eventDataChars = 0;
   let toolCallEmitted = false;
+  let sawInvalidToolArguments = false;
   let terminalSeen = false;
   let streamCompleted = false;
 
@@ -247,6 +248,16 @@ export const readOpenAIResponsesSse = async function* (
     return [{ type: "activity_heartbeat" }];
   };
 
+  const isValidJson = (raw: string): boolean => {
+    if (raw.length === 0) return false;
+    try {
+      JSON.parse(raw);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
   const consumeFunctionCallArgumentsDone = (
     root: Record<string, unknown>,
   ): ReadonlyArray<OpenAIResponsesSdkChunk> => {
@@ -254,12 +265,13 @@ export const readOpenAIResponsesSse = async function* (
       typeof root.output_index === "number" ? root.output_index : undefined;
     const itemId = stringField(root, "item_id");
     const pending = findPendingCall(outputIndex, itemId);
-    if (
-      pending !== undefined &&
-      pending.argumentsJson.length === 0 &&
-      typeof root.arguments === "string"
-    ) {
-      pending.argumentsJson = root.arguments;
+    if (pending !== undefined && typeof root.arguments === "string") {
+      if (
+        pending.argumentsJson.length === 0 ||
+        (!isValidJson(pending.argumentsJson) && isValidJson(root.arguments))
+      ) {
+        pending.argumentsJson = root.arguments;
+      }
     }
     return [];
   };
@@ -289,15 +301,6 @@ export const readOpenAIResponsesSse = async function* (
       if (callRef.length === 0 || toolName.length === 0) {
         throw new OpenAIResponsesProtocolError("tool-call-missing-identity");
       }
-      const isValidJson = (raw: string): boolean => {
-        if (raw.length === 0) return false;
-        try {
-          JSON.parse(raw);
-          return true;
-        } catch {
-          return false;
-        }
-      };
       let argumentsJson: string;
       if (isValidJson(pendingArgs)) {
         argumentsJson = pendingArgs;
@@ -310,7 +313,13 @@ export const readOpenAIResponsesSse = async function* (
       ) {
         argumentsJson = "{}";
       } else {
-        throw new OpenAIResponsesProtocolError("tool_arguments_truncated");
+        // The SSE item closed cleanly; defer malformed or max_output_tokens-
+        // truncated model arguments to decodeTurn so Agent Runtime's bounded
+        // ModelOutputContractViolation repair loop can recover safely. If the
+        // SSE stream itself terminates without a terminal event, EOF fails
+        // closed as ProtocolViolation("tool_arguments_truncated").
+        sawInvalidToolArguments = true;
+        argumentsJson = doneItemArgs.length > 0 ? doneItemArgs : pendingArgs;
       }
       toolCallEmitted = true;
       return [
@@ -590,6 +599,10 @@ export const readOpenAIResponsesSse = async function* (
   }
 
   if (!terminalSeen) {
-    throw new OpenAIResponsesProtocolError("stream-termination-incomplete");
+    throw new OpenAIResponsesProtocolError(
+      sawInvalidToolArguments
+        ? "tool_arguments_truncated"
+        : "stream-termination-incomplete",
+    );
   }
 };

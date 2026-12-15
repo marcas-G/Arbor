@@ -85,7 +85,7 @@ afterEach(() => {
 });
 
 describe("R3.4 Composer draft persistence, @mention+attachment, effort, contextPercent, notifications, clarifications, and ErrorBoundary", () => {
-  it("preserves attachments alongside @mentions and never slices user question off the end", () => {
+  it("preserves attachments alongside @mentions without default 8192 truncation, and still preserves user question when an explicit maxLength is given", () => {
     const attachments = [
       {
         ref: "att_1",
@@ -106,10 +106,28 @@ describe("R3.4 Composer draft persistence, @mention+attachment, effort, contextP
         },
       ],
     });
-    expect(composed.length).toBeLessThanOrEqual(8192);
+    expect(composed.length).toBeGreaterThan(9000);
     expect(composed).toContain("[Attachment diagram.png (image/png, att_1)]");
     expect(composed).toContain("[Context @src/auth.ts]");
+    expect(composed).toContain(largeContent);
     expect(composed.endsWith("Why does auth fail here?")).toBe(true);
+
+    const bounded = composeHumanMessageBody({
+      rawText: "Why does auth fail here?",
+      attachments,
+      resolvedBlocks: [
+        {
+          mention: { kind: "file", path: "src/auth.ts", label: "@src/auth.ts" },
+          content: largeContent,
+          truncated: false,
+        },
+      ],
+      maxLength: 8192,
+    });
+    expect(bounded.length).toBeLessThanOrEqual(8192);
+    expect(bounded).toContain("[Attachment diagram.png (image/png, att_1)]");
+    expect(bounded).toContain("[Context @src/auth.ts]");
+    expect(bounded.endsWith("Why does auth fail here?")).toBe(true);
   });
 
   it("persists drafts per workspace in localStorage, sends selected effort on SubmitHumanMessage & SteerWork, and computes contextPercent from model context window", async () => {

@@ -419,7 +419,7 @@ describe("S4-CONTEXT-DG-01: WorkspaceWork text-only Stop continuity", () => {
   });
 
   it("documents that the no-action path is finite and settles as turn_budget_handoff at the turn limit", async () => {
-    expect(MAX_TURNS).toBe(48);
+    expect(MAX_TURNS).toBe(96);
     const finalTurn = await runPlainStopWorkStep(MAX_TURNS - 1);
     expect(finalTurn.result).toEqual({
       _tag: "Settle",

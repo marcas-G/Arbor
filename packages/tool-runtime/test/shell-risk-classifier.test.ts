@@ -252,4 +252,42 @@ describe("shell risk classifier", () => {
       expect(classified.riskTags, command).not.toContain("LocalBuildOrTest");
     }
   });
+
+  it("classifies pure read-only pipelines with 2>/dev/null or 2>&1 as Allow+ReadOnly while rejecting mutating or redirected pipelines", () => {
+    for (const command of [
+      'grep -rn "go.opentelemetry.io/contrib/propagators" / 2>/dev/null | head -20',
+      'grep -n "legacy_object_live" - B5 -A15 src/database/postgres.js | head -80',
+      'rg "pattern" src/ 2>&1 | sort | uniq -c | head -n 30',
+      'find src -name "*.go" 2>/dev/null | sort | head -n 50',
+      "git diff --stat | head -n 20",
+      "git log -n 20 --oneline | grep fix",
+      "cat package.json | jq '.name'",
+      'grep -rn "foo\\.bar" lib/ | wc -l',
+    ]) {
+      const classified = classifyShellCommand(command, { mode: "Ask" });
+      expect(classified.decision, command).toBe("Allow");
+      expect(classified.riskTags, command).toEqual(["ReadOnly"]);
+    }
+
+    for (const unsafe of [
+      "grep foo src/ > out.txt",
+      "grep foo src/ 2>/tmp/err.log | head -20",
+      "grep foo src/ | tee out.txt",
+      "grep foo src/ | sort -o sorted.txt",
+      "grep foo src/ | sort --output=sorted.txt",
+      "grep foo src/ | uniq in.txt out.txt",
+      "grep foo src/ | xargs rm",
+      "grep foo src/ && rm bar.txt",
+      "grep foo src/ ; echo done",
+      "grep $(whoami) src/ | head -5",
+      "grep `whoami` src/ | head -5",
+      "git diff --output=leak.txt | head -5",
+      "find . -delete | head -5",
+      "rg --pre=evil foo src | head -5",
+    ]) {
+      const classified = classifyShellCommand(unsafe, { mode: "Ask" });
+      expect(classified.decision, unsafe).toBe("RequireApproval");
+      expect(classified.riskTags, unsafe).not.toContain("ReadOnly");
+    }
+  });
 });

@@ -15,7 +15,6 @@ export interface QueuedComposerMessage {
 }
 
 const MAX_PROMPT_HISTORY = 30;
-const MAX_COMPOSER_BODY_CHARS = 8192;
 const DRAFT_STORAGE_PREFIX = "arbor.composer.draft.v1:";
 const draftByWorkspace = new Map<string, string>();
 const promptHistoryByWorkspace = new Map<string, ReadonlyArray<string>>();
@@ -129,7 +128,7 @@ export function composeHumanMessageBody(input: {
   readonly resolvedBlocks: ReadonlyArray<ResolvedContextMentionBlock>;
   readonly maxLength?: number | undefined;
 }): string {
-  const maxLength = input.maxLength ?? MAX_COMPOSER_BODY_CHARS;
+  const maxLength = input.maxLength;
   const attachmentHeader =
     input.attachments.length > 0
       ? input.attachments
@@ -147,7 +146,22 @@ export function composeHumanMessageBody(input: {
   ];
   const baseBody = baseParts.join("\n\n");
   if (input.resolvedBlocks.length === 0) {
-    return truncateBaseBody(attachmentHeader, userText, baseBody, maxLength);
+    return maxLength === undefined
+      ? baseBody
+      : truncateBaseBody(attachmentHeader, userText, baseBody, maxLength);
+  }
+
+  const formattedBlocks = input.resolvedBlocks.map(
+    (block) => `[Context ${block.mention.label}]\n${block.content}`,
+  );
+  const fullContext = formattedBlocks.join("\n\n");
+
+  if (maxLength === undefined) {
+    return [
+      ...(attachmentHeader.length > 0 ? [attachmentHeader] : []),
+      ...(fullContext.length > 0 ? [fullContext] : []),
+      ...(userText.length > 0 ? [userText] : []),
+    ].join("\n\n");
   }
 
   const separatorOverhead =
@@ -160,10 +174,6 @@ export function composeHumanMessageBody(input: {
     return truncateBaseBody(attachmentHeader, userText, baseBody, maxLength);
   }
 
-  const formattedBlocks = input.resolvedBlocks.map(
-    (block) => `[Context ${block.mention.label}]\n${block.content}`,
-  );
-  const fullContext = formattedBlocks.join("\n\n");
   let contextSection: string;
   if (fullContext.length <= remainingForContext) {
     contextSection = fullContext;

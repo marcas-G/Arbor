@@ -27,8 +27,6 @@ import { commandErr, commandOk } from "../command-result.js";
 import { semanticRequestFingerprint } from "../fingerprint.js";
 import type { CommandHandler } from "../gateway.js";
 
-export const MAX_HUMAN_BODY_REF_LENGTH = 8192;
-
 const VALID_REASONING_EFFORTS: ReadonlySet<string> =
   new Set<ReasoningEffortLevel>(["none", "low", "medium", "high", "xhigh"]);
 
@@ -117,13 +115,10 @@ export const makeSubmitHumanMessageHandler = (
           reason: "SubmitHumanMessage payload shape invalid",
         });
       }
-      if (
-        payload.bodyRef.length === 0 ||
-        payload.bodyRef.length > MAX_HUMAN_BODY_REF_LENGTH
-      ) {
+      if (payload.bodyRef.length === 0) {
         return commandErr({
           _tag: "ResourceExhausted",
-          reason: `bodyRef must be 1..${MAX_HUMAN_BODY_REF_LENGTH} chars (got ${payload.bodyRef.length})`,
+          reason: "bodyRef must be non-empty",
         });
       }
       const root = yield* dependencies.rootWorkspaceOf(envelope.projectId);
