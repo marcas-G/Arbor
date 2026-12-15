@@ -9,7 +9,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { createServer } from "node:net";
-import { release, tmpdir } from "node:os";
+import { release, tmpdir, totalmem } from "node:os";
 import { join } from "node:path";
 import {
   decodeCanonicalSandboxLinuxQualificationManifestV2,
@@ -50,6 +50,44 @@ export const LINUX_SETUP_LIMITS = Object.freeze({
   memoryBytes: 4 * 1024 * 1024 * 1024,
   cpuTimeMs: 120_000,
 });
+
+const MiB = 1024 * 1024;
+const GiB = 1024 * MiB;
+const LOW_RAM_THRESHOLD_BYTES = 6 * GiB;
+const MIN_SETUP_MEMORY_BYTES = 512 * MiB;
+const SETUP_MEMORY_ALIGNMENT_BYTES = 256 * MiB;
+
+// systemd 249 (Ubuntu 22.04 LTS) prints `status=137` / `status=152` without the
+// `/n/a` suffix emitted by systemd 255+. Accept both plus explicit signal names.
+const CPU_LIMIT_TERMINATION_STDERR_PATTERN =
+  /status=(?:9\/KILL|24\/XCPU|137(?:\/n\/a)?|152(?:\/n\/a)?)\b/u;
+
+export const matchesCpuLimitTerminationStderr = (stderr: string): boolean =>
+  CPU_LIMIT_TERMINATION_STDERR_PATTERN.test(stderr);
+
+export const resolveLinuxSetupLimits = (
+  hostTotalMemoryBytes: number = totalmem(),
+) => {
+  if (
+    !Number.isFinite(hostTotalMemoryBytes) ||
+    hostTotalMemoryBytes >= LOW_RAM_THRESHOLD_BYTES
+  ) {
+    return LINUX_SETUP_LIMITS;
+  }
+  const alignedBudget =
+    Math.floor((hostTotalMemoryBytes * 0.6) / SETUP_MEMORY_ALIGNMENT_BYTES) *
+    SETUP_MEMORY_ALIGNMENT_BYTES;
+  const boundedMemoryBytes = Math.max(
+    MIN_SETUP_MEMORY_BYTES,
+    Math.min(LINUX_SETUP_LIMITS.memoryBytes, alignedBudget),
+  );
+  return Object.freeze({
+    ...LINUX_SETUP_LIMITS,
+    wallTimeMs: 120_000,
+    cpuTimeMs: 60_000,
+    memoryBytes: boundedMemoryBytes,
+  });
+};
 
 type Completed = Extract<SandboxProcessOutcome, { readonly _tag: "Completed" }>;
 type ArtifactRole = SandboxLinuxQualificationArtifactHashV2["role"];
@@ -173,6 +211,7 @@ export const checkLinuxSandboxEnvironment = async (input: {
     assert.ok(ruleSet);
     const ruleDigest = hash(encodeSandboxEnforcementRuleSetV2(ruleSet));
     const providerVersion = `linux-bwrap-v2-${artifacts[0]?.sha256.slice(0, 16)}`;
+    const setupLimits = resolveLinuxSetupLimits();
     const policy: OsEnforcedSandboxProcessPolicyV2 = {
       kind: "OsEnforcedProcessPolicyV2",
       profile: "WorkspaceWrite",
@@ -206,7 +245,7 @@ export const checkLinuxSandboxEnvironment = async (input: {
       networkPolicy: { version: 1, mode: "Enabled", destinations: [] },
       networkBrokerControls: networkBrokerControlsV2ForMode("Enabled"),
       environmentAllowlist: [],
-      limits: LINUX_SETUP_LIMITS,
+      limits: setupLimits,
       auditRefs: [],
     };
     const run = async (
@@ -467,9 +506,9 @@ export const checkLinuxSandboxEnvironment = async (input: {
         elapsedMs >= policy.limits.cpuTimeMs - 2000 &&
           elapsedMs < policy.limits.wallTimeMs - 5000,
       );
-      assert.match(
-        outcome.stderr,
-        /status=(?:9\/KILL|24\/XCPU|137\/n\/a|152\/n\/a)/u,
+      assert.ok(
+        matchesCpuLimitTerminationStderr(outcome.stderr),
+        `Expected CPU-limit termination status in stderr: ${outcome.stderr}`,
       );
       return { outcome, elapsedMs };
     });
@@ -563,7 +602,7 @@ export const checkLinuxSandboxEnvironment = async (input: {
         networkMode: "Enabled",
         networkPolicyCodecVersion: 1,
         enforcementRuleSetDigest: ruleDigest,
-        validatedLimits: LINUX_SETUP_LIMITS,
+        validatedLimits: setupLimits,
         artifactHashes: artifacts,
         cases: checks.map(({ caseId, evidenceRef }) => ({
           caseId,

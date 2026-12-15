@@ -276,7 +276,7 @@ function ApprovalItemCard({
           ? t("governance.permissionsSelfHeal.inlineApproval.execHeading")
           : t("governance.permissionsSelfHeal.inlineApproval.controlHeading")
       }
-      className="my-2 flex flex-col gap-2.5 rounded-lg border border-solid border-attention/35 bg-card p-3.5 shadow-card"
+      className="my-1.5 flex flex-col gap-2 rounded-lg border border-solid border-attention/35 bg-card p-3 shadow-card"
     >
       <header className="flex flex-wrap items-center justify-between gap-2 border-0 border-b border-solid border-border/60 pb-2">
         <div className="flex flex-wrap items-center gap-2">
@@ -314,7 +314,7 @@ function ApprovalItemCard({
             <span className="font-sans text-caption font-semibold text-muted-foreground">
               {t("governance.permissionsSelfHeal.inlineApproval.commandLabel")}
             </span>
-            <pre className="m-0 overflow-x-auto rounded-md border border-solid border-border bg-card p-3 font-mono text-small whitespace-pre-wrap text-foreground">
+            <pre className="arbor-thin-scroll m-0 max-h-32 overflow-x-auto overflow-y-auto rounded-md border border-solid border-border bg-card p-2.5 font-mono text-small break-words whitespace-pre-wrap text-foreground">
               <code>{transparent.command}</code>
             </pre>
           </div>
@@ -394,7 +394,7 @@ function ApprovalItemCard({
         </p>
       ) : (
         <>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="sticky bottom-0 z-[1] -mx-3 -mb-3 flex flex-wrap items-center gap-2 rounded-b-lg border-0 border-t border-solid border-border/60 bg-card/95 px-3 py-2.5 backdrop-blur-xs">
             <Button
               type="button"
               variant="primary"

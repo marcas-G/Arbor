@@ -66,19 +66,56 @@ export function extractTransparentApprovalDetails(
       !Array.isArray(parsed)
     ) {
       const args = parsed as Record<string, unknown>;
+      const nestedTarget =
+        typeof args.target === "object" &&
+        args.target !== null &&
+        !Array.isArray(args.target)
+          ? (args.target as Record<string, unknown>)
+          : null;
+      const targetPath =
+        typeof nestedTarget?.path === "string" && nestedTarget.path.length > 0
+          ? nestedTarget.path
+          : typeof args.path === "string" && args.path.length > 0
+            ? args.path
+            : null;
+      if (targetPath !== null) {
+        collectedTargets.add(maskKnownSecrets(targetPath));
+      }
       if (rawCommand === null) {
-        const candidateCmd =
-          args.command ?? args.cmd ?? args.script ?? args.path ?? args.url;
+        const candidateCmd = args.command ?? args.cmd ?? args.script;
         if (typeof candidateCmd === "string" && candidateCmd.length > 0) {
           rawCommand = candidateCmd;
         } else if (Array.isArray(args.argv)) {
           rawCommand = args.argv.map(String).join(" ");
+        } else if (
+          typeof args.oldString === "string" &&
+          typeof args.newString === "string"
+        ) {
+          const header = targetPath !== null ? `# ${targetPath}\n` : "";
+          rawCommand = `${header}--- old\n${args.oldString}\n+++ new\n${args.newString}`;
+        } else if (typeof args.content === "string" && targetPath !== null) {
+          rawCommand = `# ${targetPath}\n${args.content}`;
+        } else if (typeof args.path === "string" && args.path.length > 0) {
+          rawCommand = args.path;
+        } else if (typeof args.url === "string" && args.url.length > 0) {
+          rawCommand = args.url;
+        } else {
+          rawCommand = JSON.stringify(parsed, null, 2);
         }
       }
       if (rawCwd === null) {
         const candidateCwd = args.cwd ?? args.workdir ?? args.workingDirectory;
         if (typeof candidateCwd === "string" && candidateCwd.length > 0) {
           rawCwd = candidateCwd;
+        } else if (
+          typeof candidateCwd === "object" &&
+          candidateCwd !== null &&
+          !Array.isArray(candidateCwd)
+        ) {
+          const cwdPath = (candidateCwd as Record<string, unknown>).path;
+          if (typeof cwdPath === "string" && cwdPath.length > 0) {
+            rawCwd = cwdPath;
+          }
         }
       }
       for (const field of ["destination", "url", "endpoint", "host"]) {

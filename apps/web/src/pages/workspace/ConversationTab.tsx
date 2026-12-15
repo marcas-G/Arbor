@@ -4,7 +4,6 @@ import type {
 } from "@arbor/api-contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import type { VirtuosoHandle } from "react-virtuoso";
 import { Virtuoso } from "react-virtuoso";
 import { useViewQuery } from "../../api/useViewQuery.js";
 import { fetchWorkspaceClarifications } from "../../api/workspaceInteractions.js";
@@ -35,6 +34,7 @@ import {
 import { useSession } from "../../session/SessionContext.js";
 import { presentResponsibilityTree } from "../tree/treePresentation.js";
 import { MessageRow, ResponseStatusPanel } from "./ConversationMessageRow.js";
+import { useConversationAutoScroll } from "./useConversationAutoScroll.js";
 
 interface ConversationVirtuosoContext {
   readonly olderFetching: boolean;
@@ -59,38 +59,6 @@ function ConversationListHeader({
 
 function ConversationListFooter() {
   return <div className="pb-12" aria-hidden="true" />;
-}
-
-function usePrefersReducedMotion(): boolean {
-  const [reduced, setReduced] = useState<boolean>(() => {
-    if (
-      typeof window === "undefined" ||
-      typeof window.matchMedia !== "function"
-    ) {
-      return false;
-    }
-    return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  });
-
-  useEffect(() => {
-    if (
-      typeof window === "undefined" ||
-      typeof window.matchMedia !== "function"
-    ) {
-      return;
-    }
-    const media = window.matchMedia("(prefers-reduced-motion: reduce)");
-    setReduced(media.matches);
-    const onChange = (event: MediaQueryListEvent): void => {
-      setReduced(event.matches);
-    };
-    media.addEventListener("change", onChange);
-    return () => {
-      media.removeEventListener("change", onChange);
-    };
-  }, []);
-
-  return reduced;
 }
 
 export function ConversationTab({
@@ -126,24 +94,14 @@ export function ConversationTab({
   const isRoot = presented?.root.workspaceId === workspaceId;
   const isRetired = activeWorkspaceNode?.status === "retired";
   const canInteract = activeWorkspaceNode !== undefined && !isRetired;
-  const virtuosoRef = useRef<VirtuosoHandle>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
-  const [atBottomByWorkspace, setAtBottomByWorkspace] = useState<{
-    readonly workspaceId: string;
-    readonly atBottom: boolean;
-  }>({ workspaceId, atBottom: true });
-  const atBottom =
-    atBottomByWorkspace.workspaceId === workspaceId
-      ? atBottomByWorkspace.atBottom
-      : true;
   const [pendingCollapsedOverrideByWorkspace, setPendingCollapsedOverride] =
     useState<{
       readonly workspaceId: string;
       readonly collapsed: boolean;
     } | null>(null);
-  const prefersReducedMotion = usePrefersReducedMotion();
   const conversation = useConversation(workspaceId);
   const inboxQuery = useViewQuery("inbox-view", {
     workspaceId: workspaceId as never,
@@ -289,6 +247,18 @@ export function ConversationTab({
     return count;
   }, [inboxQuery.data]);
   const totalPendingCount = pendingInboxCount + clarifications.length;
+  const {
+    virtuosoRef,
+    atBottom,
+    scrollToBottom,
+    pinToBottom,
+    followOutput,
+    onAtBottomStateChange,
+  } = useConversationAutoScroll({
+    workspaceId,
+    messageCount: displayedMessages.length,
+    totalPendingCount,
+  });
   const singleClarification =
     pendingInboxCount === 0 && clarifications.length === 1
       ? clarifications[0]
@@ -559,10 +529,8 @@ export function ConversationTab({
             computeItemKey={(_, message) => message.key}
             initialTopMostItemIndex={Math.max(0, displayedMessages.length - 1)}
             alignToBottom
-            followOutput={prefersReducedMotion ? "auto" : "smooth"}
-            atBottomStateChange={(next) =>
-              setAtBottomByWorkspace({ workspaceId, atBottom: next })
-            }
+            followOutput={followOutput}
+            atBottomStateChange={onAtBottomStateChange}
             increaseViewportBy={{ top: 600, bottom: 600 }}
             startReached={() => {
               conversation.loadOlder?.();
@@ -595,21 +563,15 @@ export function ConversationTab({
             )}
           />
           {!atBottom ? (
-            <div className="pointer-events-none absolute right-0 bottom-3 left-0 z-10 px-ui-4 sm:px-6">
-              <div className="mx-auto flex w-full max-w-[64rem] justify-end">
+            <div className="pointer-events-none absolute right-0 bottom-2 left-0 z-10 px-ui-4 sm:px-6">
+              <div className="mx-auto flex w-full max-w-[64rem] justify-center">
                 <Button
                   variant="quiet"
                   type="button"
                   className="pointer-events-auto min-h-8 min-w-8 rounded-full border border-solid border-border/75 bg-card/95 p-0 text-foreground shadow-float backdrop-blur-xs hover:bg-accent"
                   aria-label={t("views.conversationTab.scrollToBottom")}
                   title={t("views.conversationTab.scrollToBottom")}
-                  onClick={() => {
-                    virtuosoRef.current?.scrollToIndex({
-                      index: Math.max(0, displayedMessages.length - 1),
-                      align: "end",
-                      behavior: prefersReducedMotion ? "auto" : "smooth",
-                    });
-                  }}
+                  onClick={scrollToBottom}
                 >
                   <Icon name="arrow-down" size={15} />
                 </Button>
@@ -677,7 +639,7 @@ export function ConversationTab({
             </span>
           </button>
           {!effectivePendingCollapsed ? (
-            <div className="arbor-thin-scroll mx-auto max-h-[min(36vh,24rem)] w-full max-w-[64rem] shrink-0 overflow-y-auto px-ui-4 pt-1.5 pb-1 empty:hidden sm:px-6">
+            <div className="arbor-thin-scroll mx-auto max-h-[min(44vh,28rem)] w-full max-w-[64rem] shrink-0 overflow-y-auto px-ui-4 pt-1.5 pb-1 empty:hidden sm:px-6">
               <InlineApprovalCard
                 projectId={projectId}
                 workspaceId={workspaceId}
@@ -734,6 +696,7 @@ export function ConversationTab({
                   : undefined
               }
               stopAction={composerStopAction}
+              onMessageSubmitted={pinToBottom}
             />
           </div>
         </div>
