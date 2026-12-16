@@ -40,8 +40,10 @@ export function useConversationAutoScroll(input: {
 }) {
   const { workspaceId, messageCount, totalPendingCount } = input;
   const virtuosoRef = useRef<VirtuosoHandle>(null);
+  const containerRef = useRef<HTMLDivElement>(null);
   const pendingScrollRef = useRef(false);
   const prevPendingCountRef = useRef(0);
+  const prevMessageCountRef = useRef(messageCount);
   const atBottomRef = useRef(true);
   const prefersReducedMotion = usePrefersReducedMotion();
   const [atBottomByWorkspace, setAtBottomByWorkspace] = useState<{
@@ -96,10 +98,18 @@ export function useConversationAutoScroll(input: {
   }, [scrollToAbsoluteBottom]);
 
   useEffect(() => {
-    if (!pendingScrollRef.current || messageCount <= 0) return;
-    pendingScrollRef.current = false;
-    scrollToBottom();
-  }, [messageCount, scrollToBottom]);
+    const prevCount = prevMessageCountRef.current;
+    prevMessageCountRef.current = messageCount;
+    if (messageCount <= 0) return;
+    if (pendingScrollRef.current) {
+      pendingScrollRef.current = false;
+      scrollToBottom();
+      return;
+    }
+    if (messageCount > prevCount && atBottomRef.current) {
+      scrollToAbsoluteBottom("auto");
+    }
+  }, [messageCount, scrollToAbsoluteBottom, scrollToBottom]);
 
   useEffect(() => {
     const prev = prevPendingCountRef.current;
@@ -109,9 +119,23 @@ export function useConversationAutoScroll(input: {
     }
   }, [messageCount, pinToBottom, totalPendingCount]);
 
+  useEffect(() => {
+    const el = containerRef.current;
+    if (el === null || typeof ResizeObserver !== "function") return;
+    const observer = new ResizeObserver(() => {
+      if (atBottomRef.current || pendingScrollRef.current) {
+        scrollToAbsoluteBottom("auto");
+      }
+    });
+    observer.observe(el);
+    return () => {
+      observer.disconnect();
+    };
+  }, [scrollToAbsoluteBottom]);
+
   const followOutput = useCallback(
     (isAtBottom: boolean): false | "auto" | "smooth" =>
-      isAtBottom || pendingScrollRef.current
+      isAtBottom || atBottomRef.current || pendingScrollRef.current
         ? prefersReducedMotion
           ? "auto"
           : "smooth"
@@ -129,6 +153,7 @@ export function useConversationAutoScroll(input: {
 
   return {
     virtuosoRef,
+    containerRef,
     atBottom,
     scrollToBottom,
     pinToBottom,

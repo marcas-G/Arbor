@@ -29,6 +29,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { resolveBootVerifyProviderSelection } from "../src/main/daemon.js";
 import { SUBAGENT_EXECUTION_TIMEOUT_MS } from "../src/runtime/control-actions/spawn-agent.js";
 import { makeDaemonWorkspaceDiffProvider } from "../src/runtime/work-diff-provider.js";
+import { MAX_VERIFIER_TURNS } from "../src/sandbox/workspace-verify-agent.js";
 import { INLINE_SECRET_REF } from "../src/settings/provider-config.js";
 import { makeTransportCore } from "../src/transport/core.js";
 import { makeHttpShell } from "../src/transport/http.js";
@@ -784,6 +785,7 @@ describe("Workspace-level Diff, Merge-to-Parent, Verify, and Parent-Delegated SS
       }
 
       expect(SUBAGENT_EXECUTION_TIMEOUT_MS).toBeGreaterThanOrEqual(300_000);
+      expect(MAX_VERIFIER_TURNS).toBeGreaterThanOrEqual(24);
     } finally {
       rmSync(cfgDir, { recursive: true, force: true });
     }

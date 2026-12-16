@@ -267,6 +267,12 @@ export const makeSingleWorkspaceControlActionHandlers = (
         tx: dependencies.tx,
         workspaces: dependencies.workspaces,
         sessions: dependencies.sessions,
+        inbox: dependencies.inbox as Partial<
+          Pick<
+            import("@arbor/ports").InboxProjectionStoreService,
+            "admitUpsert" | "markConsumed"
+          >
+        >,
         ...(dependencies.runSubagentExecution === undefined
           ? {}
           : { runSubagentExecution: dependencies.runSubagentExecution }),
