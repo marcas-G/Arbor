@@ -56,6 +56,7 @@ import {
   resolveCompositionGovernance,
   type SingleWorkspaceServices,
 } from "./composition/config.js";
+import { memoizeLayer } from "./composition/memoize-layer.js";
 import {
   buildBaseRepositoryLayers,
   buildNativePosixSandboxPort,
@@ -135,14 +136,18 @@ const buildSingleWorkspaceLayerInternal = (
     (primaryDatabaseFilename === ":memory:"
       ? defaultBlobRoot()
       : `${primaryDatabaseFilename}.blobs`);
-  const blobStore = makeBlobStorePortLive(blobRoot);
-  const base = layer({ filename: primaryDatabaseFilename });
-  const infra = Layer.mergeAll(
-    base,
-    Layer.sync(RuntimeIdentity, () => makeRuntimeInfo(primaryDatabaseFilename)),
-    ClockLive,
-    RuntimeClockLive,
-    IdGeneratorLive,
+  const blobStore = memoizeLayer(makeBlobStorePortLive(blobRoot));
+  const base = memoizeLayer(layer({ filename: primaryDatabaseFilename }));
+  const infra = memoizeLayer(
+    Layer.mergeAll(
+      base,
+      Layer.sync(RuntimeIdentity, () =>
+        makeRuntimeInfo(primaryDatabaseFilename),
+      ),
+      ClockLive,
+      RuntimeClockLive,
+      IdGeneratorLive,
+    ),
   );
   const transactionPortLayer = Layer.provide(
     makeTransactionPortLive(config.transactionBeginQualificationProbe),
@@ -156,20 +161,21 @@ const buildSingleWorkspaceLayerInternal = (
     nativeOsSupportedTupleAvailable,
     allowTrustedLocalForFunctionalTests,
   );
-  const nativeSandboxProcessPort = Layer.provide(
-    Layer.effect(
-      SandboxProcessPort,
-      Effect.map(SqlClient, (sql) =>
-        buildNativePosixSandboxPort(config, blobStore, sql),
+  const nativeSandboxProcessPort = memoizeLayer(
+    Layer.provide(
+      Layer.effect(
+        SandboxProcessPort,
+        Effect.map(SqlClient, (sql) =>
+          buildNativePosixSandboxPort(config, blobStore, sql),
+        ),
       ),
+      infra,
     ),
-    infra,
   );
-  const fence = Layer.provide(
-    FenceStopCheckLive,
-    Layer.merge(infra, baseRepoBundle.repo),
+  const fence = memoizeLayer(
+    Layer.provide(FenceStopCheckLive, Layer.merge(infra, baseRepoBundle.repo)),
   );
-  const secretStore = buildSecretStoreLayer(config);
+  const secretStore = memoizeLayer(buildSecretStoreLayer(config));
   const {
     catalog,
     modelRef,
@@ -212,14 +218,17 @@ const buildSingleWorkspaceLayerInternal = (
         : {}),
     };
   };
-  const providerRuntime = Layer.provide(
-    ProviderRuntimeLive(resolveProviderRuntimeConfig),
-    Layer.mergeAll(
-      provider,
-      Layer.provide(ProviderTurnStoreLive, infra),
-      transactionPortLayer,
-      secretStore,
-      infra,
+  const memoizedProvider = memoizeLayer(provider);
+  const providerRuntime = memoizeLayer(
+    Layer.provide(
+      ProviderRuntimeLive(resolveProviderRuntimeConfig),
+      Layer.mergeAll(
+        memoizedProvider,
+        Layer.provide(ProviderTurnStoreLive, infra),
+        transactionPortLayer,
+        secretStore,
+        infra,
+      ),
     ),
   );
   const capability = ModelCapabilityPortLive(
@@ -229,59 +238,69 @@ const buildSingleWorkspaceLayerInternal = (
     deploymentBinding?.adapter.profile.capabilityFlags.supportsContinuation ??
       false,
   );
-  const liveCapability = wrapModelCapabilityHotReload(config, capability);
-  const repos = Layer.mergeAll(
-    transactionPortLayer,
-    Layer.provide(
-      makeV39RecoveryEvidenceStoreLive(
-        config.p39RecoveryBindingQualificationProbe,
-      ),
-      infra,
-    ),
-    Layer.provide(ToolObservationEvidenceStoreLive, infra),
-    baseRepoBundle.baseRepos,
+  const liveCapability = memoizeLayer(
+    wrapModelCapabilityHotReload(config, capability),
   );
-  const skills = Layer.provide(
-    Layer.unwrap(
-      Effect.gen(function* () {
-        const tx = yield* TransactionPort;
-        const workspaces = yield* WorkspaceRepository;
-        return buildFilesystemSkillRegistryLayer({
-          ...(config.trustedWorkspaceRoots !== undefined
-            ? { trustedWorkspaceRoots: config.trustedWorkspaceRoots }
-            : {}),
-          ...(config.trustRegistryPath !== undefined
-            ? { trustRegistryPath: config.trustRegistryPath }
-            : {}),
-          resolveWorkspaceRoot: (workspaceId) =>
-            Effect.match(tx.transact(workspaces.findById(workspaceId)), {
-              onFailure: () => undefined,
-              onSuccess: (found) => {
-                if (Option.isNone(found)) return undefined;
-                const addresses = found.value.resourceBoundary?.addresses;
-                if (!Array.isArray(addresses)) return undefined;
-                const address = addresses.find(
-                  (entry) =>
-                    (entry._tag === "FileTree" ||
-                      entry._tag === "GitWorktree") &&
-                    typeof entry.path === "string" &&
-                    entry.path.length > 0,
-                );
-                return address && "path" in address ? address.path : undefined;
-              },
-            }),
-        });
-      }),
+  const repos = memoizeLayer(
+    Layer.mergeAll(
+      transactionPortLayer,
+      Layer.provide(
+        makeV39RecoveryEvidenceStoreLive(
+          config.p39RecoveryBindingQualificationProbe,
+        ),
+        infra,
+      ),
+      Layer.provide(ToolObservationEvidenceStoreLive, infra),
+      baseRepoBundle.baseRepos,
     ),
-    repos as never,
+  );
+  const skills = memoizeLayer(
+    Layer.provide(
+      Layer.unwrap(
+        Effect.gen(function* () {
+          const tx = yield* TransactionPort;
+          const workspaces = yield* WorkspaceRepository;
+          return buildFilesystemSkillRegistryLayer({
+            ...(config.trustedWorkspaceRoots !== undefined
+              ? { trustedWorkspaceRoots: config.trustedWorkspaceRoots }
+              : {}),
+            ...(config.trustRegistryPath !== undefined
+              ? { trustRegistryPath: config.trustRegistryPath }
+              : {}),
+            resolveWorkspaceRoot: (workspaceId) =>
+              Effect.match(tx.transact(workspaces.findById(workspaceId)), {
+                onFailure: () => undefined,
+                onSuccess: (found) => {
+                  if (Option.isNone(found)) return undefined;
+                  const addresses = found.value.resourceBoundary?.addresses;
+                  if (!Array.isArray(addresses)) return undefined;
+                  const address = addresses.find(
+                    (entry) =>
+                      (entry._tag === "FileTree" ||
+                        entry._tag === "GitWorktree") &&
+                      typeof entry.path === "string" &&
+                      entry.path.length > 0,
+                  );
+                  return address && "path" in address
+                    ? address.path
+                    : undefined;
+                },
+              }),
+          });
+        }),
+      ),
+      repos as never,
+    ),
   );
   const authorityResolver = AuthorityResolverPortLive;
-  const toolAuthority = Layer.provide(
-    ToolAuthorityResolverLive(governance),
-    Layer.mergeAll(
-      repos,
-      authorityResolver,
-      // Authority resolver depends on canonical repository projections.
+  const toolAuthority = memoizeLayer(
+    Layer.provide(
+      ToolAuthorityResolverLive(governance),
+      Layer.mergeAll(
+        repos,
+        authorityResolver,
+        // Authority resolver depends on canonical repository projections.
+      ),
     ),
   );
   const foundation = buildCommandAndToolFoundation({
@@ -299,18 +318,24 @@ const buildSingleWorkspaceLayerInternal = (
     nativeSandboxProcessPort,
     toolAuthority,
   });
-  const gateway = Layer.provide(
-    makeCommandGatewayLive(config.gatewayQualificationProbe),
-    Layer.mergeAll(infra, foundation.registry, repos, fence),
+  const gateway = memoizeLayer(
+    Layer.provide(
+      makeCommandGatewayLive(config.gatewayQualificationProbe),
+      Layer.mergeAll(infra, foundation.registry, repos, fence),
+    ),
   );
-  const holdRead = Layer.provide(CompletionHoldReadLive, base);
-  const runnableSource = Layer.provide(
-    DependencyAwareRunnableWorkSourceLive,
-    Layer.mergeAll(repos, infra, transactionPortLayer, holdRead),
+  const holdRead = memoizeLayer(Layer.provide(CompletionHoldReadLive, base));
+  const runnableSource = memoizeLayer(
+    Layer.provide(
+      DependencyAwareRunnableWorkSourceLive,
+      Layer.mergeAll(repos, infra, transactionPortLayer, holdRead),
+    ),
   );
-  const scheduler = Layer.provide(
-    ExecutionSchedulerLive,
-    Layer.mergeAll(repos, runnableSource, infra, transactionPortLayer),
+  const scheduler = memoizeLayer(
+    Layer.provide(
+      ExecutionSchedulerLive,
+      Layer.mergeAll(repos, runnableSource, infra, transactionPortLayer),
+    ),
   );
   const all = assembleDaemonAndTransportLayers({
     config,
@@ -326,7 +351,7 @@ const buildSingleWorkspaceLayerInternal = (
     infra,
     repos,
     fence,
-    provider,
+    provider: memoizedProvider,
     providerRuntime,
     secretStore,
     capability: liveCapability,

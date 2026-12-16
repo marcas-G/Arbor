@@ -104,6 +104,7 @@ import type {
   SingleWorkspaceConfig,
   SingleWorkspaceServices,
 } from "./config.js";
+import { memoizeLayer, provideMemo } from "./memoize-layer.js";
 import {
   buildRuntimeModelDecisionLoaders,
   makeWireModelNameResolver,
@@ -337,7 +338,7 @@ export const assembleDaemonAndTransportLayers = (params: {
     registry,
   } = foundation;
 
-  const workspacePolicyBinding = Layer.provide(
+  const workspacePolicyBinding = provideMemo(
     Layer.unwrap(
       Effect.gen(function* () {
         const authorizations = yield* WorkspaceSandboxAuthorizationStore;
@@ -370,7 +371,7 @@ export const assembleDaemonAndTransportLayers = (params: {
     ),
   );
   const subagentRunnerRef: SubagentRunnerRef = {};
-  const controlActionHandlers = Layer.provide(
+  const controlActionHandlers = provideMemo(
     buildControlActionHandlersLayer(config, subagentRunnerRef),
     Layer.mergeAll(
       repos as never,
@@ -383,7 +384,7 @@ export const assembleDaemonAndTransportLayers = (params: {
       ownershipWrite as never,
     ),
   );
-  const controlRegistry = Layer.provide(
+  const controlRegistry = provideMemo(
     Layer.unwrap(
       Effect.gen(function* () {
         const handlers = yield* SingleWorkspaceControlActionHandlers;
@@ -392,12 +393,12 @@ export const assembleDaemonAndTransportLayers = (params: {
     ),
     controlActionHandlers,
   );
-  const controlAuthorizer = Layer.provide(
+  const controlAuthorizer = provideMemo(
     ControlActionAuthorizerLive,
     Layer.mergeAll(repos as never, infra as never, registry),
   );
   const verificationCopyCache = makeVerificationCopyLeaseCache();
-  const executableInvocation = Layer.provide(
+  const executableInvocation = provideMemo(
     ExecutableToolHandlerLive(
       governance,
       config.executableToolQualificationProbe,
@@ -417,7 +418,7 @@ export const assembleDaemonAndTransportLayers = (params: {
       blobStore as never,
     ),
   );
-  const turnProfiles = Layer.provide(
+  const turnProfiles = provideMemo(
     TurnProfileResolverLive,
     Layer.mergeAll(toolCatalog as never, controlRegistry, repos as never),
   );
@@ -433,15 +434,15 @@ export const assembleDaemonAndTransportLayers = (params: {
     hostConfigDir,
     deploymentBinding,
   });
-  const finOpsBudgetRead = Layer.provide(
+  const finOpsBudgetRead = provideMemo(
     FinOpsBudgetReadPortLive(finOpsDataDir, wireModelNameResolver),
     infra as never,
   );
-  const modelContext = Layer.provide(
+  const modelContext = provideMemo(
     ModelContextLive,
     Layer.mergeAll(capability as never, skills as never),
   );
-  const driver = Layer.provide(
+  const driver = provideMemo(
     Layer.unwrap(
       Effect.gen(function* () {
         const hooksRuntime = yield* LifecycleHooksRuntimeService;
@@ -590,108 +591,109 @@ export const assembleDaemonAndTransportLayers = (params: {
       infra as never,
     ),
   );
-  const reconciliation = Layer.provide(
-    ReconciliationSourceLive,
-    repos as never,
-  );
-  const workflowSignals = Layer.provide(
+  const reconciliation = provideMemo(ReconciliationSourceLive, repos as never);
+  const workflowSignals = provideMemo(
     WorkflowSignalConsumerLive,
     Layer.mergeAll(repos as never, scheduler as never),
   );
-  const coreBase = Layer.mergeAll(
-    infra as never,
-    repos as never,
-    fence as never,
-    provider as never,
-    providerRuntime as never,
-    secretStore as never,
-    modelContext,
-    workspaceKnowledge,
-    workspacePlacement,
-    turnProfiles,
-    driver,
-    toolRuntime,
-    scheduler as never,
-    workflowSignals,
-    admission,
-    ownershipWrite,
-    runnableSource as never,
-    WorkerDispatchPortLive,
-    RuntimeSafetyGateLive(config.runtimeSafetyPolicy),
-    capability as never,
-    registry,
-    gateway as never,
-    workspacePolicyBinding,
-    workspaceAuthorizationInitialization,
-    reconciliation,
-    projectResourceProfilePort,
-    nativeSandboxProcessPort as never,
-    ...(trustedLocalProcessLayer !== undefined
-      ? [trustedLocalProcessLayer]
-      : []),
-    finOpsBudgetRead,
-    lifecycleHooksRuntimeLayer,
-    Layer.succeed(McpToolBridgeService, mcpToolBridge),
+  const coreBase = memoizeLayer(
+    Layer.mergeAll(
+      infra as never,
+      repos as never,
+      fence as never,
+      provider as never,
+      providerRuntime as never,
+      secretStore as never,
+      modelContext,
+      workspaceKnowledge,
+      workspacePlacement,
+      turnProfiles,
+      driver,
+      toolRuntime,
+      scheduler as never,
+      workflowSignals,
+      admission,
+      ownershipWrite,
+      runnableSource as never,
+      WorkerDispatchPortLive,
+      RuntimeSafetyGateLive(config.runtimeSafetyPolicy),
+      capability as never,
+      registry,
+      gateway as never,
+      workspacePolicyBinding,
+      workspaceAuthorizationInitialization,
+      reconciliation,
+      projectResourceProfilePort,
+      nativeSandboxProcessPort as never,
+      ...(trustedLocalProcessLayer !== undefined
+        ? [trustedLocalProcessLayer]
+        : []),
+      finOpsBudgetRead,
+      lifecycleHooksRuntimeLayer,
+      Layer.succeed(McpToolBridgeService, mcpToolBridge),
+    ),
   );
   const subagentPrincipal = parse(Principal)(
     config.principalRef ?? "system:single-workspace",
   );
-  const coreAll = Layer.provideMerge(
-    Layer.effectDiscard(
-      Effect.gen(function* () {
-        const coreContext = yield* Effect.context<never>();
-        const processRunnerForWorkspace =
-          yield* makeWorkspaceProcessRunnerResolver({
-            allowTrustedLocalForFunctionalTests,
+  const coreAll = memoizeLayer(
+    Layer.provideMerge(
+      Layer.effectDiscard(
+        Effect.gen(function* () {
+          const coreContext = yield* Effect.context<never>();
+          const processRunnerForWorkspace =
+            yield* makeWorkspaceProcessRunnerResolver({
+              allowTrustedLocalForFunctionalTests,
+            });
+          yield* bindMcpToolBridgeEffect({
+            bridge: mcpToolBridge,
+            hostConfigDir,
+            processRunnerForWorkspace,
           });
-        yield* bindMcpToolBridgeEffect({
-          bridge: mcpToolBridge,
-          hostConfigDir,
-          processRunnerForWorkspace,
-        });
-        subagentRunnerRef.run = (executionId) =>
-          (
-            runExecution(
-              executionId,
-              { _tag: "Recovery" },
-              subagentPrincipal,
-            ).pipe(Effect.provide(coreContext as never)) as Effect.Effect<
-              ExecutionSettlement | { readonly _tag: string } | null,
-              unknown
-            >
-          ).pipe(
-            Effect.map((settlement) =>
-              settlement !== null &&
-              settlement !== undefined &&
-              "_tag" in settlement &&
-              (settlement._tag === "Completed" ||
-                settlement._tag === "Failed" ||
-                settlement._tag === "Interrupted")
-                ? (settlement as ExecutionSettlement)
-                : null,
+          subagentRunnerRef.run = (executionId) =>
+            (
+              runExecution(
+                executionId,
+                { _tag: "Recovery" },
+                subagentPrincipal,
+              ).pipe(Effect.provide(coreContext as never)) as Effect.Effect<
+                ExecutionSettlement | { readonly _tag: string } | null,
+                unknown
+              >
+            ).pipe(
+              Effect.map((settlement) =>
+                settlement !== null &&
+                settlement !== undefined &&
+                "_tag" in settlement &&
+                (settlement._tag === "Completed" ||
+                  settlement._tag === "Failed" ||
+                  settlement._tag === "Interrupted")
+                  ? (settlement as ExecutionSettlement)
+                  : null,
+              ),
+            );
+          yield* Effect.addFinalizer(() =>
+            verificationCopyCache.disposeAll().pipe(
+              Effect.andThen(
+                Effect.sync(() => {
+                  subagentRunnerRef.run = undefined;
+                  mcpToolBridge.dispose();
+                }),
+              ),
             ),
           );
-        yield* Effect.addFinalizer(() =>
-          verificationCopyCache.disposeAll().pipe(
-            Effect.andThen(
-              Effect.sync(() => {
-                subagentRunnerRef.run = undefined;
-                mcpToolBridge.dispose();
-              }),
-            ),
-          ),
-        );
-      }),
+        }),
+      ),
+      coreBase,
     ),
-    coreBase,
   );
-  const recordEnvironmentChange = Layer.provide(
+  const recordEnvironmentChange = provideMemo(
     RecordEnvironmentChangeLive,
     Layer.mergeAll(infra as never, repos as never),
   );
   const t1Recovery = T1RecoveryStateLive;
   const mediation = Layer.provide(RemoteWorkerMediationPortLive, coreAll);
-  const persistenceHealthProbe = Layer.provide(
+  const persistenceHealthProbe = provideMemo(
     PersistenceHealthProbeSqliteLive,
     Layer.mergeAll(coreAll, t1Recovery),
   );
@@ -699,7 +701,7 @@ export const assembleDaemonAndTransportLayers = (params: {
     ProductionHealthPortLive,
     persistenceHealthProbe,
   );
-  const projectionQuery = Layer.provide(
+  const projectionQuery = provideMemo(
     Layer.unwrap(
       Effect.gen(function* () {
         const authoritySnapshot = yield* SandboxAuthoritySnapshot;
@@ -729,7 +731,7 @@ export const assembleDaemonAndTransportLayers = (params: {
       sandboxAuthoritySnapshotLayer as never,
     ),
   );
-  const snapshotRetention = Layer.provide(
+  const snapshotRetention = provideMemo(
     SnapshotRetentionLive(blobRoot),
     coreAll,
   );

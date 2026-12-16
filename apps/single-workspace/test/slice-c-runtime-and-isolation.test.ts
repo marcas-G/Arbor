@@ -7,12 +7,17 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { gunzipSync } from "node:zlib";
 import { parse, WorkspaceId } from "@arbor/domain";
 import { makeFetchExecutor, websearchExecutor } from "@arbor/tool-runtime";
-import { Effect } from "effect";
+import { Context, Effect, Exit, Layer, Scope } from "effect";
 import { afterEach, describe, expect, it } from "vitest";
-import { SINGLE_WORKSPACE_PROVIDER_EXECUTION_POLICY } from "../src/composition.js";
+import { memoizeLayer } from "../src/composition/memoize-layer.js";
+import {
+  buildSingleWorkspaceLayer,
+  SINGLE_WORKSPACE_PROVIDER_EXECUTION_POLICY,
+} from "../src/composition.js";
 import { makeProductionWorkspaceIsolationMaterializer } from "../src/sandbox/workspace-isolation-materializer.js";
 import {
   MAX_VERIFIER_TURNS,
@@ -161,5 +166,113 @@ describe("Slice C runtime, isolation, provider policy, and tar fixes", () => {
     expect(HTTP_HEADERS_TIMEOUT_MS).toBeGreaterThan(HTTP_KEEP_ALIVE_TIMEOUT_MS);
     expect(typeof makeFetchExecutor).toBe("function");
     expect(typeof websearchExecutor.execute).toBe("function");
+  });
+
+  it("memoizes shared composite layers in buildSingleWorkspaceLayer without exponential MemoMap fan-out", async () => {
+    const dir = makeTempDir("arbor-layer-dag-");
+    const dbPath = join(dir, "state.db");
+    const db = new DatabaseSync(dbPath);
+    db.exec("PRAGMA user_version = 59;");
+    db.close();
+
+    const innerMemo = Layer.makeMemoMapUnsafe();
+    const callsByLayer = new Map<unknown, number>();
+    let totalLookups = 0;
+    const instrumentedMemo: Layer.MemoMap = {
+      ...innerMemo,
+      get: (layer, scope) => innerMemo.get(layer, scope),
+      getOrElseMemoize: (layer, scope, build) => {
+        totalLookups += 1;
+        callsByLayer.set(layer, (callsByLayer.get(layer) ?? 0) + 1);
+        return innerMemo.getOrElseMemoize(layer, scope, (_inner, s) =>
+          build(instrumentedMemo, s),
+        );
+      },
+    };
+
+    const layer = buildSingleWorkspaceLayer({ databaseFile: dbPath });
+    const scope = Scope.makeUnsafe();
+    try {
+      await Effect.runPromise(
+        Layer.buildWithMemoMap(layer, instrumentedMemo, scope),
+      );
+    } finally {
+      await Effect.runPromise(Scope.close(scope, Exit.void));
+    }
+
+    const maxLookupsPerLayer = Math.max(0, ...callsByLayer.values());
+    expect(totalLookups).toBeGreaterThan(50);
+    expect(totalLookups).toBeLessThan(2_000);
+    expect(maxLookupsPerLayer).toBeLessThan(200);
+  });
+
+  it("memoizeLayer shares acquisition and finalization across diamond DAGs while preserving Layer.fresh isolation", async () => {
+    class LeafTag extends Context.Service<LeafTag, { readonly id: number }>()(
+      "TestMemoLeafTag",
+    ) {}
+    class MidTag extends Context.Service<MidTag, { readonly id: number }>()(
+      "TestMemoMidTag",
+    ) {}
+    class TopTag extends Context.Service<TopTag, { readonly sum: number }>()(
+      "TestMemoTopTag",
+    ) {}
+
+    let acquired = 0;
+    let released = 0;
+    const leaf = Layer.effect(
+      LeafTag,
+      Effect.acquireRelease(
+        Effect.sync(() => {
+          acquired += 1;
+          return { id: acquired };
+        }),
+        () =>
+          Effect.sync(() => {
+            released += 1;
+          }),
+      ),
+    );
+    const mid = memoizeLayer(
+      Layer.provide(
+        Layer.effect(
+          MidTag,
+          Effect.map(LeafTag, (l) => ({ id: l.id * 10 })),
+        ),
+        leaf,
+      ),
+    );
+    const diamond = memoizeLayer(
+      Layer.provide(
+        Layer.effect(
+          TopTag,
+          Effect.gen(function* () {
+            const l = yield* LeafTag;
+            const m = yield* MidTag;
+            return { sum: l.id + m.id };
+          }),
+        ),
+        Layer.mergeAll(leaf, mid, mid, mid),
+      ),
+    );
+
+    const scope1 = Scope.makeUnsafe();
+    const ctx1 = await Effect.runPromise(
+      Layer.buildWithMemoMap(diamond, Layer.makeMemoMapUnsafe(), scope1),
+    );
+    expect(Context.get(ctx1, TopTag).sum).toBe(11);
+    expect(acquired).toBe(1);
+    expect(released).toBe(0);
+    await Effect.runPromise(Scope.close(scope1, Exit.void));
+    expect(released).toBe(1);
+
+    const freshTwo = Layer.mergeAll(Layer.fresh(diamond), Layer.fresh(diamond));
+    const scope2 = Scope.makeUnsafe();
+    await Effect.runPromise(
+      Layer.buildWithMemoMap(freshTwo, Layer.makeMemoMapUnsafe(), scope2),
+    );
+    expect(acquired).toBe(3);
+    expect(released).toBe(1);
+    await Effect.runPromise(Scope.close(scope2, Exit.void));
+    expect(released).toBe(3);
   });
 });

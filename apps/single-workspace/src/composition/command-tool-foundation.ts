@@ -72,6 +72,7 @@ import type {
   RuntimeLayerInjectionOptions,
   SingleWorkspaceConfig,
 } from "./config.js";
+import { memoizeLayer } from "./memoize-layer.js";
 
 export const buildCommandAndToolFoundation = <
   TRepos extends Layer.Layer<never, unknown>,
@@ -110,80 +111,93 @@ export const buildCommandAndToolFoundation = <
     nativeSandboxProcessPort,
     toolAuthority,
   } = params;
-  const workspaceAuthorizationInitialization = Layer.provide(
-    WorkspaceSandboxAuthorizationInitializationPortLive({
-      qualified:
-        nativeOsSupportedTupleAvailable &&
-        (config.processExecutionMode ?? "Disabled") === "NativeOsSupportedOnly",
-    }),
-    repos as never,
-  );
-  const admission = Layer.provide(ResourceAdmissionLive, repos as never);
-  const workspaceKnowledge = Layer.provide(
-    WorkspaceKnowledgePortLive,
-    repos as never,
-  );
-  const workspacePlacement = Layer.provide(
-    WorkspacePlacementPortLive,
-    repos as never,
-  );
-  const ownershipWrite = Layer.provide(
-    config.workspaceResourceActivationQualificationProbe === undefined
-      ? OwnershipWriteServiceLive
-      : OwnershipWriteServiceWithQualificationProbe(
-          config.workspaceResourceActivationQualificationProbe,
-        ),
-    Layer.mergeAll(repos as never, infra as never),
-  );
-  const retireWorkspaceService = Layer.provide(
-    Layer.effect(
-      RetireWorkspaceService,
-      Effect.gen(function* () {
-        const workspaces = yield* WorkspaceRepository;
-        const works = yield* WorkRepository;
-        const executions = yield* ExecutionRepository;
-        const dependencies = yield* DependencyRepository;
-        const invocations = yield* ToolInvocationStore;
-        const ownership = yield* ResourceOwnershipRepository;
-        const ownershipWriteService = yield* OwnershipWriteService;
-        const tx = yield* TransactionPort;
-        return makeRetireWorkspaceApplicationService({
-          workspaces,
-          works,
-          executions,
-          dependencies,
-          invocations,
-          ownership,
-          ownershipWrite: ownershipWriteService,
-          tx,
-          isAuthorizedHuman: (principal) =>
-            governance.authenticatedHumans.includes(principal),
-        });
+  const workspaceAuthorizationInitialization = memoizeLayer(
+    Layer.provide(
+      WorkspaceSandboxAuthorizationInitializationPortLive({
+        qualified:
+          nativeOsSupportedTupleAvailable &&
+          (config.processExecutionMode ?? "Disabled") ===
+            "NativeOsSupportedOnly",
       }),
-    ),
-    Layer.mergeAll(repos as never, ownershipWrite),
-  );
-  const inputPromotion = Layer.provide(
-    config.inputPromotionQualificationProbe === undefined
-      ? InputPromotionServiceLive
-      : InputPromotionServiceWithQualificationProbe(
-          config.inputPromotionQualificationProbe,
-        ),
-    repos as never,
-  );
-  const artifactService = Layer.provide(
-    ArtifactServiceLive,
-    Layer.mergeAll(repos as never, infra as never),
-  );
-  const backgroundProcessPort = Layer.provide(
-    makeBackgroundProcessPortLayer({ allowTrustedLocalForFunctionalTests }),
-    Layer.mergeAll(
-      infra as never,
       repos as never,
-      nativeSandboxProcessPort as never,
-      ...(options.trustedLocalProcessLayer !== undefined
-        ? [options.trustedLocalProcessLayer]
-        : []),
+    ),
+  );
+  const admission = memoizeLayer(
+    Layer.provide(ResourceAdmissionLive, repos as never),
+  );
+  const workspaceKnowledge = memoizeLayer(
+    Layer.provide(WorkspaceKnowledgePortLive, repos as never),
+  );
+  const workspacePlacement = memoizeLayer(
+    Layer.provide(WorkspacePlacementPortLive, repos as never),
+  );
+  const ownershipWrite = memoizeLayer(
+    Layer.provide(
+      config.workspaceResourceActivationQualificationProbe === undefined
+        ? OwnershipWriteServiceLive
+        : OwnershipWriteServiceWithQualificationProbe(
+            config.workspaceResourceActivationQualificationProbe,
+          ),
+      Layer.mergeAll(repos as never, infra as never),
+    ),
+  );
+  const retireWorkspaceService = memoizeLayer(
+    Layer.provide(
+      Layer.effect(
+        RetireWorkspaceService,
+        Effect.gen(function* () {
+          const workspaces = yield* WorkspaceRepository;
+          const works = yield* WorkRepository;
+          const executions = yield* ExecutionRepository;
+          const dependencies = yield* DependencyRepository;
+          const invocations = yield* ToolInvocationStore;
+          const ownership = yield* ResourceOwnershipRepository;
+          const ownershipWriteService = yield* OwnershipWriteService;
+          const tx = yield* TransactionPort;
+          return makeRetireWorkspaceApplicationService({
+            workspaces,
+            works,
+            executions,
+            dependencies,
+            invocations,
+            ownership,
+            ownershipWrite: ownershipWriteService,
+            tx,
+            isAuthorizedHuman: (principal) =>
+              governance.authenticatedHumans.includes(principal),
+          });
+        }),
+      ),
+      Layer.mergeAll(repos as never, ownershipWrite),
+    ),
+  );
+  const inputPromotion = memoizeLayer(
+    Layer.provide(
+      config.inputPromotionQualificationProbe === undefined
+        ? InputPromotionServiceLive
+        : InputPromotionServiceWithQualificationProbe(
+            config.inputPromotionQualificationProbe,
+          ),
+      repos as never,
+    ),
+  );
+  const artifactService = memoizeLayer(
+    Layer.provide(
+      ArtifactServiceLive,
+      Layer.mergeAll(repos as never, infra as never),
+    ),
+  );
+  const backgroundProcessPort = memoizeLayer(
+    Layer.provide(
+      makeBackgroundProcessPortLayer({ allowTrustedLocalForFunctionalTests }),
+      Layer.mergeAll(
+        infra as never,
+        repos as never,
+        nativeSandboxProcessPort as never,
+        ...(options.trustedLocalProcessLayer !== undefined
+          ? [options.trustedLocalProcessLayer]
+          : []),
+      ),
     ),
   );
   const trustCheck = (workspaceRoot: string) =>
@@ -195,164 +209,172 @@ export const buildCommandAndToolFoundation = <
         ? { trustRegistryPath: config.trustRegistryPath }
         : {}),
     });
-  const lifecycleHooksRuntimeLayer = Layer.provide(
-    Layer.effect(
-      LifecycleHooksRuntimeService,
-      Effect.gen(function* () {
-        const resolveProcessRunner = yield* makeWorkspaceProcessRunnerResolver({
-          allowTrustedLocalForFunctionalTests,
-        });
-        return makeLifecycleHooksRuntime({
-          hostConfigDir,
-          isWorkspaceRootTrusted: trustCheck,
-          resolveProcessRunner: (workspaceId) =>
-            resolveProcessRunner(workspaceId as WorkspaceId),
-          ...(config.lifecycleHooksRuntime ?? {}),
-        });
-      }),
-    ),
-    Layer.mergeAll(
-      infra as never,
-      repos as never,
-      nativeSandboxProcessPort as never,
-      ...(options.trustedLocalProcessLayer !== undefined
-        ? [options.trustedLocalProcessLayer]
-        : []),
+  const lifecycleHooksRuntimeLayer = memoizeLayer(
+    Layer.provide(
+      Layer.effect(
+        LifecycleHooksRuntimeService,
+        Effect.gen(function* () {
+          const resolveProcessRunner =
+            yield* makeWorkspaceProcessRunnerResolver({
+              allowTrustedLocalForFunctionalTests,
+            });
+          return makeLifecycleHooksRuntime({
+            hostConfigDir,
+            isWorkspaceRootTrusted: trustCheck,
+            resolveProcessRunner: (workspaceId) =>
+              resolveProcessRunner(workspaceId as WorkspaceId),
+            ...(config.lifecycleHooksRuntime ?? {}),
+          });
+        }),
+      ),
+      Layer.mergeAll(
+        infra as never,
+        repos as never,
+        nativeSandboxProcessPort as never,
+        ...(options.trustedLocalProcessLayer !== undefined
+          ? [options.trustedLocalProcessLayer]
+          : []),
+      ),
     ),
   );
-  const toolRuntime = Layer.provide(
-    Layer.unwrap(
-      Effect.gen(function* () {
-        const hooksRuntime = yield* LifecycleHooksRuntimeService;
-        const workspaces = yield* WorkspaceRepository;
-        const tx = yield* TransactionPort;
-        return ToolRuntimeLive(
-          config.testOnlyToolReconciliation?.executors ??
-            makeProductionToolExecutors({
-              isWorkspaceRootTrusted: trustCheck,
-            }),
-          {
-            processExecutionMode: config.processExecutionMode ?? "Disabled",
-            nativeOsSupportedTupleAvailable,
-            testOnlyAllowTrustedLocalProcessExecution:
-              allowTrustedLocalForFunctionalTests,
-            resolveExecutor: (toolName) =>
-              mcpToolBridge.resolveExecutor(toolName),
-            runToolLifecycleHook: (hookInput) =>
-              runLifecycleHookForWorkspace({
-                runtime: hooksRuntime,
-                tx,
-                workspaces,
-                workspaceId: hookInput.context.workspaceId,
-                payload: {
-                  event: hookInput.event,
-                  workspaceId: String(hookInput.context.workspaceId),
-                  toolName: hookInput.intent.toolName,
-                  ...(hookInput.targetPath !== undefined
-                    ? { targetPath: hookInput.targetPath }
-                    : {}),
-                },
-                ...(hookInput.processRunner !== undefined
-                  ? { processRunner: hookInput.processRunner }
-                  : {}),
+  const toolRuntime = memoizeLayer(
+    Layer.provide(
+      Layer.unwrap(
+        Effect.gen(function* () {
+          const hooksRuntime = yield* LifecycleHooksRuntimeService;
+          const workspaces = yield* WorkspaceRepository;
+          const tx = yield* TransactionPort;
+          return ToolRuntimeLive(
+            config.testOnlyToolReconciliation?.executors ??
+              makeProductionToolExecutors({
+                isWorkspaceRootTrusted: trustCheck,
               }),
-            ...(config.toolQualificationProbe === undefined
-              ? {}
-              : { qualificationProbe: config.toolQualificationProbe }),
-          },
-        );
-      }),
-    ),
-    Layer.mergeAll(
-      repos as never,
-      admission,
-      toolDefinitionStore as never,
-      lifecycleHooksRuntimeLayer,
-      Layer.succeed(
-        ToolReconciliationProfileRegistry,
-        makeToolReconciliationProfileRegistry(
-          config.testOnlyToolReconciliation?.profiles ?? [],
-        ),
+            {
+              processExecutionMode: config.processExecutionMode ?? "Disabled",
+              nativeOsSupportedTupleAvailable,
+              testOnlyAllowTrustedLocalProcessExecution:
+                allowTrustedLocalForFunctionalTests,
+              resolveExecutor: (toolName) =>
+                mcpToolBridge.resolveExecutor(toolName),
+              runToolLifecycleHook: (hookInput) =>
+                runLifecycleHookForWorkspace({
+                  runtime: hooksRuntime,
+                  tx,
+                  workspaces,
+                  workspaceId: hookInput.context.workspaceId,
+                  payload: {
+                    event: hookInput.event,
+                    workspaceId: String(hookInput.context.workspaceId),
+                    toolName: hookInput.intent.toolName,
+                    ...(hookInput.targetPath !== undefined
+                      ? { targetPath: hookInput.targetPath }
+                      : {}),
+                  },
+                  ...(hookInput.processRunner !== undefined
+                    ? { processRunner: hookInput.processRunner }
+                    : {}),
+                }),
+              ...(config.toolQualificationProbe === undefined
+                ? {}
+                : { qualificationProbe: config.toolQualificationProbe }),
+            },
+          );
+        }),
       ),
-      ...(config.testOnlyToolReconciliation === undefined
-        ? []
-        : [
-            Layer.succeed(
-              ToolReconciliationPort,
-              config.testOnlyToolReconciliation.port,
-            ),
-          ]),
-      SandboxPortLive,
-      ...(options.trustedLocalProcessLayer !== undefined
-        ? [options.trustedLocalProcessLayer]
-        : []),
-      nativeSandboxProcessPort as never,
-      Layer.succeed(WebSearchPort, makeProductionWebSearchPort()),
-      infra as never,
-      toolAuthority as never,
-      artifactService,
-      backgroundProcessPort,
+      Layer.mergeAll(
+        repos as never,
+        admission,
+        toolDefinitionStore as never,
+        lifecycleHooksRuntimeLayer,
+        Layer.succeed(
+          ToolReconciliationProfileRegistry,
+          makeToolReconciliationProfileRegistry(
+            config.testOnlyToolReconciliation?.profiles ?? [],
+          ),
+        ),
+        ...(config.testOnlyToolReconciliation === undefined
+          ? []
+          : [
+              Layer.succeed(
+                ToolReconciliationPort,
+                config.testOnlyToolReconciliation.port,
+              ),
+            ]),
+        SandboxPortLive,
+        ...(options.trustedLocalProcessLayer !== undefined
+          ? [options.trustedLocalProcessLayer]
+          : []),
+        nativeSandboxProcessPort as never,
+        Layer.succeed(WebSearchPort, makeProductionWebSearchPort()),
+        infra as never,
+        toolAuthority as never,
+        artifactService,
+        backgroundProcessPort,
+      ),
     ),
   );
   const projectResourceProfilePort = Layer.succeed(
     ProjectResourceProfilePort,
     config.projectResourceProfiles ?? makeProjectResourceProfilePort([]),
   );
-  const registry = Layer.provide(
-    Layer.unwrap(
-      Effect.gen(function* () {
-        const authoritySnapshot = yield* SandboxAuthoritySnapshot;
-        const sandboxPolicyRequirements =
-          yield* SandboxPolicyRequirementReadPort;
-        const preparation =
-          config.sandboxPolicyDecisionPreparation ??
-          makeSandboxPolicyDecisionPreparation({
-            transaction: yield* TransactionPort,
-            workspaces: yield* WorkspaceRepository,
-            executions: yield* ExecutionRepository,
-            decisions: yield* SandboxPolicyDecisionStore,
-            requirements: sandboxPolicyRequirements,
-            ownership: yield* ResourceOwnershipRepository,
-            worktrees: yield* WorktreeStore,
-            environmentResolver: yield* EnvironmentResolverPort,
-            clock: yield* Clock,
-            authoritySnapshot:
-              authoritySnapshot._tag === "Available"
-                ? authoritySnapshot.snapshot
-                : undefined,
-            ...(config.sandboxPolicyDecisionPreparationQualificationProbe ===
-            undefined
-              ? {}
-              : {
-                  qualificationProbe:
-                    config.sandboxPolicyDecisionPreparationQualificationProbe,
-                }),
-          });
-        const workspaceIsolation =
-          config.databaseFile !== ":memory:"
-            ? {
-                dataDir: resolveDaemonRuntimePaths(config.databaseFile).dataDir,
-                isolationMaterializer:
-                  makeProductionWorkspaceIsolationMaterializer(),
-                isolationCleaner: makeProductionWorkspaceIsolationCleaner(),
-                isolationSynchronizer:
-                  makeProductionChildBaselineSynchronizer(),
-              }
-            : undefined;
-        return makeSingleWorkspaceCommandHandlerRegistryLive(
-          governance,
-          sandboxIssuerSnapshotOf(authoritySnapshot),
-          preparation,
-          workspaceIsolation,
-        );
-      }),
-    ),
-    Layer.mergeAll(
-      repos as never,
-      workspaceAuthorizationInitialization,
-      infra as never,
-      projectResourceProfilePort,
-      sandboxAuthoritySnapshotLayer as never,
+  const registry = memoizeLayer(
+    Layer.provide(
+      Layer.unwrap(
+        Effect.gen(function* () {
+          const authoritySnapshot = yield* SandboxAuthoritySnapshot;
+          const sandboxPolicyRequirements =
+            yield* SandboxPolicyRequirementReadPort;
+          const preparation =
+            config.sandboxPolicyDecisionPreparation ??
+            makeSandboxPolicyDecisionPreparation({
+              transaction: yield* TransactionPort,
+              workspaces: yield* WorkspaceRepository,
+              executions: yield* ExecutionRepository,
+              decisions: yield* SandboxPolicyDecisionStore,
+              requirements: sandboxPolicyRequirements,
+              ownership: yield* ResourceOwnershipRepository,
+              worktrees: yield* WorktreeStore,
+              environmentResolver: yield* EnvironmentResolverPort,
+              clock: yield* Clock,
+              authoritySnapshot:
+                authoritySnapshot._tag === "Available"
+                  ? authoritySnapshot.snapshot
+                  : undefined,
+              ...(config.sandboxPolicyDecisionPreparationQualificationProbe ===
+              undefined
+                ? {}
+                : {
+                    qualificationProbe:
+                      config.sandboxPolicyDecisionPreparationQualificationProbe,
+                  }),
+            });
+          const workspaceIsolation =
+            config.databaseFile !== ":memory:"
+              ? {
+                  dataDir: resolveDaemonRuntimePaths(config.databaseFile)
+                    .dataDir,
+                  isolationMaterializer:
+                    makeProductionWorkspaceIsolationMaterializer(),
+                  isolationCleaner: makeProductionWorkspaceIsolationCleaner(),
+                  isolationSynchronizer:
+                    makeProductionChildBaselineSynchronizer(),
+                }
+              : undefined;
+          return makeSingleWorkspaceCommandHandlerRegistryLive(
+            governance,
+            sandboxIssuerSnapshotOf(authoritySnapshot),
+            preparation,
+            workspaceIsolation,
+          );
+        }),
+      ),
+      Layer.mergeAll(
+        repos as never,
+        workspaceAuthorizationInitialization,
+        infra as never,
+        projectResourceProfilePort,
+        sandboxAuthoritySnapshotLayer as never,
+      ),
     ),
   );
   return {
