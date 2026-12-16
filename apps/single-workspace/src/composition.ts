@@ -89,7 +89,9 @@ export const SINGLE_WORKSPACE_PROVIDER_EXECUTION_POLICY: ProviderRuntimeExecutio
   {
     ...DEFAULT_PROVIDER_EXECUTION_POLICY,
     connectTimeoutMs: 45_000,
+    firstEventTimeoutMs: 180_000,
     streamIdleTimeoutMs: 90_000,
+    turnTimeoutMs: 900_000,
     retryBackoffMs: 500,
   };
 
