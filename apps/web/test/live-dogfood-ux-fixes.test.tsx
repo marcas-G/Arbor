@@ -26,6 +26,7 @@ import {
 import { SideRail } from "../src/shell/SideRail.js";
 import { StudioProvider, useStudio } from "../src/studio/StudioContext.js";
 import { formatAttentionRowSummary } from "../src/studio/WorkspaceActivationActionBar.js";
+import { WorkspaceVerifyPanel } from "../src/studio/WorkspaceVerifyPanel.js";
 import { ThemeProvider } from "../src/theme/ThemeProvider.js";
 import { TOKENS } from "../src/tokens.js";
 
@@ -398,6 +399,21 @@ describe("Live dogfooding UX fixes", () => {
       align: "end",
     });
     expect(latestVirtuosoProps?.atBottomThreshold).toBeGreaterThanOrEqual(96);
+    expect(typeof latestVirtuosoProps?.scrollerRef).toBe("function");
+    expect(typeof latestVirtuosoProps?.totalListHeightChanged).toBe("function");
+
+    // Height expansion while pinned to bottom re-snaps to bottom without losing stickiness
+    scrollToSpy.mockClear();
+    act(() => {
+      (
+        latestVirtuosoProps?.totalListHeightChanged as
+          | ((height: number) => void)
+          | undefined
+      )?.(1400);
+    });
+    expect(scrollToSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ top: Number.MAX_SAFE_INTEGER }),
+    );
 
     // Ctrl+Shift+F opens chat search with type="text" (no duplicate native clear button) and renders an empty state on 0 matches
     fireEvent.keyDown(window, { key: "f", ctrlKey: true, shiftKey: true });
@@ -502,5 +518,46 @@ describe("Live dogfooding UX fixes", () => {
     expect(screen.getByTestId("inspector-open").textContent).toBe("true");
     fireEvent.click(screen.getByText("enter-split"));
     expect(screen.getByTestId("inspector-open").textContent).toBe("false");
+  });
+
+  it("renders WorkspaceVerifyPanel AI summary as formatted Markdown with code spans and lists", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () =>
+          new Response(
+            JSON.stringify({
+              ok: true,
+              status: 200,
+              body: {
+                workspaceId: "ws_1",
+                status: "Pass",
+                summaryCode: "Passed",
+                mode: "agent",
+                command: null,
+                exitCode: 0,
+                summary:
+                  "All checks passed:\n\n1. Syntax: `node --check src/idempotency.mjs`\n2. Tests: `node --test` (8/8 pass)",
+                output: "ok",
+                changedPaths: ["src/idempotency.mjs"],
+                checkedAt: "2026-12-16T02:32:48.759Z",
+              },
+            }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          ),
+      ),
+    );
+
+    const { container } = render(
+      wrap(<WorkspaceVerifyPanel workspaceId="ws_1" />, { locale: "en" }),
+    );
+
+    const resultEl = await screen.findByTestId("workspace-verify-result");
+    expect(resultEl.querySelector("ol")).not.toBeNull();
+    const inlineCodes = Array.from(container.querySelectorAll("code")).map(
+      (node) => node.textContent,
+    );
+    expect(inlineCodes).toContain("node --check src/idempotency.mjs");
+    expect(inlineCodes).toContain("node --test");
   });
 });

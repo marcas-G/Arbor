@@ -250,10 +250,12 @@ export function ConversationTab({
   const {
     virtuosoRef,
     containerRef,
+    scrollerRef,
     atBottom,
     scrollToBottom,
     pinToBottom,
     followLiveGrowth,
+    onTotalListHeightChanged,
     followOutput,
     onAtBottomStateChange,
   } = useConversationAutoScroll({
@@ -548,6 +550,7 @@ export function ConversationTab({
           <Virtuoso
             key={workspaceId}
             ref={virtuosoRef}
+            scrollerRef={scrollerRef}
             className="min-h-0 flex-1 overflow-x-hidden overscroll-contain"
             style={{ overflowX: "hidden" }}
             data={displayedMessages}
@@ -561,6 +564,7 @@ export function ConversationTab({
             atBottomThreshold={112}
             followOutput={followOutput}
             atBottomStateChange={onAtBottomStateChange}
+            totalListHeightChanged={onTotalListHeightChanged}
             increaseViewportBy={{ top: 600, bottom: 600 }}
             startReached={() => {
               conversation.loadOlder?.();
