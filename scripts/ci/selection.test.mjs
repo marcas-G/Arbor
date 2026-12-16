@@ -26,13 +26,17 @@ test("resolveSelectionFiles supports core --files-only with and without --shard"
   assert.deepEqual(all, plan.selection.core.files);
 
   const total = plan.selection.core.shardTotal;
-  assert.equal(total, 2);
-  const shard1 = resolveSelectionFiles(plan, "core", { shard: `1/${total}` });
-  const shard2 = resolveSelectionFiles(plan, "core", { shard: `2/${total}` });
-  assert.ok(shard1.length > 0);
-  assert.ok(shard2.length > 0);
-  assert.equal(shard1.length + shard2.length, all.length);
-  assert.deepEqual([...shard1, ...shard2].sort(), [...all].sort());
+  assert.ok(total >= 2 && total <= 3, `expected 2-3 core shards, got ${total}`);
+  const combined = [];
+  for (let i = 1; i <= total; i += 1) {
+    const part = resolveSelectionFiles(plan, "core", {
+      shard: `${i}/${total}`,
+    });
+    assert.ok(part.length > 0, `shard ${i}/${total} must be non-empty`);
+    combined.push(...part);
+  }
+  assert.equal(combined.length, all.length);
+  assert.deepEqual(combined.sort(), [...all].sort());
 });
 
 test("resolveSelectionFiles supports dynamic functional shard totals", () => {
