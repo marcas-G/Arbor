@@ -6,6 +6,7 @@ import {
   fetchProjectDirectory,
   type ProjectDirectoryEntry,
 } from "../api/transport.js";
+import { ArborLogo } from "../components/ArborLogo.js";
 import { Icon } from "../components/Icon.js";
 import { useI18n } from "../i18n/I18nProvider.js";
 import { cn } from "../lib/utils.js";
@@ -371,7 +372,7 @@ export function SideRail({
       <div className={styles.brandBlock}>
         <div className="flex min-w-0 items-center gap-2">
           <span className={styles.brandMark}>
-            <Icon name="leaf" size={14} />
+            <ArborLogo size={14} />
           </span>
           <span className={styles.brandCopy}>
             <span className={styles.brand}>Arbor</span>

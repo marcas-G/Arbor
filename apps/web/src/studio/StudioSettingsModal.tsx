@@ -234,7 +234,7 @@ function CurrentProjectBlock({
                         data-testid="project-directory-trust-status"
                         className={
                           isDirectoryTrusted
-                            ? "rounded bg-emerald-500/15 px-1.5 py-0.5 text-caption font-medium text-emerald-700 dark:text-emerald-300"
+                            ? "rounded bg-accent px-1.5 py-0.5 text-caption font-medium text-accent-foreground"
                             : "rounded bg-muted px-1.5 py-0.5 text-caption font-medium text-muted-foreground"
                         }
                       >

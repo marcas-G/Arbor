@@ -5,10 +5,10 @@
  * only forwards `onLoadMore(nextCursor)`; no input box.
  */
 import type { TranscriptRes } from "@arbor/api-contracts";
+import { ArborLogo } from "../components/ArborLogo.js";
 import { Badge } from "../components/Badge.js";
 import { Button } from "../components/Button.js";
 import { Empty } from "../components/Empty.js";
-import { Icon } from "../components/Icon.js";
 import { MarkdownContent } from "../components/MarkdownContent.js";
 import { ErrorBoundary } from "../ErrorBoundary.js";
 import {
@@ -114,10 +114,10 @@ export function TranscriptView({
                       )}
                     >
                       <span
-                        className="inline-flex size-4 shrink-0 items-center justify-center rounded-xs border border-solid border-primary/20 bg-accent text-accent-foreground"
+                        className="inline-flex size-4 shrink-0 items-center justify-center rounded-xs bg-foreground text-background"
                         aria-hidden="true"
                       >
-                        <Icon name="leaf" size={9} />
+                        <ArborLogo size={10} />
                       </span>
                       {t("views.transcript.roleAssistant")}
                     </span>

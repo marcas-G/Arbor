@@ -26,7 +26,7 @@ function ThemeProbe() {
   );
 }
 
-describe("ThemeProvider (system / light / deep-forest dark)", () => {
+describe("ThemeProvider (system / light / dark)", () => {
   let darkMatches = false;
   const listeners = new Set<(event: MediaQueryListEvent) => void>();
 
