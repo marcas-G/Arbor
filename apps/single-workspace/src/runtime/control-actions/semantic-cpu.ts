@@ -15,6 +15,8 @@ import {
   type WorkspacePermissionMode,
 } from "@arbor/domain";
 import {
+  AssertionCheckerPort,
+  type AssertionCheckerPortService,
   type BlobStorePortService,
   type ClockService,
   CpuBlobPinStore,
@@ -78,6 +80,7 @@ export interface SemanticCpuControlDependencies {
   readonly blobPins?: CpuBlobPinStoreService;
   readonly longTermMemory?: WorkspaceLongTermMemoryPortService;
   readonly workspacePermissions?: WorkspacePermissionStoreService;
+  readonly assertionChecker?: AssertionCheckerPortService;
   readonly warmRegistry?: WarmExecutorStateRegistry;
   readonly runExecutorBridge?: (input: {
     readonly workspaceId: WorkspaceId;
@@ -450,6 +453,9 @@ export const makeSemanticCpuControlActionHandlers = (
                   promptCacheKey: `arbor:warm:${execution.workspaceId}:f${frontierEpoch}:w${warmState.warmEpoch}`,
                   invokeModel: hooks.invokeModel,
                   invokeTool: hooks.invokeTool,
+                  ...(deps.assertionChecker !== undefined
+                    ? { assertionChecker: deps.assertionChecker }
+                    : {}),
                   blobs: deps.blobs,
                   ...(deps.blobPins !== undefined
                     ? { blobPins: deps.blobPins }
@@ -499,6 +505,7 @@ export const yieldOptionalSemanticCpuControlDeps = () =>
     const workspacePermissions = yield* Effect.serviceOption(
       WorkspacePermissionStore,
     );
+    const assertionChecker = yield* Effect.serviceOption(AssertionCheckerPort);
     return {
       ...(Option.isSome(cpuRuns) ? { cpuRuns: cpuRuns.value } : {}),
       ...(Option.isSome(workingNotes)
@@ -510,6 +517,9 @@ export const yieldOptionalSemanticCpuControlDeps = () =>
         : {}),
       ...(Option.isSome(workspacePermissions)
         ? { workspacePermissions: workspacePermissions.value }
+        : {}),
+      ...(Option.isSome(assertionChecker)
+        ? { assertionChecker: assertionChecker.value }
         : {}),
     };
   });
