@@ -487,6 +487,34 @@ const BREAKER_COLUMNS = `binding_fingerprint, state, consecutive_failures,
   cooldown_until, failure_class, configuration_revision,
   half_open_execution_id, revision, updated_at`;
 
+/** Upper bound after which an unclosed HalfOpen probe slot is treated as orphaned. */
+export const HALF_OPEN_PROBE_STALE_MS = 15 * 60_000;
+const HALF_OPEN_PROBE_WAIT_MS = 5_000;
+
+const isHalfOpenProbeExpired = (updatedAt: string, now: string): boolean => {
+  const updatedMs = Date.parse(updatedAt);
+  const nowMs = Date.parse(now);
+  return (
+    Number.isFinite(updatedMs) &&
+    Number.isFinite(nowMs) &&
+    nowMs - updatedMs >= HALF_OPEN_PROBE_STALE_MS
+  );
+};
+
+const nextHalfOpenRetryAt = (
+  cooldownUntil: string | null,
+  now: string,
+): string | undefined => {
+  if (cooldownUntil !== null && cooldownUntil > now) {
+    return cooldownUntil;
+  }
+  const nowMs = Date.parse(now);
+  if (Number.isFinite(nowMs)) {
+    return new Date(nowMs + HALF_OPEN_PROBE_WAIT_MS).toISOString();
+  }
+  return cooldownUntil ?? undefined;
+};
+
 export const ProviderDeploymentBreakerLive = Layer.effect(
   ProviderDeploymentBreaker,
   Effect.gen(function* () {
@@ -540,15 +568,56 @@ export const ProviderDeploymentBreakerLive = Layer.effect(
             return { _tag: "Admitted" as const, probe: false };
           }
           if (row.state === "HalfOpen") {
-            return row.half_open_execution_id === input.executionId
-              ? { _tag: "Admitted" as const, probe: true }
-              : {
-                  _tag: "Denied" as const,
-                  failureClass: row.failure_class ?? "UnknownFailure",
-                  ...(row.cooldown_until === null
-                    ? {}
-                    : { retryAt: row.cooldown_until }),
-                };
+            if (row.half_open_execution_id === input.executionId) {
+              return { _tag: "Admitted" as const, probe: true };
+            }
+            let orphaned =
+              row.half_open_execution_id === null ||
+              isHalfOpenProbeExpired(row.updated_at, input.now);
+            if (!orphaned && row.half_open_execution_id !== null) {
+              const tables = yield* sql
+                .unsafe<{ name: string }>(
+                  `SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'executions'`,
+                )
+                .pipe(Effect.mapError(jobStoreError));
+              if (tables.length > 0) {
+                const owners = yield* sql
+                  .unsafe<{ settled_at: string | null }>(
+                    `SELECT settled_at FROM executions WHERE execution_id = ?`,
+                    [row.half_open_execution_id],
+                  )
+                  .pipe(Effect.mapError(jobStoreError));
+                if (owners[0] !== undefined && owners[0].settled_at !== null) {
+                  orphaned = true;
+                }
+              }
+            }
+            if (orphaned) {
+              const reclaimed = yield* sql
+                .unsafe<{ binding_fingerprint: string }>(
+                  `UPDATE provider_deployment_breakers SET
+                     half_open_execution_id=?, revision=revision+1,
+                     updated_at=?
+                   WHERE binding_fingerprint=? AND state='HalfOpen' AND revision=?
+                   RETURNING binding_fingerprint`,
+                  [
+                    input.executionId,
+                    input.now,
+                    input.bindingFingerprint,
+                    row.revision,
+                  ],
+                )
+                .pipe(Effect.mapError(jobStoreError));
+              if (reclaimed.length > 0) {
+                return { _tag: "Admitted" as const, probe: true };
+              }
+            }
+            const retryAt = nextHalfOpenRetryAt(row.cooldown_until, input.now);
+            return {
+              _tag: "Denied" as const,
+              failureClass: row.failure_class ?? "UnknownFailure",
+              ...(retryAt === undefined ? {} : { retryAt }),
+            };
           }
           if (row.cooldown_until !== null && row.cooldown_until <= input.now) {
             const updated = yield* sql
