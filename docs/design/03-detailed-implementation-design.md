@@ -262,7 +262,12 @@ export interface RegisterAuditMeta {
 
 ### 6.1 四段 KV Prefix Cache、4 KiB Blob 截流与自然复位（无机械 64 行截断、无机械 D19 折叠）
 - **Planner 四段前缀缓存**：Seg 1（系统规则 + 控制面 Schema + 只读 `WorkspaceKnowledgeView`）→ Seg 2（Epoch 冻结块，附 `cacheBreakpoint: true`：受信任仓库规则 + 技能摘要 + `${ARBOR_DATA_DIR}/workspace-memory/<wsId>/MEMORY.md` 精简索引 + 当前会话草稿本 `WorkingNotes` Base Snapshot）→ Seg 3（只追加执行前沿：每步精简回执与对话）→ Seg 4（按需尾部动态区：待消费 IRQ 与告警）。超长时调用 Arbor 原生语义压缩 Checkpoint（保留活跃草稿本与 Pin 住的 Blob）。
-- **WarmMainExecutor 阶段热缓存**：阶段内 Append-Only 持续复用热缓存，大输出统一走 **4 KiB `.blobs` 截流** + 5 类纯函数确定性 `Previewer`（`shell_output`/`json`/`diff`/`code_text`/`binary_media`，`<= 400` 字预览），仅在达 ~65% 水位、Planner 显式 `reset_executor: true` 或 `frontier_epoch` 推进时干净复位。
+- **WarmMainExecutor 阶段热缓存与五道 CPU 工程护栏**：
+  - **Semantic Chunk 派活粒度**：Planner 按完整小闭环下发微指令，避免单次只读/单行改动跨层来回；
+  - **Append-Only D-Cache 文件版本失效**：内核追踪已读 `(path, contentHash)`，文件变更后在热期内严禁就地修改历史前缀字节，仅在末尾追加极短失效标记；在 Pipeline Flush 或全量复位时才物理清除过期旧观测；
+  - **Clean Commit vs 脏步 Pipeline Flush**：顺畅步骤保持 Append-Only 复用热缓存；仅在单步内工具调用 `>= 6` 且含 `>= 2` 次报错重试、或净增上下文 `>= 12K tokens` 且含报错/试错噪音、或单步失败/被拒绝时，回退到步前检查点 `K`（保留前序 100% 前缀缓存命中）并追加三要素 Commit（生效改动、验证结果与 `.blobs` 句柄、1～2 句避坑备忘）；
+  - **75% 步中水位优雅交接与自然复位**：不设人为步数封顶；单步内触达 75% 上下文安全水位时优雅暂停交接已完成/剩余清单给 Planner 并复位续跑；步间触达 ~65% 水位、Planner 显式 `reset_executor: true` 或 `frontier_epoch` 推进时干净复位；
+  - **确定性 4 KiB 截流与回执硬门禁**：大工具输出与 Executor→Planner 汇报均由纯代码强制结构化截流（超 4 KiB 落 `.blobs` + 5 类纯函数确定性 `Previewer`：`shell_output`/`json`/`diff`/`code_text`/`binary_media`，`<= 400` 字预览）。
 - **跨包单趟绑定**：支持 `"$name"` 原类型整值直替与 `"{{name}}"` 单趟非递归模板插值（防二次模板注入）；`mem(STORE, { val: "$reg" })` 遇 `BLOB_REF` 零拷贝透传并同事务写 `cpu_blob_pins`。
 
 ### 6.2 现网三大原生模型适配器、协议增量与角色分模
@@ -277,7 +282,7 @@ export interface RegisterAuditMeta {
 ## 7. 单机 SQLite Schema 60 基线、两阶段崩溃恢复与备份升级矩阵
 
 ### 7.1 Schema 60 增量迁移与现网真实表名对齐
-- 公开升级基线从 **Schema 59**（`v1.0.0`）升级至 **Schema 60**（在 `arbor_release_lineage` 登记 `v3.0.0`）；全部外键严格对齐现网 Schema 59 真实表名与主键（`workspaces(workspace_id)`、`executions(execution_id)`、`sessions(session_id)`、`works(work_id)`、`tool_invocations(tool_invocation_id)`、`action_approvals(approval_id)`）：
+- 公开升级基线从 **Schema 59**（`v1.0.0`）升级至 **Schema 60**（在 `arbor_release_lineage` 登记 `v3.0.0`）；全部外键严格对齐现网 Schema 59 真实表名与主键（`workspaces(workspace_id)`、`executions(execution_id)`、`sessions(session_id)`、`works(work_id)`、`tool_invocations(invocation_id)`、`action_approvals(approval_id)`）：
   - **既有表微扩**：`workspaces` 增量 `current_frontier_epoch INTEGER NOT NULL DEFAULT 0`；真实审批表 `action_approvals`（复用既有 `consumed_at`）增量 `cpu_packet_id`、`cpu_instruction_index`、`args_canonical_sha256`、`source_audit_refs_json`；
   - **新增 8 张内核与整理表**：`cpu_runs`（记录 Planner 与常驻主 Executor 双会话锚点、状态与等待条件）、`cpu_packets`（记录微指令包与配对 `tool_call_refs_json`）、`cpu_instruction_intents`（写前 WAL、`attempt` 与闭合终态）、`cpu_registers`（`Primary Session` 级 SSA 寄存器与审计溯源）、`cpu_working_notes`（会话前沿草稿本 `A5 Soft`）、`cpu_blob_pins`（防 GC 强引用计数）、`cpu_irq_queue`（优先级中断队列与 `origin_frontier_epoch`）、`workspace_dream_runs`（记录 Dreaming 水位、上次整理时间与每日次数护栏）。
 - 守护进程启动获取 `${ARBOR_DATA_DIR}` 独占单写者锁，在同一启动独占恢复事务中执行**两阶段崩溃恢复与全局 Tool-Pairing 闭合**：
