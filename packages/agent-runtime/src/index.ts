@@ -8,6 +8,7 @@ export * from "./control.js";
 export * from "./control-authorization.js";
 export * from "./control-basis-resolver.js";
 export * from "./decision/context/multimodal-attachments.js";
+export type { SemanticCpuPromptContext } from "./decision/contract.js";
 export * from "./decision/preparation/turn-context-helpers.js";
 export * from "./execution-driver-failure.js";
 export * from "./freshness.js";

@@ -1,5 +1,9 @@
 import type { AgentExecutionState, Execution } from "@arbor/domain";
-import type { ControlBasis } from "@arbor/model-context";
+import type {
+  ControlBasis,
+  PlannerIrqTailItem,
+  PlannerWorkingNoteSnapshotEntry,
+} from "@arbor/model-context";
 import type {
   AgentLoopStepFence,
   AgentLoopStepStoreService,
@@ -33,6 +37,13 @@ export interface WorkspaceSessionActionDirective {
   readonly focusHint?: string;
   readonly cutoffMessageId?: string;
   readonly cutoffCreatedAt?: string;
+}
+
+export interface SemanticCpuPromptContext {
+  readonly frontierEpoch: number;
+  readonly memoryIndexMarkdown: string;
+  readonly workingNotesSnapshot: ReadonlyArray<PlannerWorkingNoteSnapshotEntry>;
+  readonly pendingIrqs: ReadonlyArray<PlannerIrqTailItem>;
 }
 
 export interface ModelDecisionOptions {
@@ -84,6 +95,13 @@ export interface ModelDecisionOptions {
     relativePath: string,
     expectedSha256: string,
   ) => Effect.Effect<Uint8Array | undefined>;
+  /** Optional loader for Arbor v3.0 Planner 4-segment KV cache compilation
+   * (Seg 2 MEMORY.md index + WorkingNotes base snapshot + Seg 4 pending IRQs).
+   * Strictly invoked ONLY for RootConversation and WorkspaceWork — NEVER Verifier. */
+  readonly loadSemanticCpuPromptContext?: (input: {
+    readonly workspaceId: Execution["workspaceId"];
+    readonly sessionId: Execution["sessionId"];
+  }) => Effect.Effect<SemanticCpuPromptContext | undefined>;
   /** Exact P4 recovery candidate selected from a bound NotAdmitted invocation.
    * It permits replaying its persisted ProviderTurn before its successor. */
   readonly resumeExactActionStepIdentity?: {

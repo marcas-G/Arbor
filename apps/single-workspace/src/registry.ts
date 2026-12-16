@@ -69,7 +69,6 @@ import {
   EnvironmentRevisionStore,
   EvidenceRepository,
   ExecutableApprovalStore,
-  type ExecutableApprovalStoreService,
   ExecutionRepository,
   FormationFulfillmentStore,
   FormationProposalStore,
@@ -81,7 +80,6 @@ import {
   MessageStore,
   type MessageStoreService,
   OutcomeUnknownDispositionStore,
-  type OutcomeUnknownDispositionStoreService,
   PermissionGrantRepository,
   type PermissionGrantRepositoryService,
   ProjectRepository,
@@ -100,8 +98,8 @@ import {
   WorkContractRevisionRepository,
   WorkReadmissionGateStore,
   WorkRepository,
+  WorkspaceLongTermMemoryPort,
   WorkspacePermissionStore,
-  type WorkspacePermissionStoreService,
   WorkspaceRepository,
   WorkspaceResourceActivationStore,
   WorkspaceSandboxAuthorizationInitializationPort,
@@ -111,43 +109,16 @@ import {
 import { Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import {
+  executableApprovalStoreUnavailable,
+  outcomeUnknownDispositionStoreUnavailable,
+  workspacePermissionStoreUnavailable,
+} from "./registry-stubs.js";
+import { SemanticCpuWarmRegistry } from "./runtime/semantic-cpu-bridge-port.js";
+import { makeWorkspaceFrontierAdvancer } from "./runtime/semantic-cpu-role-routing.js";
+import {
   computeChildChangesetForWorkspace,
   makeProductionChangesetMergePort,
 } from "./sandbox/workspace-isolation-materializer.js";
-
-const executableApprovalStoreUnavailable: ExecutableApprovalStoreService = {
-  findByActionKey: () => Effect.succeed(Option.none()),
-  findById: () => Effect.succeed(Option.none()),
-  findPendingForExecution: () =>
-    Effect.die(new Error("ExecutableApprovalStoreUnavailable")),
-  putPendingExact: () =>
-    Effect.die(new Error("ExecutableApprovalStoreUnavailable")),
-  decide: () => Effect.succeed(Option.none()),
-  listResolved: () => Effect.succeed([]),
-  consumeApproved: () => Effect.succeed(false),
-  expireDue: () => Effect.succeed([]),
-  cancelForExecution: () => Effect.succeed([]),
-};
-
-const workspacePermissionStoreUnavailable: WorkspacePermissionStoreService = {
-  getMode: () => Effect.succeed(Option.none()),
-  listModesByProject: () => Effect.succeed([]),
-  setMode: () => Effect.die(new Error("WorkspacePermissionStoreUnavailable")),
-  listRules: () => Effect.succeed([]),
-  findRuleById: () => Effect.succeed(Option.none()),
-  putRule: () => Effect.die(new Error("WorkspacePermissionStoreUnavailable")),
-  revokeRule: () =>
-    Effect.die(new Error("WorkspacePermissionStoreUnavailable")),
-};
-
-const outcomeUnknownDispositionStoreUnavailable: OutcomeUnknownDispositionStoreService =
-  {
-    record: () =>
-      Effect.die(new Error("OutcomeUnknownDispositionStoreUnavailable")),
-    findByExecution: () => Effect.succeed([]),
-    listByWork: () => Effect.succeed([]),
-    listResolvedExecutionIds: () => Effect.succeed([]),
-  };
 
 /**
  * The slice's command handler registry: P1 commands (CreateProject /
@@ -330,6 +301,18 @@ export const makeSingleWorkspaceCommandHandlerRegistryLive = (
         works,
         ...(Option.isSome(journal) ? { journal: journal.value } : {}),
       };
+      const longTermMemory = yield* Effect.serviceOption(
+        WorkspaceLongTermMemoryPort,
+      );
+      const warmRegistryOpt = yield* Effect.serviceOption(
+        SemanticCpuWarmRegistry,
+      );
+      const advanceFrontier = yield* makeWorkspaceFrontierAdvancer(
+        Option.isSome(warmRegistryOpt) ? warmRegistryOpt.value : undefined,
+      );
+      const onWorkspaceFrontierAdvance = (
+        workspaceId: import("@arbor/domain").WorkspaceId,
+      ) => advanceFrontier(workspaceId).pipe(Effect.asVoid);
       const executionLifecycleHandlers = makeExecutionLifecycleCommandHandlers({
         projects,
         workspaces,
@@ -479,6 +462,9 @@ export const makeSingleWorkspaceCommandHandlerRegistryLive = (
             ...(workspaceIsolation?.isolationCleaner === undefined
               ? {}
               : { isolationCleaner: workspaceIsolation.isolationCleaner }),
+            ...(Option.isSome(longTermMemory)
+              ? { longTermMemory: longTermMemory.value }
+              : {}),
           }),
         ),
         makeSelectCurrentWorkHandler({
@@ -586,6 +572,7 @@ export const makeSingleWorkspaceCommandHandlerRegistryLive = (
           executions,
           waits: workWaits,
           ...(Option.isSome(blockers) ? { blockers: blockers.value } : {}),
+          onWorkspaceFrontierAdvance,
         }) as unknown as CommandHandler<unknown, unknown>,
         eraseCommandHandler(
           makeAcceptWorkOutcomeHandler({
@@ -600,6 +587,7 @@ export const makeSingleWorkspaceCommandHandlerRegistryLive = (
               "insert" | "findByWorkRevision"
             >,
             changesetMerge: makeProductionChangesetMergePort({ workspaces }),
+            onWorkspaceFrontierAdvance,
             buildChildChangeset: ({ childWorkspaceId }) =>
               Effect.gen(function* () {
                 const childWs = yield* workspaces.findById(childWorkspaceId);

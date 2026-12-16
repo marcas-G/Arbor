@@ -1,17 +1,15 @@
 import {
   type AgentActionHandler,
-  createFreshWarmExecutorState,
   executeWorkingNoteInvalidate,
   executeWorkingNoteLoad,
   executeWorkingNoteStore,
   runSemanticExecutorStep,
-  type WarmExecutorSessionState,
   type WarmExecutorToolCall,
   type WarmExecutorTurnOutput,
 } from "@arbor/agent-runtime";
 import {
   DEFAULT_WORKSPACE_PERMISSION_MODE,
-  type WorkspaceId,
+  executionEpisode,
   type WorkspacePermissionMode,
 } from "@arbor/domain";
 import {
@@ -25,6 +23,8 @@ import {
   type CpuRunStoreService,
   CpuWorkingNotesStore,
   type CpuWorkingNotesStoreService,
+  InboxProjectionStore,
+  type InboxProjectionStoreService,
   type ModelFacingToolDefinition,
   type PortableModelRequestV2,
   type TransactionPortService,
@@ -34,42 +34,19 @@ import {
   type WorkspacePermissionStoreService,
 } from "@arbor/ports";
 import { Effect, Option } from "effect";
+import {
+  makeWarmExecutorStateRegistry,
+  SemanticCpuExecutorBridge,
+  type SemanticCpuExecutorBridgeInput,
+  type SemanticCpuExecutorBridgeResult,
+  SemanticCpuWarmRegistry,
+  type WarmExecutorStateRegistry,
+} from "../semantic-cpu-bridge-port.js";
 
-export interface WarmExecutorStateRegistry {
-  readonly getOrCreate: (
-    workspaceId: WorkspaceId,
-    frontierEpoch: number,
-  ) => WarmExecutorSessionState;
-  readonly set: (
-    workspaceId: WorkspaceId,
-    state: WarmExecutorSessionState,
-  ) => void;
-  readonly clear: (workspaceId: WorkspaceId) => void;
-}
-
-export const makeWarmExecutorStateRegistry = (): WarmExecutorStateRegistry => {
-  const states = new Map<string, WarmExecutorSessionState>();
-  return {
-    getOrCreate: (workspaceId, frontierEpoch) => {
-      const existing = states.get(String(workspaceId));
-      if (existing !== undefined && existing.frontierEpoch === frontierEpoch) {
-        return existing;
-      }
-      const fresh = createFreshWarmExecutorState({
-        workspaceId,
-        frontierEpoch,
-      });
-      states.set(String(workspaceId), fresh);
-      return fresh;
-    },
-    set: (workspaceId, state) => {
-      states.set(String(workspaceId), state);
-    },
-    clear: (workspaceId) => {
-      states.delete(String(workspaceId));
-    },
-  };
-};
+export {
+  makeWarmExecutorStateRegistry,
+  type WarmExecutorStateRegistry,
+} from "../semantic-cpu-bridge-port.js";
 
 export interface SemanticCpuControlDependencies {
   readonly tx: TransactionPortService;
@@ -81,23 +58,11 @@ export interface SemanticCpuControlDependencies {
   readonly longTermMemory?: WorkspaceLongTermMemoryPortService;
   readonly workspacePermissions?: WorkspacePermissionStoreService;
   readonly assertionChecker?: AssertionCheckerPortService;
+  readonly inbox?: Pick<InboxProjectionStoreService, "currentSequence">;
   readonly warmRegistry?: WarmExecutorStateRegistry;
-  readonly runExecutorBridge?: (input: {
-    readonly workspaceId: WorkspaceId;
-    readonly frontierEpoch: number;
-    readonly permissionMode: WorkspacePermissionMode;
-    readonly mode: "WarmMain" | "ParallelReadOnly" | "PureExtract";
-    readonly goal: string;
-    readonly scope?: ReadonlyArray<string>;
-    readonly resetExecutor?: boolean;
-    readonly responseSchemaJson?: string;
-    readonly allowLarge?: boolean;
-    readonly warmState: WarmExecutorSessionState;
-  }) => Effect.Effect<{
-    readonly serializedReportJson: string;
-    readonly nextWarmState: WarmExecutorSessionState;
-    readonly suspendedApprovalId?: string;
-  }>;
+  readonly runExecutorBridge?: (
+    input: SemanticCpuExecutorBridgeInput,
+  ) => Effect.Effect<SemanticCpuExecutorBridgeResult, unknown>;
   /** Optional direct model/tool runners for custom/test WarmExecutor wiring. */
   readonly directExecutorHooks?: {
     readonly modelRef: string;
@@ -333,6 +298,41 @@ export const makeSemanticCpuControlActionHandlers = (
               })),
             );
         }
+        const episode = executionEpisode(execution);
+        if (
+          episode?._tag === "WorkEpisode" &&
+          deps.inbox?.currentSequence !== undefined
+        ) {
+          const observedSequence = yield* deps.tx
+            .transact(deps.inbox.currentSequence(execution.workspaceId))
+            .pipe(
+              Effect.mapError((cause) => ({
+                _tag: "AgentActionOperationalFailure" as const,
+                operation: "WaitExternal.inboxSequence",
+                cause,
+              })),
+            );
+          return {
+            _tag: "Settle" as const,
+            settlement: {
+              _tag: "Completed" as const,
+              result: {
+                _tag: "Yielded" as const,
+                reason: action.reason,
+                waitSpec: {
+                  mode: "Any" as const,
+                  conditions: [
+                    {
+                      _tag: "InboxAdvanced" as const,
+                      workspaceId: execution.workspaceId,
+                      observedSequence,
+                    },
+                  ],
+                },
+              },
+            },
+          };
+        }
         return observation(
           JSON.stringify({
             ok: true,
@@ -346,7 +346,14 @@ export const makeSemanticCpuControlActionHandlers = (
 
   const dispatchExecutorHandler: AgentActionHandler = {
     action: "DispatchExecutor",
-    handle: ({ action, execution }) =>
+    handle: ({
+      action,
+      execution,
+      context,
+      invocation,
+      logicalActionId,
+      actionContext,
+    }) =>
       Effect.gen(function* () {
         if (action._tag !== "DispatchExecutor") {
           return observation(
@@ -394,21 +401,40 @@ export const makeSemanticCpuControlActionHandlers = (
         );
 
         if (deps.runExecutorBridge !== undefined) {
-          const bridged = yield* deps.runExecutorBridge({
-            workspaceId: execution.workspaceId,
-            frontierEpoch,
-            permissionMode,
-            mode: action.mode,
-            goal: action.goal,
-            ...(action.scope !== undefined ? { scope: action.scope } : {}),
-            ...(action.resetExecutor === true ? { resetExecutor: true } : {}),
-            ...(action.responseSchemaJson !== undefined
-              ? { responseSchemaJson: action.responseSchemaJson }
-              : {}),
-            ...(action.allowLarge === true ? { allowLarge: true } : {}),
-            warmState,
-          });
+          const bridged = yield* deps
+            .runExecutorBridge({
+              execution,
+              context,
+              invocation,
+              ...(logicalActionId === undefined ? {} : { logicalActionId }),
+              ...(actionContext === undefined ? {} : { actionContext }),
+              frontierEpoch,
+              permissionMode,
+              mode: action.mode,
+              goal: action.goal,
+              ...(action.scope !== undefined ? { scope: action.scope } : {}),
+              ...(action.resetExecutor === true ? { resetExecutor: true } : {}),
+              ...(action.responseSchemaJson !== undefined
+                ? { responseSchemaJson: action.responseSchemaJson }
+                : {}),
+              ...(action.allowLarge === true ? { allowLarge: true } : {}),
+              warmState,
+            })
+            .pipe(
+              Effect.mapError((cause) => ({
+                _tag: "AgentActionOperationalFailure" as const,
+                operation: "DispatchExecutor.bridge",
+                cause,
+              })),
+            );
           registry.set(execution.workspaceId, bridged.nextWarmState);
+          if (bridged.suspendedApprovalId !== undefined) {
+            return {
+              _tag: "ApprovalRequired" as const,
+              approvalId: bridged.suspendedApprovalId,
+              revision: bridged.suspendedApprovalRevision ?? 0,
+            };
+          }
           return observation(bridged.serializedReportJson);
         }
 
@@ -506,6 +532,11 @@ export const yieldOptionalSemanticCpuControlDeps = () =>
       WorkspacePermissionStore,
     );
     const assertionChecker = yield* Effect.serviceOption(AssertionCheckerPort);
+    const inbox = yield* Effect.serviceOption(InboxProjectionStore);
+    const warmRegistry = yield* Effect.serviceOption(SemanticCpuWarmRegistry);
+    const executorBridge = yield* Effect.serviceOption(
+      SemanticCpuExecutorBridge,
+    );
     return {
       ...(Option.isSome(cpuRuns) ? { cpuRuns: cpuRuns.value } : {}),
       ...(Option.isSome(workingNotes)
@@ -520,6 +551,16 @@ export const yieldOptionalSemanticCpuControlDeps = () =>
         : {}),
       ...(Option.isSome(assertionChecker)
         ? { assertionChecker: assertionChecker.value }
+        : {}),
+      ...(Option.isSome(inbox) ? { inbox: inbox.value } : {}),
+      ...(Option.isSome(warmRegistry)
+        ? { warmRegistry: warmRegistry.value }
+        : {}),
+      ...(Option.isSome(executorBridge)
+        ? {
+            runExecutorBridge: (input: SemanticCpuExecutorBridgeInput) =>
+              executorBridge.value.runExecutorStep(input),
+          }
         : {}),
     };
   });

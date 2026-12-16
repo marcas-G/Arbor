@@ -389,6 +389,11 @@ export type AgentActionOutcome =
       readonly request: string;
       readonly blockerCategory?: "AuthorityBlocked" | W2WEscalationCategory;
       readonly triedSummary?: string;
+    }
+  | {
+      readonly _tag: "ApprovalRequired";
+      readonly approvalId: string;
+      readonly revision: number;
     };
 
 export interface AgentActionHandlerInput {

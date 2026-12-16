@@ -1,0 +1,559 @@
+import {
+  type ExecutorToolExecutionResult,
+  extractTargetPath,
+  MUTATING_FILE_TOOL_NAMES,
+  makeControlBasisResolver,
+  parseJsonObject,
+  runSemanticExecutorStep,
+  type WarmExecutorToolCall,
+  type WarmExecutorTurnOutput,
+} from "@arbor/agent-runtime";
+import {
+  ContextEpochNumber,
+  type ExecutorDispatchMode,
+  type ProviderTurnId,
+  parse,
+  responsibilityBound,
+  type WorkspaceId,
+} from "@arbor/domain";
+import { SEMANTIC_CPU_EXECUTOR_KERNEL_TOOLS } from "@arbor/model-context";
+import {
+  BlobStorePort,
+  Clock,
+  CpuBlobPinStore,
+  EnvironmentRevisionStore,
+  ExecutableApprovalStore,
+  IdGenerator,
+  ModelCapabilityPort,
+  type ModelFacingToolDefinition,
+  type PortableModelRequestV2,
+  ProjectRepository,
+  ProviderRuntime,
+  type SecretRef,
+  sha256Hex,
+  ToolCatalogPort,
+  TransactionPort,
+  WorkRepository,
+  WorkspaceRepository,
+} from "@arbor/ports";
+import { Effect, Layer, Option } from "effect";
+import {
+  publishConversationProgress,
+  publishConversationToolFinished,
+} from "../transport/conversation-progress-bridge.js";
+import { ExecutableToolHandler } from "./executable-tool-handler.js";
+import {
+  SemanticCpuExecutorBridge,
+  SemanticCpuRoleModelResolver,
+  type SemanticCpuRoleModelTarget,
+} from "./semantic-cpu-bridge-port.js";
+
+export {
+  makeWarmExecutorStateRegistry,
+  SemanticCpuExecutorBridge,
+  type SemanticCpuExecutorBridgeInput,
+  type SemanticCpuExecutorBridgeResult,
+  type SemanticCpuExecutorBridgeService,
+  SemanticCpuRoleModelResolver,
+  type SemanticCpuRoleModelResolverService,
+  type SemanticCpuRoleModelTarget,
+  SemanticCpuWarmRegistry,
+  SemanticCpuWarmRegistryLive,
+  type WarmExecutorStateRegistry,
+} from "./semantic-cpu-bridge-port.js";
+
+const EXECUTOR_EXCLUDED_CATALOG_TOOLS = new Set([
+  "memory_read",
+  "memory_write",
+]);
+
+const mutationActionForTool = (
+  toolName: string,
+): "created" | "modified" | "deleted" => {
+  if (toolName === "delete") return "deleted";
+  if (toolName === "write") return "created";
+  return "modified";
+};
+
+const summarizeApprovalRequest = (
+  toolName: string,
+  argumentsJson: string,
+): string => {
+  const args = parseJsonObject(argumentsJson);
+  const path = extractTargetPath(args);
+  const command =
+    typeof args.command === "string" ? args.command.slice(0, 120) : null;
+  if (command !== null) return `${toolName}: ${command}`;
+  if (path !== null) return `${toolName}: ${path}`;
+  return `${toolName}(${argumentsJson.slice(0, 120)})`;
+};
+
+const buildExecutorSystemPrompt = (
+  mode: ExecutorDispatchMode,
+  scope?: ReadonlyArray<string>,
+): string => {
+  const scopeText =
+    scope !== undefined && scope.length > 0
+      ? `\nFocus scope: ${scope.join(", ")}`
+      : "";
+  if (mode === "PureExtract") {
+    return [
+      "You are Arbor Semantic Executor (PureExtract mode).",
+      "No tools are available. Extract and return strictly valid structured output matching the requested goal and JSON schema.",
+    ].join("\n");
+  }
+  if (mode === "ParallelReadOnly") {
+    return [
+      "You are Arbor Semantic Executor (ParallelReadOnly mode).",
+      "Perform focused read-only investigation using admitted inspection tools and return a concise, factual report citing exact paths, symbols, and line ranges. Never attempt edits or shell execution.",
+      scopeText,
+    ]
+      .filter((part) => part.length > 0)
+      .join("\n");
+  }
+  return [
+    "You are Arbor Semantic Executor (WarmMain mode).",
+    "Execute the Planner's self-contained semantic objective end-to-end inside this Workspace using your admitted tools (file tools, shell, transform, assert).",
+    "Use `transform` (zero-AI) for large log filtering/grep/jq/diff instead of dumping raw logs into your reasoning.",
+    "When finished, report concisely: what changed, verified facts (tests/commands), any unresolved errors or failed approaches, and exact file paths.",
+    scopeText,
+  ]
+    .filter((part) => part.length > 0)
+    .join("\n");
+};
+
+export interface SemanticCpuExecutorBridgeConfig {
+  readonly resolveSecretRef?: () => SecretRef | undefined;
+  readonly isWorkspaceNetworkEnabled?: (
+    workspaceId: WorkspaceId,
+  ) => Effect.Effect<boolean>;
+}
+
+export const makeSemanticCpuExecutorBridgeLayer = (
+  config: SemanticCpuExecutorBridgeConfig = {},
+) =>
+  Layer.effect(
+    SemanticCpuExecutorBridge,
+    Effect.gen(function* () {
+      const providerRuntime = yield* ProviderRuntime;
+      const modelCapability = yield* ModelCapabilityPort;
+      const executableToolHandler = yield* ExecutableToolHandler;
+      const toolCatalog = yield* ToolCatalogPort;
+      const blobs = yield* BlobStorePort;
+      const clock = yield* Clock;
+      const ids = yield* IdGenerator;
+      const tx = yield* TransactionPort;
+      const projects = yield* ProjectRepository;
+      const workspaces = yield* WorkspaceRepository;
+      const works = yield* WorkRepository;
+      const environmentRevisions = yield* EnvironmentRevisionStore;
+      const blobPinsOpt = yield* Effect.serviceOption(CpuBlobPinStore);
+      const approvalsOpt = yield* Effect.serviceOption(ExecutableApprovalStore);
+      const roleResolverOpt = yield* Effect.serviceOption(
+        SemanticCpuRoleModelResolver,
+      );
+
+      const resolveNetworkEnabled = (
+        workspaceId: WorkspaceId,
+      ): Effect.Effect<boolean> => {
+        if (config.isWorkspaceNetworkEnabled !== undefined) {
+          return config.isWorkspaceNetworkEnabled(workspaceId);
+        }
+        return Effect.succeed(false);
+      };
+
+      const loadCatalogTools = (): Effect.Effect<
+        ReadonlyArray<ModelFacingToolDefinition>,
+        unknown
+      > =>
+        Effect.gen(function* () {
+          const refs = yield* toolCatalog.visibleRefs();
+          const resolved: ModelFacingToolDefinition[] = [];
+          for (const ref of refs) {
+            if (EXECUTOR_EXCLUDED_CATALOG_TOOLS.has(ref.name)) continue;
+            const def = yield* toolCatalog.resolveForModel(ref);
+            resolved.push(def);
+          }
+          resolved.push(...SEMANTIC_CPU_EXECUTOR_KERNEL_TOOLS);
+          return resolved;
+        });
+
+      const resolveExecutorTarget = (
+        workspaceId: WorkspaceId,
+      ): Effect.Effect<SemanticCpuRoleModelTarget, unknown> => {
+        if (Option.isSome(roleResolverOpt)) {
+          return roleResolverOpt.value.resolveForRole("Executor", workspaceId);
+        }
+        return Effect.gen(function* () {
+          const cap = yield* modelCapability.resolve({
+            binding: responsibilityBound(workspaceId),
+            cognitiveMode: "execute",
+            requiredCapabilities: [],
+          });
+          const secretRef = config.resolveSecretRef?.();
+          return {
+            modelRef: cap.modelRef,
+            contextWindowTokens: cap.contextWindow,
+            maxOutputTokens: Math.min(cap.outputCeiling, 8192),
+            ...(secretRef === undefined ? {} : { secretRef }),
+          };
+        });
+      };
+
+      return SemanticCpuExecutorBridge.of({
+        runExecutorStep: (input) =>
+          Effect.gen(function* () {
+            const { execution, context, invocation } = input;
+            const target = yield* resolveExecutorTarget(execution.workspaceId);
+            const networkEnabled = yield* resolveNetworkEnabled(
+              execution.workspaceId,
+            );
+            const availableTools = yield* loadCatalogTools();
+
+            // Check if a previously paused Ask-mode approval has now been decided.
+            let resumeApprovedCall:
+              | {
+                  readonly approvalId: string;
+                  readonly decision: "Approved" | "Rejected";
+                  readonly feedback?: string;
+                }
+              | undefined;
+            if (
+              input.warmState.pausedApproval !== undefined &&
+              Option.isSome(approvalsOpt)
+            ) {
+              const pausedId = input.warmState.pausedApproval.approvalId;
+              const recordOpt = yield* tx.transact(
+                approvalsOpt.value.findById(pausedId),
+              );
+              if (Option.isSome(recordOpt)) {
+                const record = recordOpt.value;
+                if (record.state === "Pending") {
+                  return {
+                    serializedReportJson: JSON.stringify({
+                      mode: input.mode,
+                      status: "SUSPENDED_APPROVAL",
+                      summary: `Awaiting human approval (${record.approvalId}).`,
+                      suspendedApprovalId: record.approvalId,
+                    }),
+                    nextWarmState: input.warmState,
+                    suspendedApprovalId: record.approvalId,
+                    suspendedApprovalRevision: record.revision,
+                  };
+                }
+                if (record.state === "Approved") {
+                  resumeApprovedCall = {
+                    approvalId: record.approvalId,
+                    decision: "Approved",
+                  };
+                } else {
+                  resumeApprovedCall = {
+                    approvalId: record.approvalId,
+                    decision: "Rejected",
+                    feedback: `Approval ${record.approvalId} ended in state ${record.state}`,
+                  };
+                }
+              }
+            }
+
+            const approvalRevisions = new Map<string, number>();
+            let innerToolCounter = 0;
+            const executionFence =
+              context._tag === "ExecutionOrigin" &&
+              context.workerId !== undefined &&
+              context.workerIncarnationId !== undefined
+                ? {
+                    executionId: context.executionId,
+                    fencingGeneration: context.fencingGeneration,
+                    workerId: context.workerId,
+                    workerIncarnationId: context.workerIncarnationId,
+                  }
+                : undefined;
+
+            const invokeModel = (
+              request: PortableModelRequestV2,
+            ): Effect.Effect<WarmExecutorTurnOutput, unknown> =>
+              Effect.gen(function* () {
+                const turnId =
+                  yield* ids.generate<ProviderTurnId>("ProviderTurnId");
+                const contextEpoch =
+                  input.actionContext?.contextEpoch ??
+                  parse(ContextEpochNumber)(0);
+                const runResult = yield* providerRuntime.runTurn({
+                  providerTurnId: turnId,
+                  executionId: execution.executionId,
+                  sessionId: execution.sessionId,
+                  contextEpoch,
+                  modelRef: target.modelRef,
+                  outputContractRef: request.outputContractRef,
+                  manifestJson: JSON.stringify({
+                    kind: "semantic-cpu-executor-turn",
+                    mode: input.mode,
+                    frontierEpoch: input.frontierEpoch,
+                    warmEpoch: input.warmState.warmEpoch,
+                    modelRef: target.modelRef,
+                  }),
+                  request,
+                  ...(target.secretRef === undefined
+                    ? {}
+                    : { secretRef: target.secretRef }),
+                  onProgress: (event) =>
+                    publishConversationProgress(execution.executionId, event),
+                });
+                let text = "";
+                const toolCalls: WarmExecutorToolCall[] = [];
+                let observedInputTokens: number | undefined;
+                let observedOutputTokens: number | undefined;
+                for (const event of runResult.events) {
+                  if (event._tag === "TextDelta") {
+                    text += event.text;
+                  } else if (event._tag === "ToolCallProposed") {
+                    toolCalls.push({
+                      callRef: event.callRef,
+                      toolName: event.toolName,
+                      argumentsJson: event.argumentsJson,
+                    });
+                  } else if (event._tag === "UsageReported") {
+                    observedInputTokens =
+                      (observedInputTokens ?? 0) +
+                      event.inputTokens +
+                      (event.cacheReadTokens ?? 0);
+                    observedOutputTokens =
+                      (observedOutputTokens ?? 0) + event.outputTokens;
+                  }
+                }
+                return {
+                  text,
+                  toolCalls,
+                  ...(observedInputTokens === undefined
+                    ? {}
+                    : { observedInputTokens }),
+                  ...(observedOutputTokens === undefined
+                    ? {}
+                    : { observedOutputTokens }),
+                };
+              });
+
+            const invokeTool = (toolInput: {
+              readonly callRef: string;
+              readonly toolName: string;
+              readonly argumentsJson: string;
+              readonly isBarrier: boolean;
+            }): Effect.Effect<ExecutorToolExecutionResult, unknown> =>
+              Effect.gen(function* () {
+                const idx = innerToolCounter++;
+                const startedAt = Date.now();
+                const childCallRef = `${invocation.callRef}:ex:${toolInput.callRef || idx}`;
+                const childLogicalActionId =
+                  input.logicalActionId !== undefined
+                    ? `${input.logicalActionId}:ex:${toolInput.callRef || idx}`
+                    : `${execution.executionId}:ex:${idx}`;
+
+                const resolveBasis = makeControlBasisResolver(
+                  {
+                    tx,
+                    projects,
+                    workspaces,
+                    works,
+                    environmentRevisions,
+                    failure: (cause) => ({
+                      _tag: "ExecutionDriverOperationalFailure" as const,
+                      stage: "ControlBasis" as const,
+                      sourceTag: "SemanticCpuExecutorBridge",
+                      operation: "SemanticCpuExecutorBridge.controlBasis",
+                      cause,
+                    }),
+                  },
+                  { execution, context },
+                );
+                const controlBasis = yield* resolveBasis();
+                const handled = yield* Effect.match(
+                  executableToolHandler.handle({
+                    invocation: {
+                      providerTurnId: invocation.providerTurnId,
+                      callRef: childCallRef,
+                      toolName: toolInput.toolName,
+                      argumentsJson: toolInput.argumentsJson,
+                      outputPosition: idx,
+                    },
+                    execution,
+                    context,
+                    controlBasis,
+                    ...(input.actionContext !== undefined
+                      ? {
+                          action: {
+                            logicalStepNo:
+                              input.actionContext.identity.logicalStepNo,
+                            repairAttempt:
+                              input.actionContext.identity.repairAttempt,
+                            actionIndex:
+                              input.actionContext.actionIndex * 1000 + idx + 1,
+                            logicalActionId: childLogicalActionId,
+                          },
+                        }
+                      : {}),
+                    ...(executionFence === undefined ? {} : { executionFence }),
+                  }),
+                  {
+                    onSuccess: (outcome) => ({ ok: true as const, outcome }),
+                    onFailure: (error) => ({ ok: false as const, error }),
+                  },
+                );
+
+                const durationMs = Math.max(0, Date.now() - startedAt);
+                if (!handled.ok) {
+                  const errText =
+                    typeof handled.error === "object" &&
+                    handled.error !== null &&
+                    "safeMessage" in handled.error &&
+                    typeof (handled.error as { readonly safeMessage?: unknown })
+                      .safeMessage === "string"
+                      ? (handled.error as { readonly safeMessage: string })
+                          .safeMessage
+                      : JSON.stringify(handled.error);
+                  publishConversationToolFinished({
+                    executionId: execution.executionId,
+                    providerTurnId: invocation.providerTurnId,
+                    callRef: childCallRef,
+                    toolName: toolInput.toolName,
+                    ok: false,
+                    durationMs,
+                    summary: errText.slice(0, 200),
+                  });
+                  return { status: "Failed" as const, error: errText };
+                }
+
+                const outcome = handled.outcome;
+                if (outcome._tag === "ApprovalRequired") {
+                  approvalRevisions.set(outcome.approvalId, outcome.revision);
+                  return {
+                    status: "ApprovalRequired" as const,
+                    approvalId: outcome.approvalId,
+                    summary: summarizeApprovalRequest(
+                      toolInput.toolName,
+                      toolInput.argumentsJson,
+                    ),
+                  };
+                }
+
+                if (outcome._tag === "Observation") {
+                  const ok =
+                    outcome.status === undefined ||
+                    outcome.status === "Succeeded";
+                  publishConversationToolFinished({
+                    executionId: execution.executionId,
+                    providerTurnId: invocation.providerTurnId,
+                    callRef: childCallRef,
+                    toolName: toolInput.toolName,
+                    ok,
+                    durationMs,
+                    summary: outcome.observation.text.slice(0, 200),
+                  });
+                  if (!ok) {
+                    return {
+                      status: "Failed" as const,
+                      error: outcome.observation.text,
+                    };
+                  }
+                  const args = parseJsonObject(toolInput.argumentsJson);
+                  const targetPath = extractTargetPath(args);
+                  const contentHash = sha256Hex(outcome.observation.text);
+                  const isMutating = MUTATING_FILE_TOOL_NAMES.has(
+                    toolInput.toolName,
+                  );
+                  return {
+                    status: "Succeeded" as const,
+                    output: outcome.observation.text,
+                    kind:
+                      toolInput.toolName === "shell"
+                        ? "shell_output"
+                        : "code_text",
+                    ...(isMutating && targetPath !== null
+                      ? {
+                          mutatedFile: {
+                            path: targetPath,
+                            contentHash,
+                            action: mutationActionForTool(toolInput.toolName),
+                          },
+                        }
+                      : toolInput.toolName === "read" && targetPath !== null
+                        ? { readFile: { path: targetPath, contentHash } }
+                        : {}),
+                  };
+                }
+
+                return {
+                  status: "Failed" as const,
+                  error: `Executor tool settled with ${outcome._tag}`,
+                };
+              });
+
+            const nowStr = yield* clock.now();
+            const stepOutcome = yield* tx.transact(
+              runSemanticExecutorStep({
+                request: {
+                  mode: input.mode,
+                  goal: input.goal,
+                  ...(input.scope !== undefined ? { scope: input.scope } : {}),
+                  ...(input.resetExecutor === true
+                    ? { resetExecutor: true }
+                    : {}),
+                  ...(input.responseSchemaJson !== undefined
+                    ? { responseSchemaJson: input.responseSchemaJson }
+                    : {}),
+                  ...(input.allowLarge === true ? { allowLarge: true } : {}),
+                  ...(resumeApprovedCall !== undefined
+                    ? { resumeApprovedCall }
+                    : {}),
+                },
+                warmState: input.warmState,
+                deps: {
+                  workspaceId: execution.workspaceId,
+                  frontierEpoch: input.frontierEpoch,
+                  modelRef: target.modelRef,
+                  contextWindowTokens: target.contextWindowTokens,
+                  maxOutputTokens: target.maxOutputTokens,
+                  permissionMode: input.permissionMode,
+                  networkEnabled,
+                  systemInstructions: [
+                    {
+                      slotId: "semantic-executor-role",
+                      authorityRole: "A0",
+                      text: buildExecutorSystemPrompt(input.mode, input.scope),
+                      trust: "CanonicalInstruction",
+                      cacheClass: "Stable",
+                    },
+                  ],
+                  availableTools,
+                  promptCacheKey: `arbor:warm:${execution.workspaceId}:f${input.frontierEpoch}:w${input.warmState.warmEpoch}`,
+                  invokeModel,
+                  invokeTool,
+                  blobs,
+                  ...(Option.isSome(blobPinsOpt)
+                    ? { blobPins: blobPinsOpt.value }
+                    : {}),
+                  now: () => nowStr,
+                },
+              }),
+            );
+
+            const suspendedApprovalId = stepOutcome.suspendedApprovalId;
+            const suspendedApprovalRevision =
+              suspendedApprovalId !== undefined
+                ? approvalRevisions.get(suspendedApprovalId)
+                : undefined;
+
+            return {
+              serializedReportJson: stepOutcome.serializedReportJson,
+              nextWarmState: stepOutcome.nextWarmState,
+              ...(suspendedApprovalId !== undefined
+                ? { suspendedApprovalId }
+                : {}),
+              ...(suspendedApprovalRevision !== undefined
+                ? { suspendedApprovalRevision }
+                : {}),
+            };
+          }),
+      });
+    }),
+  );

@@ -737,6 +737,7 @@ export const ToolCatalogPortLive = (
         const webSearchAvailable = isWebSearchConfigured();
         return tools.filter(
           (tool) =>
+            tool.name !== "memory_write" &&
             (shellAvailable ||
               (tool.name !== "shell" && tool.name !== "background_process")) &&
             (webSearchAvailable || tool.name !== "websearch") &&

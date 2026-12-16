@@ -102,6 +102,7 @@ import {
   makeMcpToolBridge,
 } from "../runtime/mcp-tool-bridge.js";
 import type { RuntimeIdentity } from "../runtime/runtime-info.js";
+import { makeWorkspaceLongTermMemoryLayer } from "../runtime/workspace-long-term-memory.js";
 import { CurrentSandboxAuthoritySnapshotPortLive } from "../sandbox/current-sandbox-authority-snapshot-port.js";
 import { SandboxAuthoritySnapshotLive } from "../sandbox/sandbox-authority-bundle.js";
 import { SandboxPolicyCandidateBoundaryReadPortLive } from "../sandbox/sandbox-policy-candidate-boundary-read-port.js";
@@ -353,6 +354,11 @@ export const buildBaseRepositoryLayers = (
       Layer.provide(CpuBlobPinStoreLive, infra),
       Layer.provide(CpuIrqStoreLive, infra),
       Layer.provide(WorkspaceDreamRunStoreLive, infra),
+      makeWorkspaceLongTermMemoryLayer({
+        ...(config.databaseFile === undefined
+          ? {}
+          : { databaseFile: config.databaseFile }),
+      }),
       ShellRiskClassifierPortLive,
       Layer.succeed(AssertionCheckerPort, makeBuiltinAssertionChecker()),
       Layer.provide(ControlApprovalStoreLive, infra),

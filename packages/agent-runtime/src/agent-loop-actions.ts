@@ -577,6 +577,13 @@ export const executeAgentLoopActions = (
           settlement: handled.outcome.settlement,
         };
       }
+      if (handled.outcome._tag === "ApprovalRequired") {
+        return {
+          _tag: "ApprovalRequired",
+          approvalId: handled.outcome.approvalId,
+          revision: handled.outcome.revision,
+        };
+      }
       if (
         handled.outcome._tag === "Observation" &&
         handled.outcome.durableActionCommit !== undefined

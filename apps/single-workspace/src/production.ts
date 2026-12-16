@@ -97,6 +97,7 @@ import {
   type TransportBoundaryServices,
 } from "./production/transport-boundary.js";
 import { makeResponseBodyOf } from "./runtime/response-body.js";
+import { WorkspaceDreamingService } from "./runtime/workspace-dreaming-service.js";
 import { publishExecutionSettled } from "./transport/conversation-progress-bridge.js";
 import {
   driftWatcherFromDeps,
@@ -417,6 +418,12 @@ export const ProductionDaemonServiceLive = (
         ),
       };
 
+      const dreamingServiceOpt = yield* Effect.serviceOption(
+        WorkspaceDreamingService,
+      );
+      let lastDreamSweepAtMs = 0;
+      const DREAM_SWEEP_INTERVAL_MS = 60_000;
+
       const runConversationTick = (
         tickOptions?: ConversationTickDispatchOptions,
       ): Effect.Effect<void, unknown, ProductionDaemonServices> =>
@@ -598,6 +605,15 @@ export const ProductionDaemonServiceLive = (
                 const approvalWake: WakeReason = { _tag: "HumanIntervention" };
                 yield* runIfDispatchable(execution.executionId, approvalWake);
               }
+            }
+            if (
+              Option.isSome(dreamingServiceOpt) &&
+              Date.now() - lastDreamSweepAtMs >= DREAM_SWEEP_INTERVAL_MS
+            ) {
+              lastDreamSweepAtMs = Date.now();
+              yield* dreamingServiceOpt.value
+                .runScheduledSweep()
+                .pipe(Effect.ignore);
             }
           }),
         );

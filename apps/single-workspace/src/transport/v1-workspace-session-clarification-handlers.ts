@@ -298,6 +298,30 @@ export const handleSessionActionRoute = async (
     ...(cutoffMessageId !== undefined ? { cutoffMessageId } : {}),
     updatedAt: nowIso,
   });
+  if (action === "clear" && config?.sql !== undefined) {
+    // Advance Schema 60 frontier epoch & archive active WorkingNotes / stale IRQs (V3-D4).
+    const sqlClient = config.sql;
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        yield* sqlClient.unsafe(
+          "UPDATE workspaces SET current_frontier_epoch = current_frontier_epoch + 1 WHERE workspace_id = ?",
+          [targetWsId],
+        );
+        yield* sqlClient.unsafe(
+          "UPDATE cpu_working_notes SET status = 'ARCHIVED', updated_at = ? WHERE workspace_id = ? AND status = 'ACTIVE'",
+          [nowIso, targetWsId],
+        );
+        yield* sqlClient.unsafe(
+          "UPDATE cpu_irq_queue SET status = 'CANCELLED', handled_at = ? WHERE workspace_id = ? AND status = 'PENDING'",
+          [nowIso, targetWsId],
+        );
+        yield* sqlClient.unsafe(
+          "DELETE FROM cpu_blob_pins WHERE workspace_id = ? AND owner_kind IN ('REGISTER', 'WORKING_NOTE', 'IRQ')",
+          [targetWsId],
+        );
+      }).pipe(Effect.ignore),
+    );
+  }
   const summary =
     action === "clear"
       ? `Started fresh conversation epoch #${newEpoch} (durable audit history preserved).`

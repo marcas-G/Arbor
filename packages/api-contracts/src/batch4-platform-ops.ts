@@ -77,6 +77,9 @@ export interface ConfigMigrationResultDto {
 }
 
 export type ModelRoutingRole =
+  | "Planner"
+  | "Executor"
+  | "Dreaming"
   | "Planning"
   | "Execution"
   | "Subagent"
