@@ -75,6 +75,10 @@ import {
   isWorkspaceInteractionRoute,
 } from "./v1-workspace-interactions-handlers.js";
 import {
+  handleWorkspaceMemoryOrBlobRoute,
+  isWorkspaceMemoryOrBlobRoute,
+} from "./v1-workspace-memory-handlers.js";
+import {
   handleWorkspaceMergeToParentRoute,
   handleWorkspaceVerifyRoute,
   isWorkspaceMergeToParentRoute,
@@ -590,6 +594,17 @@ export const handleV1Request = async (
       dispatchMethod,
       config,
       { alreadyAuthorized: true },
+    );
+    if (handled) return;
+  }
+
+  if (isWorkspaceMemoryOrBlobRoute(path)) {
+    const handled = await handleWorkspaceMemoryOrBlobRoute(
+      request,
+      response,
+      path,
+      dispatchMethod,
+      config,
     );
     if (handled) return;
   }

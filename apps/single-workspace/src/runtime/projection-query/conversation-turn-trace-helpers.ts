@@ -5,6 +5,7 @@ export const MAX_REASONING_CHARS = 8_000;
 const MAX_SUMMARY_CHARS = 88;
 const MAX_ARGS_PREVIEW_CHARS = 1_200;
 const MAX_RESULT_PREVIEW_CHARS = 1_200;
+const MAX_EXECUTOR_HANDOFF_PREVIEW_CHARS = 4_500;
 
 const FILE_TOOL_NAMES = new Set([
   "write",
@@ -40,7 +41,11 @@ const SUMMARY_PRIORITY_KEYS = [
   "name",
   "workspaceName",
   "objective",
+  "goal",
   "title",
+  "key",
+  "slug",
+  "reason",
   "role",
   "url",
   "targetWorkspaceRef",
@@ -418,11 +423,12 @@ export const extractToolResultPreviewAndExitCode = (
         // Fall through to plain-text preview.
       }
     }
+    const limit =
+      toolName === "dispatch_executor"
+        ? MAX_EXECUTOR_HANDOFF_PREVIEW_CHARS
+        : MAX_RESULT_PREVIEW_CHARS;
     return {
-      resultPreview: boundText(
-        redactSecrets(trimmedOutput),
-        MAX_RESULT_PREVIEW_CHARS,
-      ),
+      resultPreview: boundText(redactSecrets(trimmedOutput), limit),
       ...(toolName === "shell" ? { exitCode: null } : {}),
     };
   }

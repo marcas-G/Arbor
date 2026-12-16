@@ -79,6 +79,8 @@ export interface TreeViewNode {
   readonly status: import("@arbor/domain").WorkspaceStatusLabel;
   readonly responsibilitySummary?: string | undefined;
   readonly isExecuting?: boolean;
+  readonly waitingExternal?: boolean | undefined;
+  readonly waitExternalReason?: string | null | undefined;
   readonly currentWork: CurrentWorkView | null;
   readonly subtreeAttention: SubtreeAttentionSummary;
   readonly usageSummary?: UsageSummaryView;
@@ -132,6 +134,14 @@ export interface TreeViewDeps {
   readonly listUsageTurns: (
     projectId: ProjectId,
   ) => Effect.Effect<ReadonlyArray<UsageTurnFact>, ProjectionReadError>;
+  /** Optional Semantic-CPU v3.0 read-only lookup of workspaces currently
+   * parked in calm `SUSPENDED_WAIT_EXTERNAL` state (never raises Attention). */
+  readonly listWaitingExternalWorkspaces?: (
+    projectId: ProjectId,
+  ) => Effect.Effect<
+    ReadonlyMap<WorkspaceId, string | null>,
+    ProjectionReadError
+  >;
 }
 
 /** The canonical responsibility hierarchy is a single rooted tree. The
@@ -259,6 +269,10 @@ export const buildTreeView = (
     const usageByWorkspace = aggregateUsageByWorkspace(
       yield* deps.listUsageTurns(request.projectId),
     );
+    const waitingExternalByWorkspace =
+      deps.listWaitingExternalWorkspaces !== undefined
+        ? yield* deps.listWaitingExternalWorkspaces(request.projectId)
+        : new Map<WorkspaceId, string | null>();
 
     const buildNode = (
       workspace: Workspace,
@@ -352,6 +366,15 @@ export const buildTreeView = (
         const responsibilitySummary = summarizeResponsibilityPurpose(
           workspace.responsibilityDefinition?.purpose,
         );
+        const ownAttentionCount = ownAttention.get(workspace.workspaceId) ?? 0;
+        const isWaitingExternal =
+          !activeMain &&
+          workspace.lifecycle === "Active" &&
+          ownAttentionCount === 0 &&
+          waitingExternalByWorkspace.has(workspace.workspaceId);
+        const waitExternalReason = isWaitingExternal
+          ? (waitingExternalByWorkspace.get(workspace.workspaceId) ?? null)
+          : undefined;
 
         return {
           workspaceId: workspace.workspaceId,
@@ -362,6 +385,12 @@ export const buildTreeView = (
             ? {}
             : { responsibilitySummary }),
           isExecuting: activeMain,
+          ...(isWaitingExternal
+            ? {
+                waitingExternal: true,
+                waitExternalReason: waitExternalReason ?? null,
+              }
+            : {}),
           currentWork,
           subtreeAttention:
             subtreeAttention.get(workspace.workspaceId) ??

@@ -33,6 +33,7 @@ import {
   makeDaemonWorkDiffProvider,
   makeDaemonWorkspaceDiffProvider,
 } from "../runtime/work-diff-provider.js";
+import { WorkspaceDreamingService } from "../runtime/workspace-dreaming-service.js";
 import { makeWorkspaceTerminalRunnerFactory } from "../runtime/workspace-terminal-runner.js";
 import { makeWorkspaceVerifyAgentRunner } from "../sandbox/workspace-verify-agent.js";
 import { makeAgentPreferencesStore } from "../settings/agent-preferences.js";
@@ -239,6 +240,9 @@ export const runProductionDaemon = (
       const secretStoreOpt = yield* Effect.serviceOption(SecretStorePort);
       const workspacesOpt = yield* Effect.serviceOption(WorkspaceRepository);
       const blobsOpt = yield* Effect.serviceOption(BlobStorePort);
+      const workspaceDreamingOpt = yield* Effect.serviceOption(
+        WorkspaceDreamingService,
+      );
       const mcpToolBridgeOpt =
         yield* Effect.serviceOption(McpToolBridgeService);
       const healthOpt = yield* Effect.serviceOption(HealthPort);
@@ -346,6 +350,9 @@ export const runProductionDaemon = (
             : {}),
           tx,
           ...(Option.isSome(blobsOpt) ? { blobs: blobsOpt.value } : {}),
+          ...(Option.isSome(workspaceDreamingOpt)
+            ? { workspaceDreaming: workspaceDreamingOpt.value }
+            : {}),
           ...(Option.isSome(sandboxProcessPortOpt)
             ? { sandboxProcessPort: sandboxProcessPortOpt.value }
             : {}),

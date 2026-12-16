@@ -359,5 +359,23 @@ export const allowedMethodsForKnownV1Path = (
   if (/^\/api\/v1\/workspaces\/[^/]+\/clarifications$/u.test(path)) {
     return ["GET", "POST"];
   }
+  if (/^\/api\/v1\/workspaces\/[^/]+\/memory$/u.test(path)) {
+    return ["GET"];
+  }
+  if (/^\/api\/v1\/workspaces\/[^/]+\/memory\/index$/u.test(path)) {
+    return ["PUT"];
+  }
+  if (/^\/api\/v1\/workspaces\/[^/]+\/memory\/dream$/u.test(path)) {
+    return ["POST"];
+  }
+  if (/^\/api\/v1\/workspaces\/[^/]+\/memory\/topics\/[^/]+$/u.test(path)) {
+    return ["GET", "PUT", "DELETE"];
+  }
+  if (path === "/api/v1/settings/dreaming-policy") {
+    return ["GET", "PUT"];
+  }
+  if (/^\/api\/v1\/blobs\/[^/]+$/u.test(path)) {
+    return ["GET"];
+  }
   return null;
 };

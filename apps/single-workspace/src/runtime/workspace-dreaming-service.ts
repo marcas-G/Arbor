@@ -22,8 +22,10 @@ import {
   IdGenerator,
   ModelCapabilityPort,
   type PortableModelRequestV2,
+  ProviderPort,
   ProviderRuntime,
   type SecretRef,
+  SecretStorePort,
   sha256Hex,
   TransactionPort,
   type WorkspaceDreamRunRecord,
@@ -32,7 +34,7 @@ import {
   type WorkspaceLongTermMemorySnapshot,
   WorkspaceRepository,
 } from "@arbor/ports";
-import { Context, Effect, Layer, Option } from "effect";
+import { Context, Effect, Layer, Option, Stream } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { SemanticCpuRoleModelResolver } from "./semantic-cpu-bridge-port.js";
 
@@ -84,6 +86,10 @@ export interface WorkspaceMemoryOverview {
 }
 
 export interface WorkspaceDreamingServiceApi {
+  readonly getDreamingPolicy: () => Effect.Effect<DreamingGuardrailPolicy>;
+  readonly updateDreamingPolicy: (
+    next: Partial<DreamingGuardrailPolicy>,
+  ) => Effect.Effect<DreamingGuardrailPolicy>;
   readonly getWorkspaceMemoryOverview: (
     workspaceId: WorkspaceId,
   ) => Effect.Effect<WorkspaceMemoryOverview, unknown>;
@@ -165,8 +171,23 @@ const parseDreamingPlan = (raw: string): DreamingModelPlan | null => {
   }
 };
 
+const DREAMING_TURN_TIMEOUT_MS = 90_000;
+
+const formatDreamError = (error: unknown): string => {
+  if (error instanceof Error) return error.message;
+  if (typeof error === "string") return error;
+  try {
+    return JSON.stringify(error);
+  } catch {
+    return String(error);
+  }
+};
+
 export interface WorkspaceDreamingLayerConfig {
   readonly readPolicy?: () => DreamingGuardrailPolicy;
+  readonly savePolicy?: (
+    next: Partial<DreamingGuardrailPolicy>,
+  ) => DreamingGuardrailPolicy;
   readonly resolveSecretRef?: () => SecretRef | undefined;
 }
 
@@ -185,6 +206,8 @@ export const makeWorkspaceDreamingServiceLayer = (
       const cpuRuns = yield* CpuRunStore;
       const workspaces = yield* WorkspaceRepository;
       const executions = yield* ExecutionRepository;
+      const providerPortOpt = yield* Effect.serviceOption(ProviderPort);
+      const secretStoreOpt = yield* Effect.serviceOption(SecretStorePort);
       const providerRuntimeOpt = yield* Effect.serviceOption(ProviderRuntime);
       const capabilityOpt = yield* Effect.serviceOption(ModelCapabilityPort);
       const finOpsOpt = yield* Effect.serviceOption(FinOpsBudgetReadPort);
@@ -192,6 +215,152 @@ export const makeWorkspaceDreamingServiceLayer = (
         SemanticCpuRoleModelResolver,
       );
       const sqlOpt = yield* Effect.serviceOption(SqlClient);
+
+      const invokeDreamingModel = (params: {
+        readonly providerTurnId: ProviderTurnId;
+        readonly workspaceId: WorkspaceId;
+        readonly dreamRunId: string;
+        readonly triggerKind: "AUTO" | "MANUAL";
+        readonly modelRef: string;
+        readonly secretRef?: SecretRef;
+        readonly request: PortableModelRequestV2;
+        readonly nowMs: number;
+      }): Effect.Effect<
+        | { readonly ok: true; readonly rawText: string }
+        | {
+            readonly ok: false;
+            readonly skippedNoAnchor?: true;
+            readonly errorDetail?: string;
+          }
+      > =>
+        Effect.gen(function* () {
+          if (Option.isSome(providerPortOpt)) {
+            const secretMaterial =
+              params.secretRef !== undefined && Option.isSome(secretStoreOpt)
+                ? yield* Effect.match(
+                    secretStoreOpt.value.resolve(params.secretRef),
+                    {
+                      onSuccess: (resolved) => resolved,
+                      onFailure: () => undefined,
+                    },
+                  )
+                : undefined;
+            const deadlineIso = new Date(
+              (Number.isFinite(params.nowMs) ? params.nowMs : Date.now()) +
+                DREAMING_TURN_TIMEOUT_MS,
+            ).toISOString();
+            const controller = new AbortController();
+            const timer = setTimeout(
+              () => controller.abort(),
+              DREAMING_TURN_TIMEOUT_MS,
+            );
+            const collected = yield* Stream.runCollect(
+              providerPortOpt.value.runTurn({
+                request: params.request,
+                context: {
+                  providerTurnId: params.providerTurnId,
+                  attemptNo: 0,
+                  ...(params.secretRef !== undefined
+                    ? { secretRef: params.secretRef }
+                    : {}),
+                  ...(secretMaterial !== undefined ? { secretMaterial } : {}),
+                  cancellationSignal: controller.signal,
+                  turnDeadlineAt: deadlineIso,
+                },
+              }),
+            ).pipe(
+              Effect.ensuring(Effect.sync(() => clearTimeout(timer))),
+              Effect.result,
+            );
+            if (collected._tag === "Failure") {
+              return {
+                ok: false as const,
+                errorDetail: formatDreamError(collected.failure),
+              };
+            }
+            const rawText = Array.from(collected.success)
+              .filter(
+                (ev) =>
+                  ev._tag === "Canonical" && ev.event._tag === "TextDelta",
+              )
+              .map((ev) =>
+                ev._tag === "Canonical" && ev.event._tag === "TextDelta"
+                  ? ev.event.text
+                  : "",
+              )
+              .join("");
+            return { ok: true as const, rawText };
+          }
+          if (Option.isNone(providerRuntimeOpt)) {
+            return { ok: false as const, errorDetail: "Provider unavailable" };
+          }
+          const anchor = Option.isSome(sqlOpt)
+            ? yield* Effect.match(
+                sqlOpt.value.unsafe<{
+                  readonly execution_id: string;
+                  readonly session_id: string;
+                }>(
+                  "SELECT execution_id, session_id FROM executions WHERE workspace_id = ? ORDER BY admitted_at DESC LIMIT 1",
+                  [String(params.workspaceId)],
+                ),
+                {
+                  onSuccess: (rows) =>
+                    rows[0] !== undefined
+                      ? {
+                          executionId: parse(ExecutionId)(rows[0].execution_id),
+                          sessionId: parse(SessionId)(rows[0].session_id),
+                        }
+                      : undefined,
+                  onFailure: () => undefined,
+                },
+              )
+            : undefined;
+          if (anchor === undefined) {
+            return { ok: false as const, skippedNoAnchor: true as const };
+          }
+          const dreamingEpoch = parse(ContextEpochNumber)(0);
+          const turnOutcome = yield* Effect.match(
+            providerRuntimeOpt.value.runTurn({
+              providerTurnId: params.providerTurnId,
+              executionId: anchor.executionId,
+              sessionId: anchor.sessionId,
+              contextEpoch: dreamingEpoch,
+              modelRef: params.modelRef,
+              outputContractRef: params.request.outputContractRef,
+              manifestJson: JSON.stringify({
+                kind: "workspace-dreaming",
+                providerTurnId: params.providerTurnId,
+                executionId: anchor.executionId,
+                sessionId: anchor.sessionId,
+                contextEpoch: dreamingEpoch,
+                modelRef: params.modelRef,
+                outputContractRef: params.request.outputContractRef,
+                compiledRequestHash: sha256Hex(JSON.stringify(params.request)),
+                dreamRunId: params.dreamRunId,
+                workspaceId: params.workspaceId,
+                triggerKind: params.triggerKind,
+              }),
+              request: params.request,
+              ...(params.secretRef === undefined
+                ? {}
+                : { secretRef: params.secretRef }),
+            }),
+            {
+              onSuccess: (res) => ({
+                ok: true as const,
+                rawText: res.events
+                  .filter((e) => e._tag === "TextDelta")
+                  .map((e) => e.text)
+                  .join(""),
+              }),
+              onFailure: (error) => ({
+                ok: false as const,
+                errorDetail: formatDreamError(error),
+              }),
+            },
+          );
+          return turnOutcome;
+        });
 
       const getPolicy = (): DreamingGuardrailPolicy =>
         config.readPolicy?.() ?? DEFAULT_DREAMING_GUARDRAIL_POLICY;
@@ -294,7 +463,8 @@ export const makeWorkspaceDreamingServiceLayer = (
           }
 
           if (
-            Option.isNone(providerRuntimeOpt) ||
+            (Option.isNone(providerPortOpt) &&
+              Option.isNone(providerRuntimeOpt)) ||
             Option.isNone(capabilityOpt)
           ) {
             return { executed: false, skippedReason: "Disabled" as const };
@@ -387,92 +557,47 @@ export const makeWorkspaceDreamingServiceLayer = (
           const providerTurnId = parse(ProviderTurnId)(
             `ptn_${newUuid7("workspace-dreaming", `${input.workspaceId}:${turnSeed}`)}`,
           );
-          const anchor = Option.isSome(sqlOpt)
-            ? yield* Effect.match(
-                sqlOpt.value.unsafe<{
-                  readonly execution_id: string;
-                  readonly session_id: string;
-                }>(
-                  "SELECT execution_id, session_id FROM executions WHERE workspace_id = ? ORDER BY admitted_at DESC LIMIT 1",
-                  [String(input.workspaceId)],
-                ),
-                {
-                  onSuccess: (rows) =>
-                    rows[0] !== undefined
-                      ? {
-                          executionId: parse(ExecutionId)(rows[0].execution_id),
-                          sessionId: parse(SessionId)(rows[0].session_id),
-                        }
-                      : undefined,
-                  onFailure: () => undefined,
-                },
-              )
-            : undefined;
-          if (anchor === undefined) {
-            const doneAt = yield* clock.now();
-            yield* tx.transact(
-              dreamRuns.finish({
-                dreamRunId,
-                status: "SKIPPED",
-                summaryText:
-                  "No prior workspace session to anchor Dreaming turn",
-                finishedAt: doneAt,
-              }),
-            );
-            return { executed: false, skippedReason: "NoNewActivity" as const };
-          }
-
-          const dreamingEpoch = parse(ContextEpochNumber)(0);
-          const turnOutcome = yield* Effect.match(
-            providerRuntimeOpt.value.runTurn({
-              providerTurnId,
-              executionId: anchor.executionId,
-              sessionId: anchor.sessionId,
-              contextEpoch: dreamingEpoch,
-              modelRef: roleTarget.modelRef,
-              outputContractRef: request.outputContractRef,
-              manifestJson: JSON.stringify({
-                kind: "workspace-dreaming",
-                providerTurnId,
-                executionId: anchor.executionId,
-                sessionId: anchor.sessionId,
-                contextEpoch: dreamingEpoch,
-                modelRef: roleTarget.modelRef,
-                outputContractRef: request.outputContractRef,
-                compiledRequestHash: sha256Hex(JSON.stringify(request)),
-                dreamRunId,
-                workspaceId: input.workspaceId,
-                triggerKind: input.triggerKind,
-              }),
-              request,
-              ...(roleTarget.secretRef === undefined
-                ? {}
-                : { secretRef: roleTarget.secretRef }),
-            }),
-            {
-              onSuccess: (res) => ({ ok: true as const, res }),
-              onFailure: (error) => ({ ok: false as const, error }),
-            },
-          );
-
+          const turnOutcome = yield* invokeDreamingModel({
+            providerTurnId,
+            workspaceId: input.workspaceId,
+            dreamRunId,
+            triggerKind: input.triggerKind,
+            modelRef: roleTarget.modelRef,
+            ...(roleTarget.secretRef === undefined
+              ? {}
+              : { secretRef: roleTarget.secretRef }),
+            request,
+            nowMs,
+          });
           const finishedAt = yield* clock.now();
           if (!turnOutcome.ok) {
+            if (turnOutcome.skippedNoAnchor === true) {
+              yield* tx.transact(
+                dreamRuns.finish({
+                  dreamRunId,
+                  status: "SKIPPED",
+                  summaryText:
+                    "No prior workspace session to anchor Dreaming turn",
+                  finishedAt,
+                }),
+              );
+              return {
+                executed: false,
+                skippedReason: "NoNewActivity" as const,
+              };
+            }
             yield* tx.transact(
               dreamRuns.finish({
                 dreamRunId,
                 status: "FAILED",
-                errorDetail: String(turnOutcome.error),
+                errorDetail: turnOutcome.errorDetail ?? "Dreaming turn failed",
                 finishedAt,
               }),
             );
             return { executed: false };
           }
 
-          const rawText = turnOutcome.res.events
-            .filter((e) => e._tag === "TextDelta")
-            .map((e) => e.text)
-            .join("");
-          const plan = parseDreamingPlan(rawText);
+          const plan = parseDreamingPlan(turnOutcome.rawText);
           if (plan === null) {
             yield* tx.transact(
               dreamRuns.finish({
@@ -527,6 +652,14 @@ export const makeWorkspaceDreamingServiceLayer = (
         });
 
       return WorkspaceDreamingService.of({
+        getDreamingPolicy: () => Effect.sync(() => getPolicy()),
+        updateDreamingPolicy: (next) =>
+          Effect.sync(() => {
+            if (config.savePolicy !== undefined) {
+              return config.savePolicy(next);
+            }
+            return { ...getPolicy(), ...next };
+          }),
         getWorkspaceMemoryOverview: (workspaceId) =>
           Effect.gen(function* () {
             const longTerm = yield* longTermMemory.loadIndex(workspaceId);

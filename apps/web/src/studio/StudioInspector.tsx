@@ -25,6 +25,7 @@ import { WorkspaceFileBrowser } from "../views/WorkspaceFileBrowser.js";
 import { WorkspaceTerminalPanel } from "../views/WorkspaceTerminalPanel.js";
 import { StudioOverviewTab } from "./StudioOverviewTab.js";
 import { deriveWorkspaceDotState, StudioStatusDot } from "./StudioStatusDot.js";
+import { WorkspaceMemoryPanel } from "./WorkspaceMemoryPanel.js";
 import { WorkspaceMergeToParentCard } from "./WorkspaceMergeToParentCard.js";
 import { WorkspaceVerifyPanel } from "./WorkspaceVerifyPanel.js";
 
@@ -32,6 +33,7 @@ export type StudioInspectorTab =
   | "diff"
   | "verify"
   | "files"
+  | "memory"
   | "terminal"
   | "responsibility"
   | "preview";
@@ -211,6 +213,7 @@ export function StudioInspector({
             { value: "diff", label: t("studio.inspectorTabDiff") },
             { value: "verify", label: t("studio.inspectorTabVerify") },
             { value: "files", label: t("studio.inspectorTabFiles") },
+            { value: "memory", label: t("studio.inspectorTabMemory") },
             { value: "terminal", label: t("studio.inspectorTabTerminal") },
             {
               value: "responsibility",
@@ -257,6 +260,7 @@ export function StudioInspector({
                   status: node.status,
                   currentWorkStatus: node.currentWork?.status,
                   activeExecutionPresent: isExecuting,
+                  waitingExternal: Boolean(node.waitingExternal),
                   actionRequired: node.subtreeAttention.actionRequired,
                   attention: node.subtreeAttention.attention,
                 })}
@@ -270,9 +274,12 @@ export function StudioInspector({
               <span className="shrink-0 font-sans text-caption text-muted-foreground">
                 {isExecuting
                   ? t("studio.railRunning")
-                  : node.status === "retired"
-                    ? resolveEnumLabel(WORKSPACE_STATUS_MAP, "retired", t).label
-                    : t("studio.workspaceReadyStatus")}
+                  : node.waitingExternal === true
+                    ? t("studio.waitingExternalStatus")
+                    : node.status === "retired"
+                      ? resolveEnumLabel(WORKSPACE_STATUS_MAP, "retired", t)
+                          .label
+                      : t("studio.workspaceReadyStatus")}
               </span>
             </div>
           </div>
@@ -388,6 +395,13 @@ export function StudioInspector({
               disabled={node.status === "retired"}
               isChildWorkspace={node.parentWorkspaceId !== null}
               compact
+            />
+          ) : activeTab === "memory" ? (
+            <WorkspaceMemoryPanel
+              key={node.workspaceId}
+              workspaceId={node.workspaceId}
+              token={token}
+              disabled={node.status === "retired"}
             />
           ) : activeTab === "terminal" ? (
             <WorkspaceTerminalPanel

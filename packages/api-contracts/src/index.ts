@@ -15,3 +15,4 @@ export * from "./settings-contracts.js";
 export * from "./views.js";
 export * from "./workspace-files-finops.js";
 export * from "./workspace-interactions.js";
+export * from "./workspace-memory.js";

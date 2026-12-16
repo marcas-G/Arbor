@@ -339,8 +339,15 @@ export const makeSemanticCpuExecutorBridgeLayer = (
                   ...(target.secretRef === undefined
                     ? {}
                     : { secretRef: target.secretRef }),
-                  onProgress: (event) =>
-                    publishConversationProgress(execution.executionId, event),
+                  onProgress: (event) => {
+                    if (
+                      event._tag === "ProviderEvent" &&
+                      event.event._tag === "TextDelta"
+                    ) {
+                      return;
+                    }
+                    publishConversationProgress(execution.executionId, event);
+                  },
                 });
                 let text = "";
                 const toolCalls: WarmExecutorToolCall[] = [];
