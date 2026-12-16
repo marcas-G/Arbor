@@ -3,6 +3,7 @@ import type { VirtuosoHandle } from "react-virtuoso";
 
 const REENGAGE_BOTTOM_GAP_PX = 48;
 const USER_UPWARD_SCROLL_DELTA_PX = 4;
+const BOTTOM_SNAP_EPSILON_PX = 2;
 
 function usePrefersReducedMotion(): boolean {
   const [reduced, setReduced] = useState<boolean>(() => {
@@ -53,6 +54,7 @@ export function useConversationAutoScroll(input: {
   const atBottomRef = useRef(true);
   const lastScrollTopRef = useRef(0);
   const programmaticScrollUntilRef = useRef(0);
+  const rafIdRef = useRef<number | null>(null);
   const prefersReducedMotion = usePrefersReducedMotion();
   const [atBottomByWorkspace, setAtBottomByWorkspace] = useState<{
     readonly workspaceId: string;
@@ -64,16 +66,29 @@ export function useConversationAutoScroll(input: {
       ? atBottomByWorkspace.atBottom
       : true;
 
+  const cancelPendingRaf = useCallback(() => {
+    if (
+      rafIdRef.current !== null &&
+      typeof cancelAnimationFrame === "function"
+    ) {
+      cancelAnimationFrame(rafIdRef.current);
+      rafIdRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => cancelPendingRaf, [cancelPendingRaf]);
+
   const prevWorkspaceIdRef = useRef(workspaceId);
 
   useEffect(() => {
     if (prevWorkspaceIdRef.current === workspaceId) return;
     prevWorkspaceIdRef.current = workspaceId;
+    cancelPendingRaf();
     stickyRef.current = true;
     atBottomRef.current = true;
     lastScrollTopRef.current = 0;
     programmaticScrollUntilRef.current = Date.now() + 400;
-  }, [workspaceId]);
+  }, [cancelPendingRaf, workspaceId]);
 
   useEffect(() => {
     atBottomRef.current = atBottom;
@@ -91,45 +106,54 @@ export function useConversationAutoScroll(input: {
   const scrollToAbsoluteBottom = useCallback(
     (behavior: "auto" | "smooth") => {
       if (messageCount <= 0) return;
-      programmaticScrollUntilRef.current =
-        Date.now() + (behavior === "smooth" ? 450 : 250);
       const scroller = scrollerElRef.current;
-      if (scroller !== null && behavior === "auto") {
-        scroller.scrollTop = scroller.scrollHeight;
+      if (scroller !== null) {
+        const maxTop = Math.max(
+          0,
+          scroller.scrollHeight - scroller.clientHeight,
+        );
+        if (maxTop - scroller.scrollTop <= BOTTOM_SNAP_EPSILON_PX) {
+          return;
+        }
+        programmaticScrollUntilRef.current =
+          Date.now() + (behavior === "smooth" ? 450 : 200);
+        if (behavior === "smooth" && typeof scroller.scrollTo === "function") {
+          scroller.scrollTo({ top: maxTop, behavior: "smooth" });
+        } else {
+          scroller.scrollTop = maxTop;
+        }
         lastScrollTopRef.current = scroller.scrollTop;
+        return;
       }
+      // Fallback when Virtuoso runs without a DOM scroller (e.g. JSDOM mocks):
+      // always scroll to a finite last item index, never Number.MAX_SAFE_INTEGER
+      // (which unmounts all virtualized rows in react-virtuoso).
       const handle = virtuosoRef.current;
       if (handle === null) return;
-      if (typeof handle.scrollTo === "function") {
-        handle.scrollTo({
-          top: Number.MAX_SAFE_INTEGER,
-          behavior,
-        });
-      } else {
-        handle.scrollToIndex({
-          index: messageCount - 1,
-          align: "end",
-          behavior,
-        });
-      }
-      if (scroller !== null && behavior === "smooth") {
-        scroller.scrollTop = scroller.scrollHeight;
-        lastScrollTopRef.current = scroller.scrollTop;
-      }
+      programmaticScrollUntilRef.current =
+        Date.now() + (behavior === "smooth" ? 450 : 200);
+      handle.scrollToIndex({
+        index: messageCount - 1,
+        align: "end",
+        behavior,
+      });
     },
     [messageCount],
   );
 
   const scheduleSnapIfSticky = useCallback(() => {
     if (!stickyRef.current && !pendingScrollRef.current) return;
-    scrollToAbsoluteBottom("auto");
-    if (typeof requestAnimationFrame === "function") {
-      requestAnimationFrame(() => {
-        if (stickyRef.current || pendingScrollRef.current) {
-          scrollToAbsoluteBottom("auto");
-        }
-      });
+    if (typeof requestAnimationFrame !== "function") {
+      scrollToAbsoluteBottom("auto");
+      return;
     }
+    if (rafIdRef.current !== null) return;
+    rafIdRef.current = requestAnimationFrame(() => {
+      rafIdRef.current = null;
+      if (stickyRef.current || pendingScrollRef.current) {
+        scrollToAbsoluteBottom("auto");
+      }
+    });
   }, [scrollToAbsoluteBottom]);
 
   const scrollToBottom = useCallback(() => {
@@ -203,6 +227,7 @@ export function useConversationAutoScroll(input: {
         scrollerEl.scrollHeight -
         (scrollerEl.scrollTop + scrollerEl.clientHeight);
       if (gap > REENGAGE_BOTTOM_GAP_PX) {
+        cancelPendingRaf();
         stickyRef.current = false;
         atBottomRef.current = false;
         setAtBottomByWorkspace({ workspaceId, atBottom: false });
@@ -211,6 +236,7 @@ export function useConversationAutoScroll(input: {
 
     const onWheel = (event: WheelEvent): void => {
       if (event.deltaY < 0) {
+        cancelPendingRaf();
         stickyRef.current = false;
         releaseStickyIfAway();
       }
@@ -227,6 +253,7 @@ export function useConversationAutoScroll(input: {
         currentY !== null &&
         currentY - lastTouchY > 6
       ) {
+        cancelPendingRaf();
         stickyRef.current = false;
         releaseStickyIfAway();
       }
@@ -247,6 +274,7 @@ export function useConversationAutoScroll(input: {
         currentTop < prevTop - USER_UPWARD_SCROLL_DELTA_PX &&
         gap > REENGAGE_BOTTOM_GAP_PX
       ) {
+        cancelPendingRaf();
         stickyRef.current = false;
         atBottomRef.current = false;
         setAtBottomByWorkspace({ workspaceId, atBottom: false });
@@ -270,7 +298,7 @@ export function useConversationAutoScroll(input: {
       scrollerEl.removeEventListener("touchmove", onTouchMove);
       scrollerEl.removeEventListener("scroll", onScroll);
     };
-  }, [scrollerEl, workspaceId]);
+  }, [cancelPendingRaf, scrollerEl, workspaceId]);
 
   const followOutput = useCallback(
     (isAtBottom: boolean): false | "auto" =>
@@ -288,16 +316,12 @@ export function useConversationAutoScroll(input: {
         setAtBottomByWorkspace({ workspaceId, atBottom: true });
         return;
       }
-      // Without a real DOM scroller (e.g. unit test mocks), honor Virtuoso directly.
       if (scrollerElRef.current === null) {
         stickyRef.current = false;
         atBottomRef.current = false;
         setAtBottomByWorkspace({ workspaceId, atBottom: false });
         return;
       }
-      // With a real DOM scroller, height growth (Markdown/code layout, Inspector
-      // resize, live response streaming) can transiently shift scrollHeight while
-      // the user is still pinned to bottom. Snap back instead of showing a false ↓.
       if (stickyRef.current || pendingScrollRef.current) {
         scheduleSnapIfSticky();
         return;
