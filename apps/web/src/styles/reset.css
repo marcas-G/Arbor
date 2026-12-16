@@ -34,6 +34,10 @@ ol {
   overflow-wrap: break-word;
 }
 
+pre code {
+  font-family: inherit;
+}
+
 button,
 input,
 select,

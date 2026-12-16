@@ -235,7 +235,7 @@ export default function MarkdownCodeBlock({
               )}
               style={style}
             >
-              <code>
+              <code className="font-mono">
                 {visibleTokens.map((line, lineIndex) => {
                   const lineProps = getLineProps({ line });
                   return (

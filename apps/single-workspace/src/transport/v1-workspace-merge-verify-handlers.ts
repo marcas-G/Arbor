@@ -79,9 +79,9 @@ const MERGE_TO_PARENT_PATTERN =
   /^\/api\/v1\/workspaces\/([^/]+)\/merge-to-parent$/u;
 const WORKSPACE_VERIFY_PATTERN = /^\/api\/v1\/workspaces\/([^/]+)\/verify$/u;
 
-const DEFAULT_VERIFY_TIMEOUT_MS = 60_000;
-const DEFAULT_AGENT_VERIFY_TIMEOUT_MS = 180_000;
-const MAX_VERIFY_TIMEOUT_MS = 300_000;
+export const DEFAULT_VERIFY_TIMEOUT_MS = 60_000;
+export const DEFAULT_AGENT_VERIFY_TIMEOUT_MS = 480_000;
+export const MAX_VERIFY_TIMEOUT_MS = 600_000;
 const MAX_VERIFY_COMMAND_LENGTH = 2000;
 const MAX_VERIFY_OUTPUT_CHARS = 16_000;
 

@@ -14,8 +14,20 @@ import { Effect } from "effect";
 import { afterEach, describe, expect, it } from "vitest";
 import { SINGLE_WORKSPACE_PROVIDER_EXECUTION_POLICY } from "../src/composition.js";
 import { makeProductionWorkspaceIsolationMaterializer } from "../src/sandbox/workspace-isolation-materializer.js";
+import {
+  MAX_VERIFIER_TURNS,
+  VERIFIER_TIME_WRAPUP_THRESHOLD_MS,
+} from "../src/sandbox/workspace-verify-agent.js";
+import {
+  HTTP_HEADERS_TIMEOUT_MS,
+  HTTP_KEEP_ALIVE_TIMEOUT_MS,
+} from "../src/transport/server.js";
 import { extractWorkspaceBoundaryPath } from "../src/transport/v1-transport-common.js";
 import { createTarGzBuffer } from "../src/transport/v1-workspace-files-io.js";
+import {
+  DEFAULT_AGENT_VERIFY_TIMEOUT_MS,
+  MAX_VERIFY_TIMEOUT_MS,
+} from "../src/transport/v1-workspace-merge-verify-handlers.js";
 
 const tempDirs: string[] = [];
 
@@ -141,6 +153,12 @@ describe("Slice C runtime, isolation, provider policy, and tar fixes", () => {
     expect(
       SINGLE_WORKSPACE_PROVIDER_EXECUTION_POLICY.retryBackoffMs,
     ).toBeGreaterThanOrEqual(500);
+    expect(MAX_VERIFIER_TURNS).toBeGreaterThanOrEqual(24);
+    expect(VERIFIER_TIME_WRAPUP_THRESHOLD_MS).toBeGreaterThanOrEqual(60_000);
+    expect(DEFAULT_AGENT_VERIFY_TIMEOUT_MS).toBeGreaterThanOrEqual(480_000);
+    expect(MAX_VERIFY_TIMEOUT_MS).toBeGreaterThanOrEqual(600_000);
+    expect(HTTP_KEEP_ALIVE_TIMEOUT_MS).toBeGreaterThanOrEqual(60_000);
+    expect(HTTP_HEADERS_TIMEOUT_MS).toBeGreaterThan(HTTP_KEEP_ALIVE_TIMEOUT_MS);
     expect(typeof makeFetchExecutor).toBe("function");
     expect(typeof websearchExecutor.execute).toBe("function");
   });
