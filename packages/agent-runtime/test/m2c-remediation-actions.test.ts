@@ -72,6 +72,49 @@ describe("M2C Agent Runtime Remediation — Actions and Settlement", () => {
     expect(belongsToDecisionExecution(foreignEntry, EXECUTION_ID)).toBe(false);
   });
 
+  it("preserves exact-execution ProviderTurnReasoning in belongsToConversationExecution for interleaved thinking round-trips", () => {
+    const turnId = providerTurnInferenceId(EXECUTION_ID, 0);
+    const matchingReasoning = {
+      entryId: "ent_reason_1",
+      sessionId: SESSION_ID,
+      sequence: 2,
+      contextEpoch: parse(ContextEpochNumber)(1),
+      entryKind: "ModelOutput",
+      payload: {},
+      source: {
+        kind: "ProviderTurnReasoning",
+        ref: `${turnId}:reasoning`,
+      },
+      createdAt: NOW,
+    } as unknown as SessionEntryRecord;
+
+    const foreignReasoning = {
+      ...matchingReasoning,
+      source: {
+        kind: "ProviderTurnReasoning",
+        ref: "ptn_exe_00000000-0000-7000-8000-000000009999_0:reasoning",
+      },
+    } as unknown as SessionEntryRecord;
+
+    const badSuffixReasoning = {
+      ...matchingReasoning,
+      source: {
+        kind: "ProviderTurnReasoning",
+        ref: `${turnId}:other`,
+      },
+    } as unknown as SessionEntryRecord;
+
+    expect(
+      belongsToConversationExecution(matchingReasoning, EXECUTION_ID),
+    ).toBe(true);
+    expect(belongsToConversationExecution(foreignReasoning, EXECUTION_ID)).toBe(
+      false,
+    );
+    expect(
+      belongsToConversationExecution(badSuffixReasoning, EXECUTION_ID),
+    ).toBe(false);
+  });
+
   it("R5.5 & R6.5: executeAgentLoopActions honors maxTurns on DecisionStale, records ControlResult for skipped UnknownTool, and blocks claim_completion after persisted executable failure", async () => {
     const { store: loopSteps, steps, actions } = makeInMemoryLoopSteps();
     const appendedItems: Array<Record<string, unknown>> = [];

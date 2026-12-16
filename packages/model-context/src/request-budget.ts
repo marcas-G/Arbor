@@ -101,10 +101,91 @@ export const estimateTextTokens = (
   );
 };
 
+const extractTextArray = (value: unknown): ReadonlyArray<string> => {
+  if (!Array.isArray(value)) return [];
+  const texts: string[] = [];
+  for (const part of value) {
+    if (
+      typeof part === "object" &&
+      part !== null &&
+      "text" in part &&
+      typeof (part as { readonly text?: unknown }).text === "string"
+    ) {
+      texts.push((part as { readonly text: string }).text);
+    }
+  }
+  return texts;
+};
+
+const estimateReasoningAttachmentTokens = (
+  opaquePayload: string,
+  calibrationFactor: number,
+): number => {
+  const factor = clampCalibrationFactor(calibrationFactor);
+  const lines = opaquePayload
+    .split(/\r?\n/u)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
+  if (lines.length === 0) {
+    return 4;
+  }
+  let total = 0;
+  for (const line of lines) {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(line) as unknown;
+    } catch {
+      total += 4 + estimateTextTokens(line, factor);
+      continue;
+    }
+    if (
+      typeof parsed !== "object" ||
+      parsed === null ||
+      Array.isArray(parsed)
+    ) {
+      total += 4 + estimateTextTokens(line, factor);
+      continue;
+    }
+    const record = parsed as Record<string, unknown>;
+    const visibleParts: string[] = [
+      ...extractTextArray(record.content),
+      ...extractTextArray(record.summary),
+      ...extractTextArray(record.parts),
+    ];
+    if (typeof record.thinking === "string" && record.thinking.length > 0) {
+      visibleParts.push(record.thinking);
+    }
+    if (visibleParts.length > 0) {
+      total += 4 + estimateTextTokens(visibleParts.join("\n"), factor);
+      continue;
+    }
+    const opaqueCiphertext =
+      typeof record.encrypted_content === "string" &&
+      record.encrypted_content.length > 0
+        ? record.encrypted_content
+        : typeof record.data === "string" && record.data.length > 0
+          ? record.data
+          : undefined;
+    if (opaqueCiphertext !== undefined) {
+      total +=
+        4 + Math.max(16, Math.ceil(opaqueCiphertext.length * 0.2 * factor));
+      continue;
+    }
+    total += 4 + estimateTextTokens(line, factor);
+  }
+  return total;
+};
+
 export const estimatePortableInputItemTokens = (
   item: PortableInputItem,
   calibrationFactor = 1,
 ): number => {
+  if (item._tag === "ReasoningAttachment") {
+    return estimateReasoningAttachmentTokens(
+      item.opaquePayload,
+      calibrationFactor,
+    );
+  }
   if (
     item._tag === "AttachmentRef" &&
     typeof item.base64Data === "string" &&
