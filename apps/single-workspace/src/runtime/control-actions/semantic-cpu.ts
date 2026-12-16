@@ -440,6 +440,25 @@ export const makeSemanticCpuControlActionHandlers = (
               revision: bridged.suspendedApprovalRevision ?? 0,
             };
           }
+          if (bridged.terminalDenial !== undefined) {
+            return {
+              _tag: "Observation" as const,
+              source: "Runtime" as const,
+              observation: {
+                text: bridged.serializedReportJson,
+                truncated: false,
+              },
+              status: "Denied" as const,
+              disposition: bridged.terminalDenial.disposition ?? "Denied",
+              terminalDenial: bridged.terminalDenial.terminalDenial,
+              ...(bridged.terminalDenial.resultRef !== undefined
+                ? { resultRef: bridged.terminalDenial.resultRef }
+                : {}),
+              ...(bridged.terminalDenial.invocationId !== undefined
+                ? { invocationId: bridged.terminalDenial.invocationId }
+                : {}),
+            };
+          }
           return observation(bridged.serializedReportJson);
         }
 

@@ -7,6 +7,8 @@ import {
 import type {
   Execution,
   ExecutorDispatchMode,
+  TerminalActionDenial,
+  ToolInvocationId,
   WorkspaceId,
   WorkspacePermissionMode,
 } from "@arbor/domain";
@@ -104,12 +106,20 @@ export type SemanticCpuBridgeTerminalOutcome = Extract<
   }
 >;
 
+export interface SemanticCpuBridgeTerminalDenial {
+  readonly terminalDenial: TerminalActionDenial;
+  readonly disposition?: string;
+  readonly resultRef?: string;
+  readonly invocationId?: ToolInvocationId;
+}
+
 export interface SemanticCpuExecutorBridgeResult {
   readonly serializedReportJson: string;
   readonly nextWarmState: WarmExecutorSessionState;
   readonly suspendedApprovalId?: string;
   readonly suspendedApprovalRevision?: number;
   readonly terminalOutcome?: SemanticCpuBridgeTerminalOutcome;
+  readonly terminalDenial?: SemanticCpuBridgeTerminalDenial;
 }
 
 export interface SemanticCpuExecutorBridgeService {

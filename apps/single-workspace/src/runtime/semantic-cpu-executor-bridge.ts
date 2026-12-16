@@ -45,6 +45,7 @@ import {
 } from "../transport/conversation-progress-bridge.js";
 import { ExecutableToolHandler } from "./executable-tool-handler.js";
 import {
+  type SemanticCpuBridgeTerminalDenial,
   type SemanticCpuBridgeTerminalOutcome,
   SemanticCpuExecutorBridge,
   SemanticCpuRoleModelResolver,
@@ -215,7 +216,8 @@ export const makeSemanticCpuExecutorBridgeLayer = (
             );
             const availableTools = yield* loadCatalogTools();
 
-            // Check if a previously paused Ask-mode approval has now been decided.
+            const nowStr = yield* clock.now();
+            // Check if a previously paused Ask-mode approval has now been decided or expired.
             let resumeApprovedCall:
               | {
                   readonly approvalId: string;
@@ -241,7 +243,7 @@ export const makeSemanticCpuExecutorBridgeLayer = (
               );
               if (Option.isSome(recordOpt)) {
                 const record = recordOpt.value;
-                if (record.state === "Pending") {
+                if (record.state === "Pending" && record.expiresAt > nowStr) {
                   return {
                     serializedReportJson: JSON.stringify({
                       mode: input.mode,
@@ -254,29 +256,34 @@ export const makeSemanticCpuExecutorBridgeLayer = (
                     suspendedApprovalRevision: record.revision,
                   };
                 }
-                if (record.state === "Approved") {
-                  resumeApprovedCall = {
-                    approvalId: record.approvalId,
-                    decision: "Approved",
-                  };
-                  resumedApprovalBinding = {
-                    pendingCallRef:
-                      input.warmState.pausedApproval.pendingCall.callRef,
-                    actionIndex: record.actionIndex,
-                    logicalActionId: record.logicalActionId,
-                    callRef: record.callRef,
-                  };
-                } else {
-                  resumeApprovedCall = {
-                    approvalId: record.approvalId,
-                    decision: "Rejected",
-                    feedback: `Approval ${record.approvalId} ended in state ${record.state}`,
-                  };
-                }
+                // Re-dispatch pendingCall through Ring-0 ExecutableToolHandler
+                // for Approved, Rejected, Expired, Consumed, or Cancelled states
+                // so ToolRuntime atomically commits tool_invocations and denial facts.
+                resumeApprovedCall = {
+                  approvalId: record.approvalId,
+                  decision: "Approved",
+                };
+                resumedApprovalBinding = {
+                  pendingCallRef:
+                    input.warmState.pausedApproval.pendingCall.callRef,
+                  actionIndex: record.actionIndex,
+                  logicalActionId: record.logicalActionId,
+                  callRef: record.callRef,
+                };
+              } else {
+                resumeApprovedCall = {
+                  approvalId: pausedId,
+                  decision: "Rejected",
+                  feedback: `Approval ${pausedId} no longer exists.`,
+                };
               }
             }
 
             const approvalRevisions = new Map<string, number>();
+            const unresolvedDenials = new Map<
+              string,
+              SemanticCpuBridgeTerminalDenial
+            >();
             let interceptedTerminalOutcome:
               | SemanticCpuBridgeTerminalOutcome
               | undefined;
@@ -532,11 +539,41 @@ export const makeSemanticCpuExecutorBridgeLayer = (
                     summary: outcome.observation.text.slice(0, 200),
                   });
                   if (!ok) {
+                    if (
+                      outcome.status === "Denied" &&
+                      outcome.terminalDenial !== undefined
+                    ) {
+                      unresolvedDenials.set(toolInput.toolName, {
+                        terminalDenial: outcome.terminalDenial,
+                        ...(outcome.disposition !== undefined
+                          ? { disposition: outcome.disposition }
+                          : {}),
+                        ...(outcome.resultRef !== undefined
+                          ? { resultRef: outcome.resultRef }
+                          : {}),
+                        ...(outcome.invocationId !== undefined
+                          ? { invocationId: outcome.invocationId }
+                          : {}),
+                      });
+                      if (
+                        outcome.terminalDenial._tag === "P4NoEffectDenied" &&
+                        (outcome.terminalDenial.reasonCode ===
+                          "ApprovalRejected" ||
+                          outcome.terminalDenial.reasonCode ===
+                            "ApprovalExpired")
+                      ) {
+                        return {
+                          status: "RejectedByHuman" as const,
+                          feedback: outcome.observation.text,
+                        };
+                      }
+                    }
                     return {
                       status: "Failed" as const,
                       error: outcome.observation.text,
                     };
                   }
+                  unresolvedDenials.delete(toolInput.toolName);
                   const args = parseJsonObject(toolInput.argumentsJson);
                   const targetPath = extractTargetPath(args);
                   const contentHash = sha256Hex(outcome.observation.text);
@@ -571,7 +608,6 @@ export const makeSemanticCpuExecutorBridgeLayer = (
                 };
               });
 
-            const nowStr = yield* clock.now();
             const stepOutcome = yield* runSemanticExecutorStep({
               request: {
                 mode: input.mode,
@@ -637,6 +673,7 @@ export const makeSemanticCpuExecutorBridgeLayer = (
                 ? approvalRevisions.get(suspendedApprovalId)
                 : undefined;
 
+            const lastTerminalDenial = [...unresolvedDenials.values()].at(-1);
             return {
               serializedReportJson: stepOutcome.serializedReportJson,
               nextWarmState: stepOutcome.nextWarmState,
@@ -645,6 +682,9 @@ export const makeSemanticCpuExecutorBridgeLayer = (
                 : {}),
               ...(suspendedApprovalRevision !== undefined
                 ? { suspendedApprovalRevision }
+                : {}),
+              ...(lastTerminalDenial !== undefined
+                ? { terminalDenial: lastTerminalDenial }
                 : {}),
             };
           }),

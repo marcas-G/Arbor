@@ -372,6 +372,11 @@ export type AgentActionOutcome =
       readonly durableActionCommit?: {
         readonly loopStep: import("@arbor/ports").AgentLoopStepRecord;
       };
+      readonly status?: import("@arbor/ports").PortableToolResultStatus;
+      readonly disposition?: string;
+      readonly resultRef?: string;
+      readonly invocationId?: import("@arbor/domain").ToolInvocationId;
+      readonly terminalDenial?: TerminalActionDenial;
     }
   | {
       readonly _tag: "Settle";

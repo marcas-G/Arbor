@@ -197,6 +197,7 @@ describe("-acceptance story 8 — model-facing tool catalog in the compiled requ
         name !== "shell" &&
         name !== "background_process" &&
         name !== "websearch" &&
+        name !== "memory_write" &&
         (process.platform === "linux" ||
           !["write", "glob", "grep"].includes(name)),
     )) {
@@ -206,6 +207,11 @@ describe("-acceptance story 8 — model-facing tool catalog in the compiled requ
         ),
       ).toBe(true);
     }
+    expect(
+      turn.turn.request.toolDefinitions.some(
+        (tool) => tool.name === "memory_write",
+      ),
+    ).toBe(false);
     expect(
       turn.turn.request.toolDefinitions.some((tool) => tool.name === "shell"),
     ).toBe(false);

@@ -1,6 +1,8 @@
 import {
   closeSync,
+  constants,
   existsSync,
+  fstatSync,
   fsyncSync,
   lstatSync,
   mkdirSync,
@@ -9,7 +11,6 @@ import {
   readFileSync,
   renameSync,
   rmSync,
-  statSync,
   unlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -172,10 +173,49 @@ export const makeFilesystemWorkspaceLongTermMemory = (
   };
 
   const guardNoSymlink = (filePath: string): void => {
-    if (existsSync(filePath) && lstatSync(filePath).isSymbolicLink()) {
-      throw new Error(
-        `Refusing symbolic link in workspace memory: ${filePath}`,
-      );
+    try {
+      if (lstatSync(filePath).isSymbolicLink()) {
+        throw new Error(
+          `Refusing symbolic link in workspace memory: ${filePath}`,
+        );
+      }
+    } catch (error) {
+      if (
+        typeof error === "object" &&
+        error !== null &&
+        "code" in error &&
+        (error as { readonly code?: unknown }).code === "ENOENT"
+      ) {
+        return;
+      }
+      throw error;
+    }
+  };
+
+  /** Atomically open without following symlinks and read from the exact fd (zero TOCTOU). */
+  const readRegularFileNoFollow = (filePath: string): string | null => {
+    let fd: number;
+    try {
+      fd = openSync(filePath, constants.O_RDONLY | constants.O_NOFOLLOW);
+    } catch (error) {
+      const code =
+        typeof error === "object" && error !== null && "code" in error
+          ? (error as { readonly code?: unknown }).code
+          : undefined;
+      if (code === "ENOENT") return null;
+      if (code === "ELOOP") {
+        throw new Error(
+          `Refusing symbolic link in workspace memory: ${filePath}`,
+        );
+      }
+      throw error;
+    }
+    try {
+      const stat = fstatSync(fd);
+      if (!stat.isFile()) return null;
+      return readFileSync(fd, "utf8");
+    } finally {
+      closeSync(fd);
     }
   };
 
@@ -196,11 +236,9 @@ export const makeFilesystemWorkspaceLongTermMemory = (
           const indexPath = join(dir, MEMORY_INDEX_FILENAME);
           let indexMarkdown = "";
           let indexTruncated = false;
-          if (existsSync(indexPath)) {
-            guardNoSymlink(indexPath);
-            const clamped = clampMemoryIndexMarkdown(
-              readFileSync(indexPath, "utf8"),
-            );
+          const rawIndex = readRegularFileNoFollow(indexPath);
+          if (rawIndex !== null) {
+            const clamped = clampMemoryIndexMarkdown(rawIndex);
             indexMarkdown = clamped.text;
             indexTruncated = clamped.truncated;
           }
@@ -251,11 +289,8 @@ export const makeFilesystemWorkspaceLongTermMemory = (
               ? MEMORY_INDEX_FILENAME
               : `${target.slug}.md`;
           const fullPath = join(dir, filename);
-          if (!existsSync(fullPath)) return null;
-          guardNoSymlink(fullPath);
-          const stat = statSync(fullPath);
-          if (!stat.isFile()) return null;
-          const raw = readFileSync(fullPath, "utf8");
+          const raw = readRegularFileNoFollow(fullPath);
+          if (raw === null) return null;
           return target.kind === "index"
             ? clampMemoryIndexMarkdown(raw).text
             : raw;

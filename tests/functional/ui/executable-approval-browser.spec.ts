@@ -9,6 +9,7 @@ import {
   EXECUTABLE_APPROVAL_ENTRY_KEY,
   readBrowserFailureSnapshot,
   requireEffectCount,
+  resolveBrowserStepActionKey,
   startQueueApproval,
 } from "../support/executable-approval-browser-helpers.js";
 import {
@@ -100,7 +101,7 @@ test("browser approval resumes the same action under explicitly configured Trust
           .map((tool) => tool.function?.name)
           .filter((name): name is string => name !== undefined),
       );
-      if (names.has("shell") && names.has("claim_completion")) {
+      if (names.has("shell") && !names.has("dispatch_executor")) {
         markShellActionRequested();
         await shellActionGate;
       }
@@ -115,9 +116,13 @@ test("browser approval resumes the same action under explicitly configured Trust
         tools.has("assign_work") &&
         !tools.has("claim_completion") &&
         context.includes(marker);
+      const plannerDispatch =
+        tools.has("dispatch_executor") &&
+        tools.has("claim_completion") &&
+        context.includes(marker);
       const workspaceShell =
         tools.has("shell") &&
-        tools.has("claim_completion") &&
+        !tools.has("dispatch_executor") &&
         context.includes(marker);
       const effectReturned = call.messages.some(
         (message) =>
@@ -127,11 +132,15 @@ test("browser approval resumes the same action under explicitly configured Trust
         ? context.includes("WorkAssigned(")
           ? "root-work-already-assigned"
           : "root-assign-work"
-        : workspaceShell
+        : plannerDispatch
           ? effectReturned
-            ? "workspace-observed-effect"
-            : "workspace-shell"
-          : "fallback-text";
+            ? "planner-observed-effect"
+            : "planner-dispatch-executor"
+          : workspaceShell
+            ? effectReturned
+              ? "workspace-observed-effect"
+              : "workspace-shell"
+            : "fallback-text";
       providerRoutes.push({
         requestNo: providerRoutes.length + 1,
         availableToolNames,
@@ -164,6 +173,18 @@ test("browser approval resumes the same action under explicitly configured Trust
                   riskRequirements: [],
                 },
                 reason: "P38 browser approval test",
+              },
+            };
+      }
+      if (plannerDispatch) {
+        return effectReturned
+          ? { _tag: "Text", text: `Observed ${marker}` }
+          : {
+              _tag: "ToolCall",
+              name: "dispatch_executor",
+              arguments: {
+                mode: "WarmMain",
+                goal: `Move proof.txt and record ${marker} once.`,
               },
             };
       }
@@ -557,7 +578,7 @@ test("Queue Reject resumes the same action without an effect", async ({
   try {
     const approval = db
       .prepare(
-        "SELECT state, revision, execution_id, logical_step_no, repair_attempt, action_index, logical_action_id FROM action_approvals WHERE approval_id = ?",
+        "SELECT state, revision, execution_id, logical_step_no, repair_attempt, action_index, logical_action_id, call_ref FROM action_approvals WHERE approval_id = ?",
       )
       .get(run.target.approvalId) as
       | {
@@ -568,9 +589,11 @@ test("Queue Reject resumes the same action without an effect", async ({
           readonly repair_attempt: number;
           readonly action_index: number;
           readonly logical_action_id: string;
+          readonly call_ref: string;
         }
       | undefined;
     if (approval === undefined) throw new Error("approval row disappeared");
+    const stepActionKey = resolveBrowserStepActionKey(approval);
     await expect
       .poll(
         () => {
@@ -584,8 +607,8 @@ test("Queue Reject resumes the same action without an effect", async ({
               approval.execution_id,
               approval.logical_step_no,
               approval.repair_attempt,
-              approval.action_index,
-              approval.logical_action_id,
+              stepActionKey.actionIndex,
+              stepActionKey.logicalActionId,
             ) as { readonly state: string } | undefined;
           const currentInvocation = db
             .prepare(
@@ -621,8 +644,8 @@ test("Queue Reject resumes the same action without an effect", async ({
         approval.execution_id,
         approval.logical_step_no,
         approval.repair_attempt,
-        approval.action_index,
-        approval.logical_action_id,
+        stepActionKey.actionIndex,
+        stepActionKey.logicalActionId,
       ) as { readonly state: string } | undefined;
     const invocation = db
       .prepare(

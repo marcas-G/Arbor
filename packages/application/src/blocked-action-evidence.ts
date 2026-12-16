@@ -122,6 +122,10 @@ export const verifyBlockedActionRefs = (
       const action = findAction(actions, ref);
       const isCognitiveEscalation =
         ref.terminalDenial._tag === "CognitiveEscalation";
+      const isDispatchExecutor =
+        action !== undefined &&
+        action.routeKind === "Control" &&
+        action.actionKind === "dispatch_executor";
       if (isCognitiveEscalation) {
         if (
           action === undefined ||
@@ -136,7 +140,7 @@ export const verifyBlockedActionRefs = (
         if (
           action === undefined ||
           action.state !== "TerminalRejected" ||
-          action.routeKind !== "Executable" ||
+          (action.routeKind !== "Executable" && !isDispatchExecutor) ||
           action.resultRef !== ref.resultRef ||
           action.settlementRef !== ref.settlementRef ||
           action.observationSourceRef !== ref.observationSourceRef
@@ -187,9 +191,8 @@ export const verifyBlockedActionRefs = (
           "pinned manifest identity does not match action ref",
         );
       }
-      const expectedRouteKind = isCognitiveEscalation
-        ? "Control"
-        : "Executable";
+      const expectedRouteKind =
+        isCognitiveEscalation || isDispatchExecutor ? "Control" : "Executable";
       const route = routes
         .map(recordOf)
         .find(
