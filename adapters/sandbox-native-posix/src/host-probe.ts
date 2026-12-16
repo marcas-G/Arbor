@@ -107,11 +107,6 @@ const runLinuxPrerequisiteProbe = async (
   deps: LinuxProbeRuntimeDeps,
 ): Promise<NativePosixProbe> => {
   const readFile = input.readFile ?? hostReadFile;
-  const version = await probeCommand(deps.bwrapExecutable, ["--version"]);
-  const help = await probeCommand(deps.bwrapExecutable, ["--help"]);
-  const setprivHelp = await probeCommand(deps.setprivExecutable, ["--help"]);
-  const controllers = await readFile("/sys/fs/cgroup/cgroup.controllers");
-  const seccomp = await readFile("/proc/sys/kernel/seccomp/actions_avail");
   const namespace = async (flags: ReadonlyArray<string>) =>
     (await probeCommand(deps.bwrapExecutable, [
       "--die-with-parent",
@@ -124,21 +119,36 @@ const runLinuxPrerequisiteProbe = async (
       "--",
       "/bin/true",
     ])) !== undefined;
+  const [
+    version,
+    help,
+    setprivHelp,
+    controllers,
+    seccomp,
+    userNs,
+    mountNs,
+    pidNs,
+    netNs,
+  ] = await Promise.all([
+    probeCommand(deps.bwrapExecutable, ["--version"]),
+    probeCommand(deps.bwrapExecutable, ["--help"]),
+    probeCommand(deps.setprivExecutable, ["--help"]),
+    readFile("/sys/fs/cgroup/cgroup.controllers"),
+    readFile("/proc/sys/kernel/seccomp/actions_avail"),
+    namespace(["--unshare-user"]),
+    namespace(["--unshare-user"]),
+    namespace(["--unshare-user", "--unshare-pid"]),
+    namespace(["--unshare-user", "--unshare-net"]),
+  ]);
   return {
     platform: input.platform,
     bwrapExecutable: prerequisiteStatus(
       version !== undefined && help !== undefined,
     ),
-    userNamespaceProbe: prerequisiteStatus(await namespace(["--unshare-user"])),
-    mountNamespaceProbe: prerequisiteStatus(
-      await namespace(["--unshare-user"]),
-    ),
-    pidNamespaceProbe: prerequisiteStatus(
-      await namespace(["--unshare-user", "--unshare-pid"]),
-    ),
-    networkNamespaceProbe: prerequisiteStatus(
-      await namespace(["--unshare-user", "--unshare-net"]),
-    ),
+    userNamespaceProbe: prerequisiteStatus(userNs),
+    mountNamespaceProbe: prerequisiteStatus(mountNs),
+    pidNamespaceProbe: prerequisiteStatus(pidNs),
+    networkNamespaceProbe: prerequisiteStatus(netNs),
     cgroupV2Hierarchy: prerequisiteStatus(controllers !== undefined),
     cgroupPidsController: prerequisiteStatus(
       controllers?.split(/\s+/u).includes("pids") ?? false,

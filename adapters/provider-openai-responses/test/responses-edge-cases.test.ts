@@ -125,4 +125,63 @@ describe("BE-P1-13 OpenAI Responses adapter edge cases", () => {
       ).kind,
     ).toBe("QuotaExceeded");
   });
+
+  it("places trusted TurnDynamic instructions at input tail as developer message without mutating cached instructions prefix", async () => {
+    const { openAIResponsesRequestBody } = await import("../src/request.js");
+    const baseInput = [
+      { _tag: "Message" as const, role: "user" as const, text: "Fix bug" },
+    ];
+    const stableInstructions = [
+      {
+        slotId: "runtime-safety",
+        authorityRole: "A0" as const,
+        text: "Stable system prefix.",
+        trust: "CanonicalInstruction" as const,
+        cacheClass: "Stable" as const,
+      },
+    ];
+    const bodyBefore = openAIResponsesRequestBody("qwen3.8-flash-next", {
+      requestVersion: 2,
+      operationKind: "Inference",
+      modelRef: "model-openai-responses",
+      instructions: stableInstructions,
+      inputItems: baseInput,
+      toolDefinitions: [],
+      outputContractRef: "tool-invocation-v1",
+      budget: { maxOutputTokens: 1024 },
+      cacheHints: [],
+    });
+    const bodyWithRepair = openAIResponsesRequestBody("qwen3.8-flash-next", {
+      requestVersion: 2,
+      operationKind: "Inference",
+      modelRef: "model-openai-responses",
+      instructions: [
+        ...stableInstructions,
+        {
+          slotId: "output-contract-repair",
+          authorityRole: "A4" as const,
+          text: "Repair tool-invocation-v1: keep reasoning brief",
+          trust: "CanonicalInstruction" as const,
+          cacheClass: "TurnDynamic" as const,
+        },
+      ],
+      inputItems: baseInput,
+      toolDefinitions: [],
+      outputContractRef: "tool-invocation-v1",
+      budget: { maxOutputTokens: 1024 },
+      cacheHints: [],
+    });
+
+    expect(bodyWithRepair.instructions).toBe(bodyBefore.instructions);
+    const input = bodyWithRepair.input as Array<{
+      readonly type?: string;
+      readonly role?: string;
+      readonly content?: string;
+    }>;
+    expect(input.at(-1)).toEqual({
+      type: "message",
+      role: "developer",
+      content: "Repair tool-invocation-v1: keep reasoning brief",
+    });
+  });
 });

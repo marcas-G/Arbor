@@ -209,6 +209,22 @@ export const stripSystemdSupervisorStderr = (rawStderr: string): string => {
   return kept.slice(start, end).join("\n");
 };
 
+export const isSystemdLaunchError = (input: {
+  readonly error: unknown;
+  readonly effectiveTimedOut: boolean;
+  readonly aborted: boolean;
+  readonly truncated: boolean;
+}): boolean =>
+  input.error !== null &&
+  !input.effectiveTimedOut &&
+  !input.aborted &&
+  !input.truncated &&
+  !(
+    typeof input.error === "object" &&
+    "code" in input.error &&
+    typeof input.error.code === "number"
+  );
+
 /** Actual supervisor used by runtime and the independent installer controls.
  * This is a plan executor, not a Supported capability or an authority issuer.
  * The daemon reaches it only after the SandboxProcessPort admission checks. */
@@ -300,7 +316,7 @@ export const runSystemdBwrap = (
       timedOut = true;
       void stopUnit().catch(() => {});
     }, wallTimeout + 250);
-    execFile(
+    const child = execFile(
       LINUX_SANDBOX_EXECUTABLES.systemdRun,
       args,
       {
@@ -340,16 +356,12 @@ export const runSystemdBwrap = (
           error !== null &&
           "code" in error &&
           error.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER";
-        const launchError =
-          error !== null &&
-          !timedOut &&
-          !signal.aborted &&
-          !truncated &&
-          !(
-            typeof error === "object" &&
-            "code" in error &&
-            typeof error.code === "number"
-          );
+        const launchError = isSystemdLaunchError({
+          error,
+          effectiveTimedOut,
+          aborted: signal.aborted,
+          truncated,
+        });
         const exitCode =
           error !== null &&
           typeof error === "object" &&
@@ -385,6 +397,9 @@ export const runSystemdBwrap = (
         void finish().then(resolveResult, rejectResult);
       },
     );
+    // Close stdin immediately so non-interactive commands (e.g. `grep -` or prompts)
+    // receive immediate EOF instead of hanging until RuntimeMaxSec timeout.
+    child.stdin?.end();
   });
 };
 

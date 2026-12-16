@@ -4,7 +4,9 @@ import type { ProviderRunResult } from "@arbor/ports";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { MAX_REPAIRS } from "../src/agent-loop-policy.js";
+import { resolveRepairReasoningEffort } from "../src/decision/preparation/turn.js";
 import { processSuccessfulProviderResult } from "../src/decision/provider/result.js";
+import { repairFragment } from "../src/repair.js";
 
 const EXEC_ID = parse(ExecutionId)("exe_00000000-0000-7000-8000-000000000777");
 const TURN_ID = providerTurnInferenceId(EXEC_ID, 4);
@@ -136,5 +138,47 @@ describe("bounded repair for malformed or truncated tool-call arguments", () => 
         expect(result.settlement.failure.reason).toContain("not valid JSON");
       }
     }
+  });
+});
+
+describe("resolveRepairReasoningEffort", () => {
+  const maxOutputRepairFragment = repairFragment(
+    "agent-directive-v1",
+    "turn exhausted max_output_tokens during reasoning without emitting a tool call or response",
+  );
+  const ordinaryRepairFragment = repairFragment(
+    "agent-directive-v1",
+    "malformed JSON",
+  );
+
+  it("steps down medium/high/xhigh/undefined to low on max_output_tokens repair attempts", () => {
+    expect(
+      resolveRepairReasoningEffort(undefined, 1, [maxOutputRepairFragment]),
+    ).toBe("low");
+    expect(
+      resolveRepairReasoningEffort("medium", 1, [maxOutputRepairFragment]),
+    ).toBe("low");
+    expect(
+      resolveRepairReasoningEffort("high", 1, [maxOutputRepairFragment]),
+    ).toBe("low");
+    expect(
+      resolveRepairReasoningEffort("xhigh", 2, [maxOutputRepairFragment]),
+    ).toBe("low");
+  });
+
+  it("preserves none, low, non-repair turns, and non-max_output_tokens repairs", () => {
+    expect(
+      resolveRepairReasoningEffort("none", 1, [maxOutputRepairFragment]),
+    ).toBe("none");
+    expect(
+      resolveRepairReasoningEffort("low", 1, [maxOutputRepairFragment]),
+    ).toBe("low");
+    expect(
+      resolveRepairReasoningEffort("high", 0, [maxOutputRepairFragment]),
+    ).toBe("high");
+    expect(
+      resolveRepairReasoningEffort("high", 1, [ordinaryRepairFragment]),
+    ).toBe("high");
+    expect(resolveRepairReasoningEffort("medium", 1, [])).toBe("medium");
   });
 });

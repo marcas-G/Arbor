@@ -178,4 +178,27 @@ describe("decodeTurn", () => {
       expect(result.reason).not.toContain("a.py");
     }
   });
+
+  it("reports max_output_tokens reasoning exhaustion when finishReason is MaxOutputTokens with no text or tool calls", () => {
+    const result = decodeTurn([
+      {
+        _tag: "TurnStarted",
+        providerTurnId:
+          "ptn_exe_018f2b3c-4d5e-7abc-8def-0123456789a2_0" as never,
+        attemptNo: 0,
+        modelRef: "m",
+      },
+      {
+        _tag: "ReasoningDelta",
+        text: "thinking for 16384 tokens...",
+      },
+      { _tag: "TurnCompleted", finishReason: "MaxOutputTokens" },
+    ]);
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.violation).toBe("ProviderEventDecodeViolation");
+      expect(result.reason).toContain("max_output_tokens");
+      expect(result.reason).toContain("reasoning");
+    }
+  });
 });

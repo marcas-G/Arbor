@@ -228,6 +228,31 @@ describe("native POSIX sandbox policy plans", () => {
     });
   });
 
+  it("runs independent prerequisite probe subprocesses concurrently rather than serially", async () => {
+    let inFlight = 0;
+    let maxInFlight = 0;
+    await probeLinuxBwrap({
+      platform: "linux",
+      run: async (command, args) => {
+        inFlight += 1;
+        maxInFlight = Math.max(maxInFlight, inFlight);
+        await new Promise((resolveDelay) => setTimeout(resolveDelay, 15));
+        inFlight -= 1;
+        if (args[0] === "--version") return "bubblewrap 0.8.0";
+        if (args[0] === "--help")
+          return command === "/usr/bin/setpriv"
+            ? "--seccomp-filter"
+            : "--seccomp --disable-userns --assert-userns-disabled";
+        return "probe-ok";
+      },
+      readFile: async (path) =>
+        path.endsWith("cgroup.controllers")
+          ? "cpu memory pids"
+          : "kill trap errno",
+    });
+    expect(maxInFlight).toBeGreaterThanOrEqual(4);
+  });
+
   it("records the production broker channel when the composition provides it", async () => {
     const result = await probeLinuxBwrap({
       platform: "linux",
