@@ -57,7 +57,7 @@ export type WorkspaceVerifyAgentRunner = (input: {
   readonly timeoutMs: number;
 }) => Promise<WorkspaceVerifyAgentResult | null>;
 
-const MAX_VERIFIER_TURNS = 8;
+export const MAX_VERIFIER_TURNS = 24;
 const MAX_READ_BYTES = 32_768;
 const MAX_LIST_ENTRIES = 200;
 const MAX_TOOL_OUTPUT_CHARS = 8_000;
@@ -336,6 +336,13 @@ export const makeWorkspaceVerifyAgentRunner = (
         };
       }
 
+      if (turn === MAX_VERIFIER_TURNS - 2) {
+        items.push({
+          _tag: "Message",
+          role: "user",
+          text: "Turn budget is nearly exhausted. Call `conclude_verification` now with your verdict (`Pass`, `Fail`, or `Unknown`) based on the checks you already executed.",
+        });
+      }
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), remainingMs);
       const turnId = parse(ProviderTurnId)(
@@ -372,7 +379,7 @@ export const makeWorkspaceVerifyAgentRunner = (
         inputItems: items,
         toolDefinitions: VERIFIER_TOOL_DEFINITIONS,
         outputContractRef: "tool-invocation-v1",
-        budget: { maxOutputTokens: 2048 },
+        budget: { maxOutputTokens: 4096 },
         cacheHints: [{ cacheClass: "Stable" }],
       };
 

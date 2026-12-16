@@ -397,14 +397,18 @@ describe("Live dogfooding UX fixes", () => {
       index: 1,
       align: "end",
     });
-    expect(latestVirtuosoProps?.atBottomThreshold).toBeGreaterThanOrEqual(48);
+    expect(latestVirtuosoProps?.atBottomThreshold).toBeGreaterThanOrEqual(96);
 
     // Ctrl+Shift+F opens chat search with type="text" (no duplicate native clear button) and renders an empty state on 0 matches
     fireEvent.keyDown(window, { key: "f", ctrlKey: true, shiftKey: true });
     const searchInput = await screen.findByPlaceholderText(/filter messages/i);
     expect((searchInput as HTMLInputElement).type).toBe("text");
     fireEvent.change(searchInput, { target: { value: "no-such-phrase-xyz" } });
-    expect(await screen.findByTestId("conversation-search-empty")).toBeTruthy();
+    const emptyEl = await screen.findByTestId("conversation-search-empty");
+    expect(emptyEl).toBeTruthy();
+    // Clicking Close search inside empty state closes the search bar completely
+    fireEvent.click(emptyEl.querySelector("button") as HTMLButtonElement);
+    expect(screen.queryByPlaceholderText(/filter messages/i)).toBeNull();
   });
 
   it("formats truncated JSON approval previews, MergeChild control approvals, RuntimeSafetyEnvelope summaries, CJK mono fallback, and split-mode inspector state", () => {

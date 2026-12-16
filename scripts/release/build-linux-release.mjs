@@ -16,6 +16,7 @@ import { resolveAndInstallNode } from "./build-linux-release-node.mjs";
 import { generateCycloneDxSbom } from "./generate-sbom.mjs";
 
 const {
+  chmodSync,
   copyFileSync,
   cpSync,
   existsSync,
@@ -281,6 +282,23 @@ export function verifyLinks(bundle) {
 const failResidue = (msg) => {
   throw new Error(`Release bundle residue: ${msg}`);
 };
+
+export function normalizeBundlePermissions(rootDir) {
+  const walk = (entryPath) => {
+    const info = lstatSync(entryPath);
+    if (info.isSymbolicLink()) return;
+    if (info.isDirectory()) {
+      chmodSync(entryPath, (info.mode | 0o555) & ~0o022);
+      for (const child of readdirSync(entryPath)) {
+        walk(join(entryPath, child));
+      }
+      return;
+    }
+    const execBit = (info.mode & 0o100) !== 0 ? 0o111 : 0;
+    chmodSync(entryPath, (info.mode | 0o444 | execBit) & ~0o022);
+  };
+  walk(rootDir);
+}
 
 export function assertReleaseBundleClean(bundle) {
   if (existsSync(join(bundle, "apps/single-workspace/src/main.ts"))) {
@@ -657,6 +675,7 @@ export async function packageRelease(options) {
       writeJson(join(bundle, "RELEASE_MANIFEST.json"), manifest);
       assertReleaseBundleStructure(bundle);
       assertReleaseBundleClean(bundle);
+      normalizeBundlePermissions(bundle);
 
       const archiveFilename = `${base}.tar.gz`;
       const archivePath = join(options.output, archiveFilename);

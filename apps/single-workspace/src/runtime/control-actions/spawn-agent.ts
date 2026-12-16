@@ -9,11 +9,15 @@ import {
   type ExecutionSettlement,
   parse,
   READ_ONLY_SUBAGENT_MOUNT_ACCESS,
+  readOnlySubagentSettlementEntryKey,
   SessionId,
+  settlementFingerprint,
+  specialistSettlementEntryKey,
   validateReadOnlySubagentSpec,
 } from "@arbor/domain";
 import type {
   ClockService,
+  InboxProjectionStoreService,
   SessionRepositoryService,
   TransactionPortService,
   WorkspaceRepositoryService,
@@ -35,6 +39,9 @@ export interface SpawnAgentActionDependencies {
   readonly workspaces: WorkspaceRepositoryService;
   readonly sessions: Pick<SessionRepositoryService, "listEntries"> &
     Partial<Pick<SessionRepositoryService, "listRecentEntries">>;
+  readonly inbox?: Partial<
+    Pick<InboxProjectionStoreService, "admitUpsert" | "markConsumed">
+  >;
   readonly runSubagentExecution?: (
     executionId: ExecutionId,
   ) => Effect.Effect<ExecutionSettlement | null, unknown>;
@@ -327,6 +334,45 @@ export const spawnAgentHandler = (
       }
 
       const settlement = runOutcome.settlement;
+      // Synchronous spawn_agent delivers the subagent output directly into the
+      // parent execution's tool observation. Pre-mark the specialist settlement
+      // inbox keys as consumed so workflow-signal-consumer's ON CONFLICT DO
+      // NOTHING never triggers a redundant phantom InboxEpisode wakeup.
+      if (
+        settlement !== null &&
+        dependencies.inbox?.admitUpsert !== undefined &&
+        dependencies.inbox.markConsumed !== undefined
+      ) {
+        const admitUpsert = dependencies.inbox.admitUpsert;
+        const markConsumed = dependencies.inbox.markConsumed;
+        const fingerprint = settlementFingerprint(settlement);
+        const now = yield* dependencies.clock.now();
+        const summary = `Specialist ${executionId} settled ${settlement._tag}`;
+        const keys = [
+          specialistSettlementEntryKey(executionId, fingerprint),
+          readOnlySubagentSettlementEntryKey(executionId, fingerprint),
+        ];
+        yield* Effect.match(
+          dependencies.tx.transact(
+            Effect.forEach(keys, (entryKey) =>
+              Effect.gen(function* () {
+                yield* admitUpsert({
+                  recipientWorkspaceId: execution.workspaceId,
+                  entryKey,
+                  kind: "SpecialistSettled",
+                  summary,
+                  admittedAt: now,
+                });
+                yield* markConsumed(execution.workspaceId, entryKey);
+              }),
+            ),
+          ),
+          {
+            onFailure: () => undefined,
+            onSuccess: () => undefined,
+          },
+        );
+      }
       return observation(
         JSON.stringify({
           ok: settlement?._tag === "Completed",

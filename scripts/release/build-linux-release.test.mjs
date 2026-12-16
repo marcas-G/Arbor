@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import {
+  chmodSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -26,6 +28,7 @@ import {
   deployWorkspaceProd,
   loadL3QualificationSummary,
   NODE_VERSION,
+  normalizeBundlePermissions,
   PROVENANCE_FILES,
   parseArgs,
   parseNodeShasums,
@@ -734,5 +737,30 @@ test("deployWorkspaceProd falls back to --prefer-offline only on ERR_PNPM_NO_OFF
       /ERR_PNPM_OUTDATED_LOCKFILE/u,
     );
     assert.equal(fatalCalls.length, 1);
+  });
+});
+
+test("normalizeBundlePermissions ensures non-root readable files and executable binaries", () => {
+  withTempDir((dir) => {
+    const bundle = join(dir, "bundle");
+    const sub = join(bundle, "apps/single-workspace");
+    mkdirSync(sub, { recursive: true });
+    chmodSync(sub, 0o700);
+
+    const lockFile = join(sub, "pnpm-lock.yaml");
+    writeFileSync(lockFile, "lockfileVersion: '9.0'\n", "utf8");
+    chmodSync(lockFile, 0o600);
+
+    const binDir = join(bundle, "bin");
+    mkdirSync(binDir, { recursive: true });
+    const binFile = join(binDir, "arbor");
+    writeFileSync(binFile, "#!/usr/bin/env bash\n", "utf8");
+    chmodSync(binFile, 0o700);
+
+    normalizeBundlePermissions(bundle);
+
+    assert.equal(statSync(sub).mode & 0o777, 0o755);
+    assert.equal(statSync(lockFile).mode & 0o777, 0o644);
+    assert.equal(statSync(binFile).mode & 0o777, 0o755);
   });
 });

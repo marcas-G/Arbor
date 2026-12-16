@@ -227,6 +227,7 @@ describe("Wave 2B: spawn_agent execution, Plan authorization, read-only defense,
       sessionId: string;
       mission: string;
     }> = [];
+    const consumedInboxKeys: string[] = [];
     const handler = spawnAgentHandler({
       gateway: {
         execute: (cmd: { commandId: CommandId; payload: unknown }) =>
@@ -281,6 +282,13 @@ describe("Wave 2B: spawn_agent execution, Plan authorization, read-only defense,
           _tag: "Completed" as const,
           result: { _tag: "SubagentCompleted" as const, executionId },
         }),
+      inbox: {
+        admitUpsert: () => Effect.void,
+        markConsumed: (_wsId, entryKey) =>
+          Effect.sync(() => {
+            consumedInboxKeys.push(entryKey);
+          }),
+      },
     });
 
     const invoke = (mission: string, exec = parentExecution) =>
@@ -329,6 +337,14 @@ describe("Wave 2B: spawn_agent execution, Plan authorization, read-only defense,
       expect(parsed.status).toBe("Completed");
       expect(parsed.executionId).toBe(admitted[0]?.executionId);
       expect(parsed.output).toContain("zero security issues found.");
+      // Synchronous spawn_agent pre-consumes specialist settlement keys so no redundant phantom wake fires
+      expect(
+        consumedInboxKeys.some(
+          (k) =>
+            k.startsWith(`spc:${parsed.executionId}:`) ||
+            k.startsWith(`sub:${parsed.executionId}:`),
+        ),
+      ).toBe(true);
     }
 
     // Legacy directive handler also mints distinct executionIds on repeat calls.

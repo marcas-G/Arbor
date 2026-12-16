@@ -58,7 +58,7 @@ function ConversationListHeader({
 }
 
 function ConversationListFooter() {
-  return <div className="pb-12" aria-hidden="true" />;
+  return <div className="pb-3" aria-hidden="true" />;
 }
 
 export function ConversationTab({
@@ -249,6 +249,7 @@ export function ConversationTab({
   const totalPendingCount = pendingInboxCount + clarifications.length;
   const {
     virtuosoRef,
+    containerRef,
     atBottom,
     scrollToBottom,
     pinToBottom,
@@ -533,14 +534,17 @@ export function ConversationTab({
             variant="quiet"
             onClick={() => {
               setSearchQuery("");
-              searchInputRef.current?.focus();
+              setSearchOpen(false);
             }}
           >
             {t("studio.chatSearchClose")}
           </Button>
         </div>
       ) : (
-        <div className="relative flex min-h-24 flex-1 flex-col">
+        <div
+          ref={containerRef}
+          className="relative flex min-h-24 flex-1 flex-col"
+        >
           <Virtuoso
             key={workspaceId}
             ref={virtuosoRef}
@@ -554,7 +558,7 @@ export function ConversationTab({
               align: "end",
             }}
             alignToBottom
-            atBottomThreshold={72}
+            atBottomThreshold={112}
             followOutput={followOutput}
             atBottomStateChange={onAtBottomStateChange}
             increaseViewportBy={{ top: 600, bottom: 600 }}
