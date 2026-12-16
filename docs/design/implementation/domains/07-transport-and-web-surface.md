@@ -1,6 +1,6 @@
 # Domain Contract 07 — Dual-Plane Transport & Web Workbench Surface
 
-**Version:** 2.0
+**Version:** 3.0
 **Owner:** `03-detailed-implementation-design.md` §8
 **Replaces historical fragments:** `P10/01..07`, `P12/10`, `P13/01..06`, `P14/04..05`
 
@@ -24,7 +24,7 @@ All HTTP and WebSocket routes enforce strict `Host`, `Origin`, and `Sec-Fetch-Si
      - `/api/v1/workspaces/:workspaceId/mentions`, `/api/v1/workspaces/:workspaceId/customizations`, and `/api/v1/settings/notifications` (and governed `/host-workspace/*` & `/host-config/notifications` web bindings) — read-only workspace `@` mention search, discovered skills/commands catalog, and opt-in notification webhook settings;
      - `/api/v1/workspaces/:workspaceId/attachments/upload`, `/api/v1/workspaces/:workspaceId/files/{tree,read,write,download,archive}`, and `/api/v1/settings/finops` (and governed `/host-workspace/attachments/upload`, `/host-workspace/files/*`, `/host-config/finops` web bindings) — boundary-confined attachment upload, workspace file browsing/download/archive, and configurable token/USD FinOps budget caps;
      - `/api/v1/settings/{mcp,plugins,hooks}` and `/api/v1/workspaces/:workspaceId/{code-intelligence,background-processes,terminal}` (and governed `/host-config/{mcp,plugins,hooks}` & `/host-workspace/{code-intelligence,background-processes,terminal}` web bindings) — MCP server & plugin bundle management, deterministic lifecycle hooks, AST/LSP code intelligence queries, managed background processes, and interactive workspace terminal execution;
-     - `/api/v1/settings/{routing,ollama,schedules,memory,migrate}` and `/api/v1/workspaces/:workspaceId/{global-search,checkpoints,ide-bridge,git-pr,arena,evals}` (and governed `/host-config/{routing,ollama,schedules,memory,migrate}` & `/host-workspace/{global-search,checkpoints,ide-bridge,git-pr,arena,evals}` web bindings) — global cross-entity search (`Cmd+K`), step checkpoints & branching, IDE companion bridge, project memory (`/learn`) & external config migration, role-based model routing & Ollama discovery, cron schedules, Git/PR automation, Best-of-N Arena, Prompt Inspector, and Eval Harness execution.
+     - `/api/v1/settings/{routing,dreaming,ollama,schedules,migrate}` and `/api/v1/workspaces/:workspaceId/{memory,memory/dream,blobs/:blobId,global-search,checkpoints,ide-bridge,git-pr,arena,evals}` (and governed `/host-config/{routing,dreaming,ollama,schedules,migrate}` & `/host-workspace/{memory,blobs,global-search,checkpoints,ide-bridge,git-pr,arena,evals}` web bindings) — role-based model routing (`Planner` / `Executor` / `Dreaming` / `Compaction` / `IndependentVerifier`), Dreaming guardrails toggle & limits, Workspace Memory panel read/edit/delete (`${ARBOR_DATA_DIR}/workspace-memory/<wsId>/` + read-only `WorkingNotes`), manual Dreaming trigger (`TriggerWorkspaceDream`), full `.blobs` inspection for offloaded large outputs, global cross-entity search (`Cmd+K`), step checkpoints & branching, IDE companion bridge, external config migration, Ollama discovery, cron schedules, Git/PR automation, Best-of-N Arena, Prompt Inspector, and Eval Harness execution.
    - Any `/api/v1/*` convenience route that mutates canonical domain state (e.g., permission mode, sealing, replacement work, directory rebind) **must delegate internally to `CommandGateway`**, never writing SQLite domain tables directly.
 
 ---
@@ -38,8 +38,11 @@ All HTTP and WebSocket routes enforce strict `Host`, `Origin`, and `Sec-Fetch-Si
    - Network timeouts or uncertain responses enter `retry-locked`, freezing all form inputs so retrying re-sends the exact original `commandId` and payload unless the user explicitly clicks “Abandon & Refill” after refreshing view state.
 3. **Workbench Surface & Governance Hierarchy**:
    - `CreateProject` navigates directly to `/p/:projectId` (Root Workbench);
-   - **Conversation tab** renders clean GFM Markdown human/assistant turns; **Transcript tab** renders incrementally paginated structured tool/control timelines;
-   - **Inline Transparent Approval Card** displays unredacted `command`, `cwd`, and target (masking secrets only) with 3 actions: *Approve Once*, *Remember for Workspace*, *Reject with Feedback*;
+   - **Conversation tab** renders clean GFM Markdown human/assistant turns alongside collapsible Planner micro-instruction & Executor tool cards (displaying deterministic previews for `> 4 KiB` outputs with one-click full `.blobs` expansion); **Transcript tab** renders incrementally paginated structured timelines;
+   - **Collapsible Workspace Memory Panel** displays read-only session `WorkingNotes`, full view/edit/delete management of `${ARBOR_DATA_DIR}/workspace-memory/<wsId>/` (`MEMORY.md` index + topic `.md` files), last Dreaming status, and a manual **"Consolidate Memory Now"** trigger;
+   - **Settings Extensions** expose the Dreaming auto-consolidation toggle & four-guardrail parameters (idle minutes, daily max runs per workspace, FinOps linkage) plus optional per-role model selectors (`Planner`, `Executor`, `Dreaming`);
+   - **Workspace Tree Status** renders `SUSPENDED_WAIT_EXTERNAL` as a calm non-alert waiting badge without emitting a human Attention red dot;
+   - **Inline Transparent Approval Card** displays unredacted `command`, `cwd`, and target (masking secrets only) with 3 actions: *Approve Once* (resuming WarmMainExecutor in-place), *Remember for Workspace*, *Reject with Feedback* (returning feedback to Planner);
    - Lightweight confirmations (Stop, Bypass opt-in, Archive) use centered `Dialog`; rich governance workflows (natural-language Steer, Diff + Verifier log Acceptance, Workspace Permissions) use right-hand `Sheet` drawers;
    - Self-healing cards cover all 4 blocking states: Linux sandbox repair, `OutcomeUnknown` disposition, Provider/network in-place retry, and `SealedReadOnly` / `LegacyUnknown` recovery.
 4. **Dual-Theme & Bilingual (`zh-CN` / `en`) Accessibility**:

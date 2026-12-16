@@ -1,19 +1,19 @@
-# Arbor Implementation Contracts Index (v2.0)
+# Arbor Implementation Contracts Index (v3.0)
 
-本目录存放从属于 [03-detailed-implementation-design.md](../03-detailed-implementation-design.md)（v2.0）的细化实现子契约。
+本目录存放从属于 [03-detailed-implementation-design.md](../03-detailed-implementation-design.md)（v3.0）的细化实现子契约。
 
 ## 1. 当前生效的领域子契约（Single Source of Truth）
 
-自设计链 `v2.0` 起，所有当前生效的实现子契约统一按**领域职责模块**归口于 [`domains/`](domains/) 下，彻底取代过去按开发时间线切碎的阶段性补丁文档：
+自设计链 `v2.0` 归并重组并于 `v3.0` 升级为双大模型 Semantic-CPU 与两层 Dreaming 记忆架构起，所有当前生效的实现子契约统一按**领域职责模块**归口于 [`domains/`](domains/) 下：
 
 1. [domains/01-workspace-and-isolation.md](domains/01-workspace-and-isolation.md) — **项目目录绑定、工作区物理隔离环境（`git worktree`/快照副本）与变更集交付合并**
-2. [domains/02-work-verification-acceptance.md](domains/02-work-verification-acceptance.md) — **任务契约、自然语言纠偏、不升版本号原位恢复、分级防篡改验证与原子验收**
-3. [domains/03-permissions-sandbox-network.md](domains/03-permissions-sandbox-network.md) — **双轴两层权限引擎、`Plan/Ask/Bypass`、Linux `bwrap` 沙箱、Network V2 与本机预览网关**
-4. [domains/04-conversation-context-runtime.md](domains/04-conversation-context-runtime.md) — **根对话只读探索、5 类 `TurnProfile`、按 Token 预算保真压缩与 `WorkspaceKnowledgeView`**
-5. [domains/05-tools-and-providers.md](domains/05-tools-and-providers.md) — **12 内置工具契约、`net:read` 与 `shell@3` 语义、四大原生 Provider 适配与热管理**
-6. [domains/06-persistence-recovery-ops.md](domains/06-persistence-recovery-ops.md) — **单写者 SQLite 基线（Schema 59+）、`OutcomeUnknown` 裁决、只读封存、自动一致性备份升级与 CLI**
-7. [domains/07-transport-and-web-surface.md](domains/07-transport-and-web-surface.md) — **`/commands` + `/views/:view` + `/api/v1/*` 双面传输边界、幂等提交锁、双主题与中英双语工作台**
-8. [domains/08-inter-workspace-protocol.md](domains/08-inter-workspace-protocol.md) — **工作区严格树形 W2W v1 通信协议（4 下行 + 3 上行）、单一顺序化唤醒管线与 2B 控制工具面**
+2. [domains/02-work-verification-acceptance.md](domains/02-work-verification-acceptance.md) — **任务契约、自然语言纠偏、不升版本号原位恢复、零共享分级防篡改验证与原子验收**
+3. [domains/03-permissions-sandbox-network.md](domains/03-permissions-sandbox-network.md) — **双轴两层权限引擎、`shell@3` 全屏障与轻量审计溯源、Linux `bwrap` 沙箱、Network V2 与本机预览网关**
+4. [domains/04-conversation-context-runtime.md](domains/04-conversation-context-runtime.md) — **双大模型 Semantic-CPU（Planner × 常驻热缓存主 Executor × 受控模式）、四段前缀缓存、两层记忆与四道护栏后台 Dreaming**
+5. [domains/05-tools-and-providers.md](domains/05-tools-and-providers.md) — **Planner/Executor 强类型工具面（含 `transform`/`assert`/`mem`/`wait_external`，下线实时 `memory_write`）、三大原生 Provider 适配与角色分模**
+6. [domains/06-persistence-recovery-ops.md](domains/06-persistence-recovery-ops.md) — **单写者 SQLite Schema 60（真实表对齐 + 8 张内核/整理表 + `cpu_blob_pins`）、两阶段崩溃恢复与含 `workspace-memory/` 自动备份升级**
+7. [domains/07-transport-and-web-surface.md](domains/07-transport-and-web-surface.md) — **`/commands` + `/views/:view` + `/api/v1/*` 双面传输、折叠执行卡片、可折叠记忆面板、Dreaming/分模设置与 `wait_external` 无红点态**
+8. [domains/08-inter-workspace-protocol.md](domains/08-inter-workspace-protocol.md) — **工作区严格树形 W2W v1 协议、`wait_external` 静默等待、五重防 Ping-Pong 与 `frontier_epoch` 防幽灵复活**
 
 命名规范统一见：[00-naming-conventions.md](00-naming-conventions.md)。
 

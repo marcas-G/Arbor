@@ -14,10 +14,10 @@ system contracts.
 
 The frozen design chain owns product and implementation semantics:
 
-- `docs/design/00-problem-goals.md` (v2.0) — purpose, goals and success criteria.
-- `docs/design/01-scenarios.md` (v2.0) — observable end-to-end scenarios.
-- `docs/design/02-system-design.md` (v2.0) — domain semantics and invariants.
-- `docs/design/03-detailed-implementation-design.md` (v2.0) and `docs/design/implementation/domains/*` — executable contracts, ports, persistence, package DAG and transport boundaries.
+- `docs/design/00-problem-goals.md` (v3.0) — purpose, goals and success criteria.
+- `docs/design/01-scenarios.md` (v3.0) — observable end-to-end scenarios.
+- `docs/design/02-system-design.md` (v3.0) — domain semantics and invariants.
+- `docs/design/03-detailed-implementation-design.md` (v3.0) and `docs/design/implementation/domains/*` — executable contracts, ports, persistence, package DAG and transport boundaries.
 
 For the current executable state and release limits, use:
 

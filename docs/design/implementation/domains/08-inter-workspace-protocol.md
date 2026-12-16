@@ -1,6 +1,6 @@
 # Domain Contract 08 — Inter-Workspace Communication Protocol (`W2W v1`)
 
-**Version:** 2.0
+**Version:** 3.0
 **Owner:** `03-detailed-implementation-design.md` §3.2, §4.1
 **Complements:** `domains/01-workspace-and-isolation.md`, `domains/02-work-verification-acceptance.md`, `domains/04-conversation-context-runtime.md`
 
@@ -58,9 +58,29 @@
 
 ---
 
-## 5. 2B 模型控制工具面与历史只读兼容
+## 5. `wait_external` 静默等待、五重防 Ping-Pong 与 `frontier_epoch` 防幽灵复活
+
+1. **`wait_external` 与人类 Attention 队列彻底解耦**：
+   - 父工作区 `Planner` 在派发直接子工作区后可调用原生控制工具 `wait_external`（`watchWorkspaces[]`, `wakePolicy: "ANY" | "ALL"`），同事务提交包回报并将 `cpu_runs.status` 置为 **`SUSPENDED_WAIT_EXTERNAL`**（**不生成人类 Attention 红点、0 空闲 LLM 调用、0 轮询**）；
+   - `wakePolicy = "ALL"` 暂存常规 `Report`/`Deliver` 凑齐后一次唤醒，但任一子工作区发出 `Escalate` 或 `Alert` 立即打破 `ALL` 抢占唤醒以杜绝死锁；
+   - `TreeViewNode` 为 `SUSPENDED_WAIT_EXTERNAL` 呈现柔和无红点的“等待子工作区中”状态。
+2. **五重防 Ping-Pong 死循环铁律**：
+   - 仅当 `senderKind === "ParentWorkspace"` 的子对话结算或子 `Work` 验证 `Pass`（`Deliver`）时单向上行汇报，父消费后绝不自动回发；
+   - `dedup_key = sha256("settlement-report", childWorkspaceId, childJob.messageId)` 在 `inbox_entries` 与 `cpu_irq_queue(UNIQUE(workspace_id, dedup_key))` 双重幂等去重；
+   - 入队载荷 `> 4 KiB` 统一走 `.blobs` 截流 + `cpu_blob_pins(IRQ_PAYLOAD)` + `Previewer`，消费时分配 `t{turn}_irq{seq}.payload`；
+   - 独立验证 `Fail` 留在子工作区内部以 P1 `IRQ` 唤醒返工，绝不上行惊动父工作区；
+   - 同 `(parentWorkspaceId, childWorkspaceId, correlationId)` 连续 `Rework`/`Escalate` 达 `MAX_W2W_ROUNDTRIPS = 5` 熔断转交人类 `Attention`。
+3. **`origin_frontier_epoch` 防幽灵复活与三分支异步中断语义**：
+   - 所有下行委派（`propose_workspace` / `guide_child` / `assign_work`）强制携带父工作区当前 `origin_frontier_epoch` 并在子汇报/交付时原样回带：
+     - **分支 1（等待中收到 `guide_child` 或人类新消息）**：`ConversationResponseEpisode` 干净结算旧挂起 `Execution`（保持 `frontier_epoch` 与草稿/寄存器不变）并由唯一新执行承接，不误杀运行中孙工作区；`WorkEpisode` 走 `SteerWork` 原位唤醒；
+     - **分支 2（等待中人类执行 `ClearRootConversation`）**：单事务递增 `frontier_epoch + 1`、归档旧草稿/寄存器、解 Pin 并复位主 Executor；后续到达的旧纪元子回报检出 `origin_frontier_epoch !== current_frontier_epoch` 时**严禁自动复活旧会话或触发后台 LLM**，仅在收件箱/树中呈现待人工处理；
+     - **分支 3（等待中人类执行撤权 `HumanRevoked`）**：清空失效 `wait_watch_workspaces_json` 转 `ReadmissionHold(HUMAN_REVOKED)`，按单调上限级联停止越权子/孙执行，且在 `hasHumanRevoked(Parent) === true` 时将子 `Alert` 直接透传上浮人类，0 无效模型调用。
+
+---
+
+## 6. 2B 模型控制工具面与历史只读兼容
 
 1. **面向模型的新写控制面收口**：
-   - `RootConversation`、`WorkspaceWork` 与 `WorkspaceInput`（`InboxEpisode`）统一暴露清晰可判别的 W2W 通信工具：`assign_work`、`guide_child`、`review_delivery`、`cancel_child_work`、`escalate`（下行组视场景开放；上行 `escalate` 供子工作区主动上报，在 `RootConversation` 下对 `Root Workspace` 隐藏）。
+   - `Planner`（主对话与主任务）及 `WorkspaceInput` 统一暴露清晰强类型的原生 W2W 控制工具：`propose_workspace`、`assign_work`、`guide_child`、`review_delivery`、`cancel_child_work`、`wait_external`、`escalate`（对 `Root Workspace` 隐藏）。
    - `send_message`、`accept_result`、`produce_deliverable`、`deliver`、`declare_dependency` 与 `resolve_work_blocker` 从面向模型的新写工具目录退休。
-2. **只读历史回放保证**：旧版指令名、事件负载与命令编解码器作为历史兼容与审计只读路径完整保留，不得破坏现有 SQLite Schema 59+ 历史记录。
+2. **只读历史回放保证**：旧版指令名、事件负载与命令编解码器作为历史兼容与审计只读路径完整保留，不得破坏现有 SQLite Schema 59 → 60 历史记录。

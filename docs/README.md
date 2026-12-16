@@ -25,14 +25,14 @@ This index organizes Arbor's documentation by authority and purpose. When a stat
 | [reports/ENGINEERING_HEALTH.md](reports/ENGINEERING_HEALTH.md) | Health metrics, coverage, complexity, and quality-gate baselines |
 | [reports/architecture-audit/README.md](reports/architecture-audit/README.md) | Reproducible architecture complexity audit reports |
 
-## 3. Frozen Normative Design Chain (`v2.0`)
+## 3. Frozen Normative Design Chain (`v3.0`)
 
-`docs/design/**` is manually governed source of truth and verified by `scripts/governance/check-design-chain.mjs` against [`docs/design/v2-baseline-manifest.json`](design/v2-baseline-manifest.json).
+`docs/design/**` is manually governed source of truth and verified by `scripts/governance/check-design-chain.mjs` against [`docs/design/v3-baseline-manifest.json`](design/v3-baseline-manifest.json).
 
 - [00-problem-goals.md](design/00-problem-goals.md) — Purpose, goals, and success criteria
 - [01-scenarios.md](design/01-scenarios.md) — Observable end-to-end scenarios
-- [02-system-design.md](design/02-system-design.md) — Domain semantics, vocabulary, and invariants
-- [03-detailed-implementation-design.md](design/03-detailed-implementation-design.md) — Executable contracts, ports, persistence, package DAG, and convergence items (`CONV-01`–`CONV-06`)
+- [02-system-design.md](design/02-system-design.md) — Domain semantics, Dual-LLM Semantic-CPU architecture, two-tier Dreaming memory, and invariants
+- [03-detailed-implementation-design.md](design/03-detailed-implementation-design.md) — Executable contracts, Schema 60, ports, package DAG, and v3.0 implementation roadmap (`V3-S1`–`V3-S3`)
 - [implementation/README.md](design/implementation/README.md) & [implementation/00-naming-conventions.md](design/implementation/00-naming-conventions.md) — Implementation contract index and canonical naming conventions
 - Domain sub-contracts (`docs/design/implementation/domains/`):
   - [01-workspace-and-isolation.md](design/implementation/domains/01-workspace-and-isolation.md)
@@ -42,8 +42,9 @@ This index organizes Arbor's documentation by authority and purpose. When a stat
   - [05-tools-and-providers.md](design/implementation/domains/05-tools-and-providers.md)
   - [06-persistence-recovery-ops.md](design/implementation/domains/06-persistence-recovery-ops.md)
   - [07-transport-and-web-surface.md](design/implementation/domains/07-transport-and-web-surface.md)
+  - [08-inter-workspace-protocol.md](design/implementation/domains/08-inter-workspace-protocol.md)
 
-> **Historical archives:** Prior pre-`v2.0` phase archives (`P1`–`P17`, `MAC`), proposals, verification reports, and planning records are preserved in git history (tag `v0.1.0`) and superseded by the `v2.0` design chain above.
+> **Historical archives:** Prior pre-`v2.0` phase archives (`P1`–`P17`, `MAC`), proposals, verification reports, and planning records are preserved in git history (tag `v0.1.0`) and superseded by the `v3.0` design chain above.
 
 ## 4. Engineering Practices (`docs/engineering/`)
 
@@ -61,8 +62,10 @@ This index organizes Arbor's documentation by authority and purpose. When a stat
 ## 5. Accepted Decisions (`docs/decisions/`)
 
 - [`docs/decisions/`](decisions/) — Active current-cycle governance decision records:
+  - [`2026-12-16-arbor-v3-dual-llm-semantic-cpu-and-memory.md`](decisions/2026-12-16-arbor-v3-dual-llm-semantic-cpu-and-memory.md) — `v3.0` Dual-LLM Semantic-CPU & Two-Tier Dreaming Memory decision (SHA-256 pinned by `docs/design/v3-baseline-manifest.json`)
+  - [`2026-12-08-drp-6-httponly-session-cookie-and-auth-fix.md`](decisions/2026-12-08-drp-6-httponly-session-cookie-and-auth-fix.md) — `DRP-6` HttpOnly session cookie & auth fixes
   - [`2026-12-02-r1-01-r1-02-design-gap-resolution.md`](decisions/2026-12-02-r1-01-r1-02-design-gap-resolution.md) — `R1-01` (`del_`) & `R1-02` (`backup.json`) design-gap resolution
-  - [`2026-12-01-design-v2-convergence.md`](decisions/2026-12-01-design-v2-convergence.md) — `v2.0` design-chain convergence decision (SHA-256 pinned by `docs/design/v2-baseline-manifest.json`)
+  - [`2026-12-01-design-v2-convergence.md`](decisions/2026-12-01-design-v2-convergence.md) — Historical `v2.0` design-chain convergence decision
   - [`2026-11-29-v1-backend-product-decisions.md`](decisions/2026-11-29-v1-backend-product-decisions.md) — Backend `v1` product decisions
   - [`2026-11-29-v1-frontend-product-decisions.md`](decisions/2026-11-29-v1-frontend-product-decisions.md) — Frontend `v1` product decisions
 

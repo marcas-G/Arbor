@@ -1,10 +1,10 @@
 # Arbor Detailed Implementation Design
 
-**Version:** 2.0
-**Status:** FROZEN — Unified v2.0 Executable Contracts, Package DAG, Persistence & Transport Specification
-**Date:** 2026-12-01
-**Depends on:** `Arbor System Design Specification v2.0`
-**Owns:** 包拓扑与依赖矩阵、领域类型与状态机契约、应用命令与纯权限解析器签名、工具运行态与 5 类 TurnProfile、Linux 原生沙箱与网络 V2 协议、上下文编译与四大原生 Provider 接口、单机 SQLite 基线与备份恢复矩阵、双面 HTTP/WS 传输与 Web 工作台契约、代码收敛路线图
+**Version:** 3.0
+**Status:** FROZEN — Unified v3.0 Executable Contracts (Dual-LLM Semantic-CPU, Schema 60, Two-Tier Dreaming Memory, Package DAG & Transport Specification)
+**Date:** 2026-12-16
+**Depends on:** `Arbor System Design Specification v3.0`
+**Owns:** 包拓扑与依赖矩阵、双大模型 Semantic-CPU 领域类型与状态机契约、应用命令与纯权限解析器签名、Planner × Warm Executor 工具面与 0-AI 算子、Linux 原生沙箱与网络 V2 协议、四段前缀缓存与现网三大原生 Provider 接口、单机 SQLite Schema 60 基线与两阶段恢复/备份矩阵、两层记忆与四道护栏后台 Dreaming、双面 HTTP/WS 传输与 Web 工作台契约、v3.0 分阶段落地路线图
 **Does not own:** 顶层产品使命（`00`）、用户可感知端到端场景（`01`）、高层领域哲学（`02`）
 
 ---
@@ -18,11 +18,11 @@
 | [01-workspace-and-isolation.md](implementation/domains/01-workspace-and-isolation.md) | 项目真实目录绑定、子工作区 `git worktree`/快照副本隔离环境、变更集交付与范围校验合并 |
 | [02-work-verification-acceptance.md](implementation/domains/02-work-verification-acceptance.md) | `Work` 生命周期、自然语言增量纠偏、原位故障恢复、分级防篡改验证与原子 `AcceptWorkOutcome` |
 | [03-permissions-sandbox-network.md](implementation/domains/03-permissions-sandbox-network.md) | 双轴两层权限引擎、`Plan/Ask/Bypass` + 记住规则、`linux-bwrap`、Network V2 与本机预览网关 |
-| [04-conversation-context-runtime.md](implementation/domains/04-conversation-context-runtime.md) | 全工作区（Root + Child）统一对话执行、5 类 `TurnProfile`、按 Token 预算保真压缩与确定性 `WorkspaceKnowledgeView` |
-| [05-tools-and-providers.md](implementation/domains/05-tools-and-providers.md) | 12 内置工具精确 Schema 与副作用分类、`net:read` 绑定、四大原生 Provider 与热管理 |
-| [06-persistence-recovery-ops.md](implementation/domains/06-persistence-recovery-ops.md) | 单写者 SQLite 基线（Schema 59+）、`OutcomeUnknown` 人工裁决、只读封存、自动备份升级与 CLI |
-| [07-transport-and-web-surface.md](implementation/domains/07-transport-and-web-surface.md) | `/commands` + `/views/:view` + `/api/v1/*` 双面传输分工、幂等提交锁、双主题与中英双语工作台 |
-| [08-inter-workspace-protocol.md](implementation/domains/08-inter-workspace-protocol.md) | 工作区严格树形 W2W v1 通信协议（4 下行 + 3 上行）、单一顺序化入箱唤醒管线与 2B 控制工具面 |
+| [04-conversation-context-runtime.md](implementation/domains/04-conversation-context-runtime.md) | 双大模型 Semantic-CPU（Planner × 常驻热缓存主 Executor × 并行只读/纯提炼模式）、四段前缀缓存、两层记忆与四道护栏后台 Dreaming |
+| [05-tools-and-providers.md](implementation/domains/05-tools-and-providers.md) | Planner 与 Executor 强类型工具面（含 `transform`/`assert`/`mem`/`wait_external`，下线实时 `memory_write`）、`shell@3` 全屏障与现网三大原生 Provider 适配 + 角色分模 |
+| [06-persistence-recovery-ops.md](implementation/domains/06-persistence-recovery-ops.md) | 单写者 SQLite Schema 60（对齐真实表与主键 + 8 张内核/整理表 + `cpu_blob_pins`）、两阶段崩溃恢复与全局 Tool-Pairing 闭合、含 `workspace-memory/` 自动备份升级 |
+| [07-transport-and-web-surface.md](implementation/domains/07-transport-and-web-surface.md) | `/commands` + `/views/:view` + `/api/v1/*` 双面传输、Planner/Executor 折叠卡片与 Blob 查看、工作区可折叠记忆面板、Dreaming/分模设置与 `wait_external` 无红点态 |
+| [08-inter-workspace-protocol.md](implementation/domains/08-inter-workspace-protocol.md) | 工作区严格树形 W2W v1 协议、`wait_external` 静默等待（与人类 Attention 解耦）、五重防 Ping-Pong 与 `frontier_epoch` 防幽灵复活 |
 
 > **历史档案说明**：`docs/design/implementation/{MAC,P1..P17}/` 作为早期分阶段建设的历史溯源档案只读保留，不再作为新增开发的当前规范依据；若历史阶段文档与本文或上述 8 份领域子契约冲突，一律以本文为准。
 
@@ -40,18 +40,18 @@
 | `packages/ports` | `domain` | 仓储、沙箱、工具、Provider、投影与时钟/事务端口接口定义 |
 | `packages/application` | `domain`, `ports` | 应用命令处理器、`CommandGateway`、纯权限决策器（`AuthorityResolver`，`R = never`） |
 | `packages/model-context` | `domain`, `ports` | `TurnProfileResolver`、按 Token 预算组装上下文与摘要检查点选择（`!-> tool-runtime`） |
-| `packages/agent-runtime` | `domain`, `ports`, `application`, `model-context` | 统一 Agent Loop 驱动、决策阶段编排、控制动作解码与分派 |
-| `packages/execution-runtime` | `domain`, `ports`, `application`, `agent-runtime` | 工作区单活跃主 `Execution` 调度器、确定性等待唤醒与恢复编排 |
-| `packages/provider-runtime` | `ports` | 模型流式调用、无副作用瞬断重试、结构化输出解码与错误归一 |
-| `packages/tool-runtime` | `domain`, `ports` | 12 内置工具目录、双轴权限复核、风险分类、审批消费、沙箱调用与结算 |
-| `packages/projection-runtime` | `domain`, `ports` | 只读视图投影、`Attention` 聚合、`WorkspaceKnowledgeView`（**严禁决定权限**） |
+| `packages/agent-runtime` | `domain`, `ports`, `application`, `model-context` | 双大模型 Semantic-CPU 驱动（Planner 控制循环 × 常驻热缓存主 Executor × 并行只读/纯提炼模式）、6 算子 `transform`、`assert`、原位审批恢复与两阶段崩溃恢复 |
+| `packages/execution-runtime` | `domain`, `ports`, `application`, `agent-runtime` | 工作区单活跃主 `Execution` 调度器、`wait_external` 静默等待唤醒、四道护栏后台 Dreaming 调度与启动恢复编排 |
+| `packages/provider-runtime` | `ports` | 模型流式调用、透传 `cacheBreakpoint`/`responseSchemaJson`/`toolChoice`、无副作用瞬断重试与错误归一 |
+| `packages/tool-runtime` | `domain`, `ports` | 内置强类型工具目录（含 `ShellRiskClassifierPort` 导出，下线实时 `memory_write`）、双轴权限复核、审批消费、4 KiB Blob 截流与沙箱调用 |
+| `packages/projection-runtime` | `domain`, `ports` | 只读视图投影、`Attention` 聚合、`WorkspaceKnowledgeView`、草稿本/长期记忆/静默等待态只读投影（**严禁决定权限**） |
 | `packages/api-contracts` | `domain` | 基于 `effect/Schema` 的前后端共享 DTO、命令载荷与双语结构化错误码目录 |
-| `adapters/persistence-sqlite` | `domain`, `ports` | 单机 SQLite 仓储、事务、迁移与事件日志实现 |
-| `adapters/blob-local` | `domain`, `ports` | `${ARBOR_DATA_DIR}/.blobs` 原子文件存储与 SHA-256 完整性校验 |
-| `adapters/environment-resolver-local` | `domain`, `ports` | 本地项目目录、Git worktree 与快照指纹解析 |
+| `adapters/persistence-sqlite` | `domain`, `ports` | 单机 SQLite Schema 60 仓储、事务、迁移、`cpu_*` & `workspace_dream_runs` 实现与事件日志 |
+| `adapters/blob-local` | `domain`, `ports` | `${ARBOR_DATA_DIR}/.blobs` 原子文件存储、`cpu_blob_pins` 防 GC 守卫与 SHA-256 完整性校验 |
+| `adapters/environment-resolver-local` | `domain`, `ports` | 本地项目目录、Git worktree、快照指纹与 `${ARBOR_DATA_DIR}/workspace-memory/` 路径解析 |
 | `adapters/sandbox-native-posix` | `domain`, `ports` | Linux `bubblewrap` + `systemd` 用户单元 + `libseccomp` 进程隔离执行器 |
 | `adapters/sandbox-local` | `domain`, `ports` | 受控文件系统挂载边界校验、子工作区副本与独立验证临时副本拷贝/清理 |
-| `adapters/provider-{openai,openai-responses,anthropic,gemini}` | `domain`, `ports` | 四大生产原生模型协议适配器 |
+| `adapters/provider-{openai-responses,anthropic,gemini}` | `domain`, `ports` | 现网三大生产原生模型协议适配器（Anthropic 4 断点分配器、OpenAI Responses `text.format`、Gemini `responseSchema`；已下线旧 `provider-openai` Chat Completions） |
 | `adapters/secret-{file,env}` | `domain`, `ports` | `0600` 本机私有凭据文件与受控环境变量读取 |
 | `adapters/worker-local` | `domain`, `ports` | 本机进程内执行工作器 |
 | `apps/single-workspace` | 生产所需内部包与生产适配器 | 守护进程组合根、`/commands` + `/views` + `/api/v1/*` 传输层、网络代理与预览网关（**严禁依赖 `provider-fake`、`provider-testecho` 或测试裸跑端口**） |
@@ -115,7 +115,7 @@ export interface SealedWorkMetadata {
   - 纯方法建议/调试提示（`DirectionGuidance`）以及环境/模型故障恢复（`RetryWorkExecution`）**保持 `WorkRevision` 不变**，不作废当前修订上已生成的 `Deliverable` 与 `Verification`；
   - 一旦标记 `sealedMetadata != null`（`SealedReadOnly`），一切推进执行或产生外部副作用的命令一律返回 `work/sealed-read-only`。
 
-### 2.4 `Execution` 绑定模型（`ExecutionEpisodeBinding`）
+### 2.4 `Execution` 绑定与双大模型 Semantic-CPU 领域契约（`packages/domain/src/semantic-cpu/`，`R = never`）
 
 ```ts
 export type ExecutionEpisodeBinding =
@@ -126,7 +126,7 @@ export type ExecutionEpisodeBinding =
       readonly _tag: "ExecutionBoundAgentBinding";
       readonly hostWorkspaceId: WorkspaceId;
       readonly role:
-        | { readonly _tag: "ReadOnlySubagent"; readonly parentExecutionId: ExecutionId }
+        | { readonly _tag: "ReadOnlySubagent"; readonly parentExecutionId: ExecutionId } // 向后兼容解码；v3.0 统一由 Executor ParallelReadOnly 模式承接
         | {
             readonly _tag: "IndependentVerifier";
             readonly verificationId: VerificationId;
@@ -135,9 +135,27 @@ export type ExecutionEpisodeBinding =
             readonly profile: "Standard" | "FastCheck";
           };
     };
+
+export type ExecutorDispatchMode =
+  | "WarmMain"          // 常驻热缓存主 Executor（读/写/shell/transform/assert，串行屏障）
+  | "ParallelReadOnly"  // 并行只读调研 Executor（0 写、0 shell、不碰草稿本，统一取代 spawn_agent）
+  | "PureExtract";      // 0 工具无历史纯净提炼 Executor（统一取代 compute）
+
+export type EffectClass = "READ_ONLY" | "IDEMPOTENT" | "SIDE_EFFECT";
+export type TrustLevel = "CONTROL" | "UNTRUSTED_DATA";
+export type CanonicalRegRef = `t${number}_p${number}.${string}` | `t${number}_irq${number}.${string}`;
+
+export interface RegisterAuditMeta {
+  readonly kind: string;
+  readonly sizeBytes: number;
+  readonly trustLevel: TrustLevel;
+  readonly sourceKind: string;
+  readonly externalTainted: boolean; // 单调 OR 传播用于全链路审计与防权限篡改（Ask 不额外弹窗）
+  readonly originTag?: string;
+}
 ```
 
-- **单活跃主执行约束**：同一 `Workspace` 任一时刻至多存在一个活跃的 `ConversationResponseEpisode | WorkEpisode | InboxEpisode`。`ReadOnlySubagent` 与 `IndependentVerifier` 运行于只读视图或独立验证副本上，不竞争主工作区写锁。
+- **单活跃主执行与单引擎升级约束**：同一 `Workspace` 任一时刻至多存在一个活跃主 `Execution`（`ConversationResponseEpisode | WorkEpisode | InboxEpisode`）。`ConversationResponseEpisode` 与 `WorkEpisode` 统一由单引擎双大模型 Semantic-CPU（`Planner` × `WarmMainExecutor` + 受控并行只读/纯提炼模式）驱动，无双模切换开关；`IndependentVerifier` 运行于独立临时验证副本且与主工作区零状态共享。
 - **队列确定性选取**：当同一 `Workspace` 无活跃主执行且存在多个可运行 `Open Work` 时，调度器直接按 `(priority DESC, createdAt ASC, workId ASC)` 选取 `Current Work`，不启动额外模型推理 Episode。
 
 ---
@@ -153,7 +171,8 @@ export type ExecutionEpisodeBinding =
 | `CreateProject` | 人类 | 绑定经宿主机校验的真实目录创建 `Project` 与 `Root Workspace`；若 Linux 沙箱合格则同事务写入 `SystemInitialization`（`WorkspaceWrite × Enabled`）与默认 `Ask` 档位。**拒绝空目录或 `ConversationOnly`** |
 | `RebindProjectDirectory` | 人类 | 针对 `LegacyUnknown` 只读旧项目绑定真实宿主机目录，生成新 `ResourceBoundary` 修订；历史记录保持只读可审计 |
 | `SubmitHumanMessage` / `ResumeConversationResponse` | 人类 / 直接 Parent（内部） | 提交当前项目下任意活跃工作区（`Root` 或 `Child`）统一对话消息（外部 HTTP/WS 仅限人类；内部 `System`/`ExecutionOrigin` 允许直接父工作区以 `principal = "workspace:<parentWorkspaceId>"` 经 `initialPrompt` / `guide_child` 写入子工作区对话流并携带 `senderKind: "ParentWorkspace"` 溯源；支持可选 `pinnedSkillIds` 与 `contextMentions`）。多工作区可并行执行 `ConversationResponseEpisode`；父级发起的子对话在结算（`Answered`/`NeedsAttention`）时幂等回报父工作区；若响应异常中断支持显式重试生成新 Attempt |
-| `CompactSessionContext` / `ClearRootConversation` | 人类 | 人工触发上下文压缩（`reason: "UserRequested"` + 可选 `focusHint` 推进 `ContextEpochNumber + 1`）或在不删除历史审计记录的前提下开启全新根对话上下文纪元 |
+| `CompactSessionContext` / `ClearRootConversation` | 人类 | 人工触发 Planner 语义压缩（`reason: "UserRequested"` + 可选 `focusHint` 推进 `ContextEpochNumber + 1`）或在不删除历史审计记录的前提下推进 `workspaces.current_frontier_epoch + 1`，同事务归档清空旧前沿 `WorkingNotes`/`cpu_registers`、释放旧 `cpu_blob_pins`、复位主 Executor 并防旧子回报幽灵复活 |
+| `TriggerWorkspaceDream` / `UpdateWorkspaceLongTermMemory` | 人类 / 护栏调度器 | 手动触发或经四道护栏自动执行工作区后台 Dreaming 记忆整理（写入 `workspace_dream_runs` 与 `${ARBOR_DATA_DIR}/workspace-memory/<wsId>/`）；或由认证人类在 Web 记忆面板直接编辑/删除长期记忆文件 |
 | `AnswerClarificationQuestion` | 人类 | 回复由 `ask_question` 控制工具挂起的结构化单选/多选/自由补充澄清问答，原位恢复对应 `Execution` |
 | `AssignWork` | 人类 / Agent | 在目标工作区创建 `Open Work`（常规内部调用免人类弹窗审批） |
 | `CreateChildWorkspace` | 人类 / Parent | 建立子工作区记录、`ResponsibilityScope`、不超父级上限的初始权限，并在受控目录初始化 `IsolatedGitWorktree` 或 `IsolatedSnapshotCopy`；`FormationProposal` 优先通过 `initialPrompt` 直接投递子工作区统一对话流（同时保留 `initialWork` → `AssignWork` 向后兼容） |
@@ -165,23 +184,24 @@ export type ExecutionEpisodeBinding =
 | `AcceptWorkOutcome` | 人类（Root）/ Parent（Child） | 校验 `(workId, currentRevision, passVerificationId)` 三重精确匹配：对 **Root Work** 仅接受认证人类，写入 `Acceptance` 并**同事务原子将 `Work` 置为 `Completed`**；对 **Child Work**（若含 `OutOfScopeChanges` 须带治理批准）将变更集原子合入父工作区环境并同事务将子 `Work` 置为 `Completed`（冲突则返回类型化 `ChangesetMergeConflict`） |
 | `RetireChildWorkspace` | 人类 / Parent | 在子工作区无活跃进程后将其置为 `Retired` 并安全删除 `${ARBOR_DATA_DIR}/workspaces/<wsId>/`，零污染父目录 |
 | `SetWorkspacePermissionMode` / `RevokeWorkspacePermissionRule` | 人类 / Parent | 切换 `Plan \| Ask \| Bypass`（校验 `<= parentEffectiveCeiling` 且无 `HumanRevoked` 锁）或撤销已记住的命令规则 |
-| `ResolveExecutableApproval` | 人类 | 对 `Ask` 审批单执行 `ApproveOnce \| ApproveAndRememberWorkspaceRule \| RejectWithFeedback` |
-| `ResolveOutcomeUnknownAction` | 人类 | 对中断进入 `OutcomeUnknown` 的 `shell@3` 调用执行 `MarkCompleted \| Abandon \| ReExecute` |
+| `ResolveExecutableApproval` | 人类 | 对 `Ask` 审批单执行 `ApproveOnce \| ApproveAndRememberWorkspaceRule \| RejectWithFeedback`；批准时一次性原子消费 `action_approvals.consumed_at` 并原位恢复挂起的热缓存主 Executor；拒绝时中止当前微指令并将反馈交回 Planner |
+| `ResolveOutcomeUnknownAction` | 人类 | 对中断进入 `OutcomeUnknown` 的 `shell@3` 调用执行 `MarkCompleted \| Abandon \| ReExecute`；同事务写 WAL 闭合记录并合成配对 `tool_call_refs[]` 恢复回报（`ReExecute` 递增 `attempt` 使用 `:a${attempt}` 新 `ToolInvocationId`），杜绝孤儿 HTTP 400 |
 | `CreateReplacementWork` | 人类 | 基于处于 `SealedReadOnly` 的损坏历史 `Work` 目标新建干净替代 `Work`（记录 `replacedSealedWorkId`，绝不继承未决副作用） |
 
 ---
 
-## 4. 工具运行态、TurnProfile 与 12 内置工具契约（`packages/tool-runtime` & `model-context`）
+## 4. 双层工具面、强类型原生工具与确定性算子契约（`packages/tool-runtime` & `model-context`）
 
-### 4.1 五类执行画像（`TurnProfile`）精确工具暴露矩阵
+### 4.1 角色级强类型工具暴露矩阵（方案 A：独立严格 Schema → 内部统一 6-Opcode IR）
 
-| `TurnProfile` 用途 | 允许的可执行工具（`executableTools`） | 允许的控制工具（`controlTools`） |
+| 角色 / `TurnProfile` | 模型可见工具面（均带独立严格 JSON Schema） | 隔离与边界铁律 |
 |---|---|---|
-| **`RootConversation`** | 全部当前工作区可见的内置工具（与 `WorkspaceWork` 同源；联网工具按 `networkEnabled` 过滤，并受 `Plan/Ask/Bypass` 与沙箱上限约束：`Plan` 严格只读，`Ask` 支持流内 `ExecutableApproval`，`Bypass` 沙箱内直通） | `assign_work`（兼容显式 `Work` 委派）, `guide_child`（无 `Open Work` 时直投子对话流）, `review_delivery`, `cancel_child_work`, `propose_workspace`（优先 `initialPrompt`）, `list_workspaces`, `read_workspace`, `allocate_workspace_sandbox`, `spawn_agent`, `ask_question`, `escalate`（仅子工作区可见，Root 过滤） |
-| **`WorkspaceWork`** | 全部当前工作区可见的 **13 内置工具**（受 `Plan/Ask/Bypass` 与沙箱上限约束） | `claim_completion`, `update_plan`, `spawn_agent`, `assign_work`, `guide_child`, `review_delivery`, `cancel_child_work`, `escalate`, `propose_workspace`, `allocate_workspace_sandbox`, `list_workspaces`, `read_workspace`, `wait`, `ask_question` |
-| **`ReadOnlySubagent`** | **严格只读子集**：`read@2`, `list@2`, `glob@1`, `grep@1`, `load_skill@1`, `fetch@1`, `websearch@1`（**物理屏蔽一切写工具与 `shell`**；支持 `.arbor/agents/*.md` 角色画像） | 仅返回调查结果控制出口 |
-| **`Verifier`** | **防篡改验证子集**：`read@2`, `list@2`, `glob@1`, `grep@1` + 临时副本内的 `shell@3`（**严禁暴露 `write`/`edit`/`patch`/`delete`/`move`**） | `record_verification_evidence`, `conclude_verification` |
-| **`WorkspaceInput`** | 只读文件查看：`read@2`, `list@2` | `assign_work`, `guide_child`, `review_delivery`, `cancel_child_work`, `escalate`, `list_workspaces`, `read_workspace`, `allocate_workspace_sandbox` |
+| **`Planner`（主对话 & 主任务大脑）** | • 微指令下发：`dispatch_executor`（支持 `mode: "WarmMain" \| "ParallelReadOnly" \| "PureExtract"`、可选 `reset_executor: true`、可选 `dst`/`inputs`/`after`）；<br>• 记忆与草稿：`mem`（`LOAD`/`STORE`/`INVALIDATE` 会话草稿本，保留键 `local_plan` 吸收原 `update_plan`）、`workspace_memory_read`（按需只读长期记忆专题）；<br>• 原生协作与流程控制：`propose_workspace`、`guide_child`、`assign_work`、`review_delivery`、`cancel_child_work`、`list_workspaces`、`read_workspace`、`allocate_workspace_sandbox`、`ask_question`、`wait_external`、`claim_completion`、`escalate`（仅 Child 可见） | **绝不暴露**任何底层文件读写、`shell@3` 或外部 MCP 工具；所有工具调用经前端 1:1 降维入内部 IR；日常对话直接文本结束，正式 `Work` 必须走 `claim_completion` |
+| **`WarmMainExecutor`（常驻热缓存主执行器）** | 全部工作区可见底层强类型工具（`read@2`/`list@2`/`glob@1`/`grep@1`/`write@1`/`edit@1`/`multi_edit@1`/`patch@2`/`delete@1`/`move@1`/`shell@3`/`fetch@1`/`websearch@1`/`load_skill@1`/`read_artifact@1`/`code_intelligence@1`/已授权 MCP），外加 **`transform`**（6 纯算子）与 **`assert`**（第一层执行者自检），均支持可选 `$ref`/`{{ref}}` 单趟绑定 | 受工作区轴 1 沙箱与轴 2 `Plan`/`Ask`/`Bypass` 严格约束（`Plan` 剥离全部写与 `shell`）；全部 `shell@3` 与命令型 `assert` 锁定 Full Fence 串行 `BARRIER` + `non_idempotent = 1`；大输出 >4 KiB 统一落 `.blobs`；**下线实时 `memory_write`** |
+| **`ParallelReadOnlyExecutor`（并行只读调研模式）** | 严格只读子集：`read@2`/`list@2`/`glob@1`/`grep@1`/`load_skill@1`/`read_artifact@1`/`code_intelligence@1`/`transform`/`workspace_memory_read`（及工作区开网时的 `fetch@1`/`websearch@1`） | 物理屏蔽一切写工具、`shell@3`、草稿本写入与组织控制；共享稳定前缀支持多路并行，产出经 4 KiB `.blobs` 写回寄存器 |
+| **`PureExtractExecutor`（纯提炼模式）** | **0 工具**（仅输入解引用后的寄存器/`.blobs` 文本、提炼指令与可选 `responseSchemaJson`） | 零历史、零副作用单次纯净推理；默认 64 KiB 单操作数保护（`allow_large: true` 放行至硬顶） |
+| **`IndependentVerifier`（外部独立验证器）** | **防篡改验证子集**：`read@2`/`list@2`/`glob@1`/`grep@1` + 临时副本内 `shell@3` + `record_verification_evidence`/`conclude_verification` | 物理剥离一切源码写工具；**完全不继承** `WorkingNotes`、`cpu_registers` 与 `workspace-memory/` |
+| **`WorkspaceInput`（轻量入箱分流）** | 只读查看：`read@2`/`list@2` + 组织协作控制 | 仅在无活跃主执行时运行；活跃执行直接经 `cpu_irq_queue` 吸收信封 |
 
 ### 4.2 首发 12 个生产内置工具精确契约
 
@@ -219,6 +239,7 @@ export type ExecutionEpisodeBinding =
 - 沙箱资格目录：`${ARBOR_DATA_DIR}/sandbox-authority`
 - 受信任项目目录注册表：`${ARBOR_DATA_DIR}/trusted-workspaces.json`（`0600`，`TrustedProjectDirectories` 持久化受信任工作区根）
 - 本机回环会话凭据：`${ARBOR_DATA_DIR}/daemon.token`（`0600`，默认随单用户守护进程生成并随干净退出清理）
+- 工作区长期记忆目录：`${ARBOR_DATA_DIR}/workspace-memory/<workspaceId>/`（`MEMORY.md` 索引上限 200 行 / 25 KiB + 专题 `.md` 文件，由后台 Dreaming 维护，绝不写入用户项目仓库）
 - 子工作区隔离根：`${ARBOR_DATA_DIR}/workspaces/<workspaceId>/`
 - 独立验证临时目录：`${ARBOR_DATA_DIR}/verification-runs/<verificationId>/`
 - 自动备份目录：`${ARBOR_DATA_DIR}/backups/`
@@ -237,33 +258,37 @@ export type ExecutionEpisodeBinding =
 
 ---
 
-## 6. 按预算保真上下文编译与四大原生 Provider
+## 6. 双热缓存四段上下文编译与三大原生 Provider 矩阵
 
-### 6.1 Token 预算窗口与摘要检查点（取代 64 行机械截断）
-- 上下文编译器按当前绑定模型的有效输入窗口（预留安全输出余量）计算可用历史预算 `B_history`：
-  - 当自上次有效 Checkpoint 以来的交互条目累计 Token `<= B_history` 时，**按序全量纳入全部有效回合与有界工具观察**（不再执行“首检前最多 64 行且过滤不回填”的截断）；
-  - 当超出 `B_history` 时，触发摘要压缩生成新 Checkpoint（固化已完成步骤、关键文件与约束，保留尾部活跃工作前沿）。
-- 跨任务进入工作区时，注入确定性组装的 `WorkspaceKnowledgeView`（职责边界、生效决策、近期已完成 `Work` 与变更集摘要）。
+### 6.1 四段 KV Prefix Cache、4 KiB Blob 截流与自然复位（无机械 64 行截断、无机械 D19 折叠）
+- **Planner 四段前缀缓存**：Seg 1（系统规则 + 控制面 Schema + 只读 `WorkspaceKnowledgeView`）→ Seg 2（Epoch 冻结块，附 `cacheBreakpoint: true`：受信任仓库规则 + 技能摘要 + `${ARBOR_DATA_DIR}/workspace-memory/<wsId>/MEMORY.md` 精简索引 + 当前会话草稿本 `WorkingNotes` Base Snapshot）→ Seg 3（只追加执行前沿：每步精简回执与对话）→ Seg 4（按需尾部动态区：待消费 IRQ 与告警）。超长时调用 Arbor 原生语义压缩 Checkpoint（保留活跃草稿本与 Pin 住的 Blob）。
+- **WarmMainExecutor 阶段热缓存**：阶段内 Append-Only 持续复用热缓存，大输出统一走 **4 KiB `.blobs` 截流** + 5 类纯函数确定性 `Previewer`（`shell_output`/`json`/`diff`/`code_text`/`binary_media`，`<= 400` 字预览），仅在达 ~65% 水位、Planner 显式 `reset_executor: true` 或 `frontier_epoch` 推进时干净复位。
+- **跨包单趟绑定**：支持 `"$name"` 原类型整值直替与 `"{{name}}"` 单趟非递归模板插值（防二次模板注入）；`mem(STORE, { val: "$reg" })` 遇 `BLOB_REF` 零拷贝透传并同事务写 `cpu_blob_pins`。
 
-### 6.2 四大原生模型适配器与热切换
-- 生产构建仅包含：`@arbor/provider-openai`（Chat Completions SSE 兼容族）、`@arbor/provider-openai-responses`、`@arbor/provider-anthropic`、`@arbor/provider-gemini`。
+### 6.2 现网三大原生模型适配器、协议增量与角色分模
+- 生产构建锚定现网 **3 大原生协议族**：`@arbor/provider-openai-responses`（`prompt_cache_key` + `text.format` 映射 `responseSchemaJson`）、`@arbor/provider-anthropic`（集中分配 `<= 4` 个 `cache_control: { type: "ephemeral" }` 断点：`tools[last]`、`system[0]`、Seg 2 `cacheBreakpoint: true`、`messages[last]`）、`@arbor/provider-gemini`（稳定前缀隐式/显式缓存 + `generationConfig.responseSchema`）。已退役的旧 `provider-openai` Chat Completions 不得在生产闭包复活。
+- 扩展 `PortableModelRequestV2` 增量字段：`cacheBreakpoint?: true`、`responseSchemaJson?: string`、`toolChoice?: "auto" | "none"`。
+- **可选角色分模路由**：支持在设置页分别指定 `Planner`、`Executor`、`Dreaming`（及既有 `Compaction`、`IndependentVerifier`）部署 ID；未显式分模时全部自动复用默认部署。
 - 凭据以 `0600` 原子写入私有文件（先写临时文件 + `fsync` + `rename` + 目录 `fsync`，响应永不回显明文 Key）；配置修改经进程内配置快照刷新对后续新发起回合直接热生效。
 - 模型部署与 `qualified-models.manifest.json` 比对：精确命中候选发布资格指纹返回 `qualificationStatus: "Verified"`，其余连通性通过模型返回 `"Experimental"`。
 
 ---
 
-## 7. 单机 SQLite 持久化基线、对账与备份升级矩阵
+## 7. 单机 SQLite Schema 60 基线、两阶段崩溃恢复与备份升级矩阵
 
-### 7.1 Schema 基线与单写者事务
-- 当前运行时基线为 **Schema 59**（并在 `arbor_release_lineage` 表记录 `v1.0.0` 公开版本谱系作为首个公开用户库升级起点；此前未公开的开发期 Schema 1–58 仅保留历史参考，不作普通用户自动迁移承诺）。
-- 守护进程启动获取 `${ARBOR_DATA_DIR}` 独占单写者锁（校验 PID 与 Linux `/proc` 启动时钟防复用），在同一启动恢复事务中：
-  1. 清扫上次异常退出的孤儿 `Execution`：对尚未产生外部副作用的模型请求与只读工具安全恢复，对已启动但未结算的 `shell@3` 标记 `OutcomeUnknown` 并生成人工待决 `Attention`；
-  2. 对孤儿 `IndependentVerifier` 清理旧 `verification-runs/<verId>` 目录并在重试上限内重新排入验证队列。
+### 7.1 Schema 60 增量迁移与现网真实表名对齐
+- 公开升级基线从 **Schema 59**（`v1.0.0`）升级至 **Schema 60**（在 `arbor_release_lineage` 登记 `v3.0.0`）；全部外键严格对齐现网 Schema 59 真实表名与主键（`workspaces(workspace_id)`、`executions(execution_id)`、`sessions(session_id)`、`works(work_id)`、`tool_invocations(tool_invocation_id)`、`action_approvals(approval_id)`）：
+  - **既有表微扩**：`workspaces` 增量 `current_frontier_epoch INTEGER NOT NULL DEFAULT 0`；真实审批表 `action_approvals`（复用既有 `consumed_at`）增量 `cpu_packet_id`、`cpu_instruction_index`、`args_canonical_sha256`、`source_audit_refs_json`；
+  - **新增 8 张内核与整理表**：`cpu_runs`（记录 Planner 与常驻主 Executor 双会话锚点、状态与等待条件）、`cpu_packets`（记录微指令包与配对 `tool_call_refs_json`）、`cpu_instruction_intents`（写前 WAL、`attempt` 与闭合终态）、`cpu_registers`（`Primary Session` 级 SSA 寄存器与审计溯源）、`cpu_working_notes`（会话前沿草稿本 `A5 Soft`）、`cpu_blob_pins`（防 GC 强引用计数）、`cpu_irq_queue`（优先级中断队列与 `origin_frontier_epoch`）、`workspace_dream_runs`（记录 Dreaming 水位、上次整理时间与每日次数护栏）。
+- 守护进程启动获取 `${ARBOR_DATA_DIR}` 独占单写者锁，在同一启动独占恢复事务中执行**两阶段崩溃恢复与全局 Tool-Pairing 闭合**：
+  1. `AWAITING_APPROVAL` 保持原位挂起；`INTENT_PENDING`（未启动进程）复核权限后继续；`INTENT_DISPATCHED` 且 `non_idempotent = 1`（全部 `shell@3` 与外写 MCP）一律置 `OUTCOME_UNKNOWN` → `OutcomeUnknownBlocked`（二次重启幂等不重复告警、0 自动重放）；
+  2. 人类提交 `ResolveOutcomeUnknownAction`（`MarkCompleted | Abandon | ReExecute`）或发生 `ReadmissionHold`/`StopExecution`/`CancelWork`/`HumanRevoked` 离场时，同事务写 WAL 闭合记录并补齐 `cpu_packets.tool_call_refs_json` 全部成对 `PortableToolResult`，确保 0 孤儿调用 HTTP 400；
+  3. 孤儿 `IndependentVerifier` 清理旧 `verification-runs/<verId>` 目录并在重试上限内自动重排。
 
 ### 7.2 自动一致性备份与无损升级恢复
-- 当启动检测到较低公开谱系版本（`v1.0.0+`）或执行 `arbor upgrade` 时：
-  1. 在执行任何迁移 SQL 前，执行 `PRAGMA wal_checkpoint(TRUNCATE)` 并完整复制 `arbor.db`、`.blobs/` 与项目目录登记至 `${ARBOR_DATA_DIR}/backups/auto-<timestamp>-from-v<old>/`，写入逐文件 SHA-256 `backup.json` 并校验；
-  2. 自动备份按 FIFO 保留**最近 5 份且不超过 30 天**（用户手动创建的备份永久保留不自动清理）；
+- 当启动检测到较低公开谱系版本（如 Schema 59 `v1.0.0` → Schema 60 `v3.0.0`）或执行 `arbor upgrade` 时：
+  1. 在执行任何迁移 SQL 前，执行 `PRAGMA wal_checkpoint(TRUNCATE)` 并完整复制 `arbor.db`、`.blobs/`、`workspace-memory/` 与项目目录登记至 `${ARBOR_DATA_DIR}/backups/auto-<timestamp>-from-v<old>/`，写入逐文件 SHA-256 `backup.json` 并校验；
+  2. 自动备份按 FIFO 保留**最近 5 份且不超过 30 天**（用户手动创建的备份永久保留不自动清理）；`adapters/blob-local` 仅在 `cpu_blob_pins` 计数为 0 且无规范表引用时回收物理文件；
   3. 若迁移或迁移后外键/完整性校验失败，立即中止且绝不覆盖原库，向 CLI 与 Web 诊断面返回结构化恢复指引。
 
 ---
@@ -284,19 +309,16 @@ export type ExecutionEpisodeBinding =
 ### 8.2 Web 工作台前端契约（`apps/web`）
 1. **命令幂等提交锁（`useCommandSubmission`）**：遇到明确不可重试错误（400/403/409）立即释放 `commandId` 允许修改重提；遇到网络超时或结果未确认错误进入 `retry-locked` 锁定全部表单输入，仅允许复用原 `commandId` 重试或经刷新确认后显式放弃重填，杜绝修改选项后误发旧载荷。
 2. **双主题与双语无障碍设计系统**：支持 **浅色（纸感深林绿）/ 暗色（深林暗调）/ 跟随系统**（满足 WCAG 2.1 AA 对比度，等宽字体含 CJK 回退防豆腐块）；原生内置完整 `zh-CN` / `en` 类型安全字典（`Workspace` 中文统一译为 **“工作区”**，机器长 ID 收折，零裸枚举落入 DOM）。
-3. **核心交互面**：首启四协议模型门禁；新建项目直达主工作台；对话（GFM Markdown + 代码高亮）与运行记录（增量分页结构化动作轨迹）职责分离；流内未脱敏透明审批卡；右侧抽屉承载纠偏/多文件语法高亮 Diff 验收面板；断连最多 4 次指数退避重连且不清空当前页面只读上下文。
+3. **核心交互面**：首启三协议模型门禁；新建项目直达主工作台；对话区以清晰折叠卡片展示 Planner 微指令与 Executor 执行过程（大输出显示预览并支持查看完整 `.blobs` 原文）；工作区提供可折叠「**记忆**」面板（只读草稿本、查看/编辑/删除长期记忆与手动「立即整理」）；设置页提供 Dreaming 开关/四道护栏与 Planner/Executor/Dreaming 可选分模配置；树节点对 `SUSPENDED_WAIT_EXTERNAL` 显示无红点等待态；流内未脱敏透明审批卡与右侧 Diff 验收抽屉；断连最多 4 次指数退避重连且不清空当前页面只读上下文。
 
 ---
 
-## 9. 当前 `v1.0.0` 源码向 `v2.0` 设计收敛的工程待办（Implementation Convergence Backlog）
+## 9. Arbor v3.0 分阶段落地路线图（Stage 1 → Stage 3）
 
-根据 `GOVERNANCE.md`“严禁将已接受设计等同于已落地代码”的原则，以下列出当前 `origin/master@3fb3213f` 源码相对本 `v2.0` 契约尚需跟进对齐的精确工程切片：
+根据 `GOVERNANCE.md`“严禁将已接受设计等同于已落地代码”的原则，在完成 Stage 0（本 `v3.0` 规范基线升级）后，按 3 个独立可验证的工程阶段合入生产实现：
 
-| 切片编号 | 待对齐的源码与设计差异 | 目标源码位置 |
+| 阶段 | 工程交付范围 | 目标源码位置 |
 |---|---|---|
-| **`CONV-01`** | 在 `RootConversation` 启用统一工作区执行工具面（按 `networkEnabled` 与 `Plan/Ask/Bypass` 过滤），并从 `Verifier` 的 `executableTools` 中剥离 `write`/`edit`/`patch`/`delete`/`move` 写工具 | `packages/model-context/src/turn-profile.ts` |
-| **`CONV-02`** | 为 `fetch@1`、`websearch@1` 补齐 `capabilityMetadata: ["net:read"]` 并在 `Plan` 模式与工作区沙箱网络检查中放行/联动阻断；在 `ToolCatalogPortLive` 中移除未接通授权的 `...registered` 动态工具暴露（彻底闭环 `GAP-TOOL-01`）；对齐 `SHELL_RESULT_SCHEMA` 与 `shell.ts` 输出结构；彻底移除 `CreateProject` 残留的 `ConversationOnly` 分支 | `packages/tool-runtime/src/catalog.ts`, `packages/tool-runtime/src/tools/shell.ts`, `packages/application/src/authority-resolver-workspace-modes.ts`, `packages/application/src/commands/create-project.ts` |
-| **`CONV-03`** | 将子工作区（`Child Workspace`）执行根切换为独立 `IsolatedGitWorktree` / `IsolatedSnapshotCopy` + 变更集 `ResponsibilityScope` 校验合并，退役共享目录 `ownership.ts` 反链挖空写锁；固定 `spawn_agent` 为 `ReadOnlySubagent` | `adapters/environment-resolver-local`, `adapters/sandbox-local`, `packages/application/src/commands/{create-child-workspace,accept-complete}.ts` |
-| **`CONV-04`** | 新增不递增 `WorkRevision` 的 `RetryWorkExecution` 原位恢复命令；升级 `SteerWork` 支持自然语言输入并使 `DirectionGuidance` 不递增 `WorkRevision` / 不作废验证；将 `AcceptWorkOutcome` 与 `CompleteWork` 合并为单事务原子完成；增加孤儿 Verifier 启动自动重跑 | `packages/application/src/commands/{steer-work,accept-complete,retry-verification}.ts`, `packages/execution-runtime` |
-| **`CONV-05`** | 移除首次压缩前“64 行硬截断且过滤不回填”逻辑，改为按实际模型 Token 预算窗口保留近期历史；将同工作区待办 `Pending Work` 改为确定性优先级/FIFO 调度（移除挑任务专用的 LLM `DecisionEpisode`） | `packages/agent-runtime/src/decision/context/session.ts`, `packages/execution-runtime` |
-| **`CONV-06`** | 清理历史死代码与跨平台残留：归档/剥离 `adapters/sandbox-windows`（8,333 行）、V0/V1 旧网络代理（`network-socket-broker.ts` / `pref64-discovery.ts` / `network-tls-authority.ts`）、未接线的 `remote-worker-mediation.ts` / `storage-assessment.ts` / 旧 `worktree-lifecycle.ts`，并收口 `/api/v1/*` 写操作统一委托 `CommandGateway` | `adapters/sandbox-windows`, `apps/single-workspace/src/transport/*`, `packages/application/src/*` |
+| **`V3-S1`** | **Schema 60 + 双大模型 Semantic-CPU 核心引擎**：`packages/domain/src/semantic-cpu/` 纯契约；`packages/ports` 增量字段与窄存储/扩展端口；SQLite Schema 60 自动备份迁移（对齐真实 `action_approvals` 与主键）与 `cpu_blob_pins`；Planner × 常驻热缓存主 Executor 双层驱动（三条件自然复位、并行只读与纯提炼模式、原位审批续跑、无单步轮次硬封顶 + 重复死循环检测）；4 KiB `.blobs` 截流 + 5 类 `Previewer` + 6 个流式安全 `transform` + `assert` + 4 段 KV Cache（3 原生协议族）+ 两阶段崩溃恢复与全局 `tool_call_refs[]` 配对闭合；同步核验闭环 `CONV-02`（`net:read` 过滤） | `packages/{domain,ports,model-context,agent-runtime,execution-runtime,provider-runtime,tool-runtime}`, `adapters/{persistence-sqlite,blob-local,provider-*}` |
+| **`V3-S2`** | **两层长期记忆 + 四道护栏后台 Dreaming + `wait_external` 闭环**：`${ARBOR_DATA_DIR}/workspace-memory/<wsId>/` 仓储（`MEMORY.md` 200 行 / 25 KiB 限流 + 专题文件）与备份/退役闭包；下线实时 `memory_write`，Seg 2 注入精简索引 + `workspace_memory_read` 按需读取；四道护栏后台 Dreaming 调度器 + Planner/Executor/Dreaming 分模路由 + `TriggerWorkspaceDream`；`wait_external` 静默等待、五重防 Ping-Pong、`frontier_epoch` 防清对话旧子回报幽灵复活 | `packages/{application,agent-runtime,execution-runtime,tool-runtime}`, `adapters/{persistence-sqlite,environment-resolver-local}`, `apps/single-workspace` |
+| **`V3-S3`** | **Web 工作台集成与真实模型端到端验收**：对话区 Planner/Executor 折叠卡片与 `.blobs` 展开；工作区可折叠「记忆」面板（草稿本只读、长期记忆查看/编辑/删除、手动触发 Dreaming）；设置页 Dreaming 护栏与分模配置；树节点 `SUSPENDED_WAIT_EXTERNAL` 无红点态；Playwright 视觉验证与独立新库真实模型端到端资格验收 | `packages/{api-contracts,projection-runtime}`, `apps/single-workspace/src/transport`, `apps/web` |

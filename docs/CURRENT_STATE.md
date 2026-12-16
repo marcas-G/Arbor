@@ -1,6 +1,6 @@
 # Current State (Factual Snapshot)
 
-Updated: 2026-12-03
+Updated: 2026-12-16
 
 > This document records executable implementation facts and release boundaries on `master`. Historical day-by-day verification logs and pre-`v2.0` phase archives live in Git history (tag `v0.1.0`) and Release Notes. Active defects and roadmap items are tracked in **GitHub Issues** and **GitHub Milestones** (`11` open issues across Milestones M#1–M#3); historical ID mappings are indexed in [`docs/KNOWN_PROBLEMS.md`](KNOWN_PROBLEMS.md).
 
@@ -10,7 +10,7 @@ Updated: 2026-12-03
 
 | Dimension | Current Fact |
 |---|---|
-| Frozen Design Chain | `docs/design/00`–`03` (`v2.0`) and `docs/design/implementation/domains/01..07`, SHA-256 verified by `scripts/governance/check-design-chain.mjs` against `docs/design/v2-baseline-manifest.json` |
+| Frozen Design Chain | `docs/design/00`–`03` (`v3.0`) and `docs/design/implementation/domains/01..08`, SHA-256 verified by `scripts/governance/check-design-chain.mjs` against `docs/design/v3-baseline-manifest.json` (implementation slices `V3-S1`–`V3-S3` pending after Stage 0 baseline landing) |
 | SQLite Schema | **Schema `59`** (`arbor_release_lineage` `v1.0.0` public baseline; `V58` Workspace permission modes and rule tables, `V59` release lineage and `SealedReadOnly` archive tables) |
 | Public Upgrade Commitment | Automatic migration applies to public releases from `v1.0.0` onward (creating consistent SQLite + `.blobs` pre-migration backups and aborting non-destructively on failure); pre-release development schemas `1–58` are outside public user auto-migration commitments |
 | GitHub Releases | Official **`v1.0.0`** Linux release published (`2026-12-02`) with **11 release assets** (`x64` & `arm64` self-contained `.tar.gz` bundles + `.sha256`, CycloneDX SBOMs + `.sha256`, `install.sh`, `release-manifest.json`, `SHA256SUMS`) and SLSA provenance attestation |

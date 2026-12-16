@@ -1,6 +1,6 @@
-# Domain Contract 05 — Built-in 12 Tools & Native Provider Matrix
+# Domain Contract 05 — Strong-Schema Tools, Deterministic Operators & Three Native Providers
 
-**Version:** 2.0
+**Version:** 3.0
 **Owner:** `03-detailed-implementation-design.md` §4.2, §6.2
 **Replaces historical fragments:** `P3/01`, `P3/06`, `P4/01..02`, `P4/08`, `P12/01`, `P12/07`, `P12/12`, `P16-provider-extension/*`
 
@@ -11,15 +11,21 @@
 1. **Invariant — Visible Implies Fully Executable**:
    - `ToolCatalogPortLive` exposes built-in tools plus committed `ProjectToolRegistry` tools (including authorized MCP server tools) that possess complete capability metadata, `AuthorityResolver` rules, and registered production `ToolExecutor` implementations.
    - Dynamic custom project tools without persistent execution-authority bindings are **never** unioned into `visibleRefs()`.
-2. **14 Production Built-in Tools & MCP / Hook / Code Intelligence Extensions**:
-   - **Read-Only Local (`["fs:read"]`, `ReadOnly`)**: `read@2`, `list@2`, `glob@1`, `grep@1` (with optional `beforeContext`, `afterContext`, `includeGlobs`, `.gitignore` filtering), `load_skill@1` (progressive disclosure of discovered `SKILL.md` bodies and references confined to the skill directory).
-   - **Idempotent Local Write (`["fs:write"]`, `Idempotent`)**: `write@1`, `edit@1`, `multi_edit@1` (atomic multi-hunk single-file replacement with all-or-nothing rollback), `patch@2`, `delete@1` (protects workspace root and `.git`), `move@1` (validates both source and destination).
+2. **Strong-Schema Built-in Tools, Kernel Operators & MCP / Hook / Code Intelligence Extensions**:
+   - **Planner Control & Memory Tools**: `dispatch_executor` (modes `WarmMain | ParallelReadOnly | PureExtract`, optional `reset_executor`, `dst`/`inputs`/`after`), `mem` (`LOAD | STORE | INVALIDATE` session `WorkingNotes`, key `local_plan` absorbing `update_plan`), `workspace_memory_read` (read-only access to `${ARBOR_DATA_DIR}/workspace-memory/<wsId>/` topic files), `wait_external` (silent suspension awaiting child/external completion), plus strong-schema organizational controls (`propose_workspace`, `guide_child`, `assign_work`, `review_delivery`, `cancel_child_work`, `list_workspaces`, `read_workspace`, `allocate_workspace_sandbox`, `ask_question`, `claim_completion`, child-only `escalate`). **Live mid-task `memory_write` is retired.**
+   - **Executor Read-Only Local (`["fs:read"]`, `ReadOnly`)**: `read@2`, `list@2`, `glob@1`, `grep@1` (with optional `beforeContext`, `afterContext`, `includeGlobs`, `.gitignore` filtering), `load_skill@1`, `read_artifact@1`, `code_intelligence@1`, `workspace_memory_read`.
+   - **Deterministic 0-AI Operators & Producer Self-Checks**:
+     - `transform` (`ReadOnly`, `Plan` allowed, 0 LLM, 0 external IO): 6 streaming-safe bounded pure operators (`slice`, `grep`, `jq`, `diff`, `template`, `stats`; `16 MiB` input cap, `5_000 ms` timeout, linear safe regex);
+     - `assert` (Layer-1 Producer self-check — never writes `Verification` rows or replaces `IndependentVerifier`): pure static register checkers (`requiresShellExec: false`, `ReadOnly`, `Plan` allowed) and command-based checkers (`requiresShellExec: true`, delegated through `ToolRuntimePort.invoke("shell@3", ...)` with Full Fence `BARRIER` + `non_idempotent = 1`, forbidden in `Plan`).
+   - **Idempotent Local Write (`["fs:write"]`, `Idempotent`, Full Fence `BARRIER`)**: `write@1`, `edit@1`, `multi_edit@1` (atomic multi-hunk single-file replacement with all-or-nothing rollback), `patch@2`, `delete@1` (protects workspace root and `.git`), `move@1` (validates both source and destination).
+   - **4 KiB Blob Offload & Single-Pass Binding**: All tool/Executor/IRQ payloads `> 4_096` bytes offload to `${ARBOR_DATA_DIR}/.blobs` with transactional `cpu_blob_pins` and pure deterministic previews (`<= 400` chars). Explicit `$name` (whole-value typed replacement) and `{{name}}` (single-pass non-recursive string interpolation) bind prior register handles before risk classification and execution.
    - **MCP Ecosystem & Plugin Bundles (`ProjectToolRegistry`)**: Streamable HTTP/SSE and `SandboxProcessRunner`-confined `stdio` MCP servers (with OAuth 2.1 PKCE) expose tools classified into `ReadOnly`/`NonIdempotent` under `Plan`/`Ask`/`Bypass` gating, alongside atomic `arbor-plugin.json` bundles (Skills + Agents + Hooks + MCP).
    - **Deterministic Lifecycle Hooks**: Declarative `.arbor/hooks.json` hooks on `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `PreCompact`, `PreClaimCompletion`, and `OnStop` execute with exit-code contract `0` (allow) / `2` (block with stderr fed to model).
    - **First-Class Workspace Trust (`TrustedProjectDirectories`)**: Repository `.arbor/rules/*.md` and workspace customization loading fail closed unless the canonical workspace root is explicitly trusted in the persisted `${ARBOR_DATA_DIR}/trusted-workspaces.json` (`0600`, `O_NOFOLLOW`) registry, managed via `/api/v1/settings/trusted-directories` and Web Studio Settings with a sensitive host-directory denylist (`/etc`, `/proc`, `/sys`, `/dev`, `/boot`, `/root`, `~/.ssh`, `~/.gnupg`, `~/.aws`, `~/.kube`, `~/.config/gcloud`, `${ARBOR_DATA_DIR}`, and `/`).
    - **Code Intelligence & Browser Automation**: AST/symbol Repo Map indexing, LSP JSON-RPC `Content-Length` client protocol, and SSRF-guarded Chrome DevTools Protocol (CDP) browser automation operate without bypassing sandbox process boundaries.
-   - **Role-Based Model Routing & Local Discovery**: Host configuration supports per-role model binding (`Planning`, `Execution`, `Subagent`, `Compaction`, `IndependentVerifier`), `apiKeyHelper` metadata, and local Ollama (`/api/tags`) model auto-discovery.
-   - **Sandboxed Process (`["shell:exec"]`, `NonIdempotent`)**: `shell@3`.
+   - **Role-Based Model Routing & Local Discovery**: Host configuration supports optional per-role model binding (`Planner`, `Executor`, `Dreaming`, `Compaction`, `IndependentVerifier`; all default to the single workspace default deployment when unconfigured), `apiKeyHelper` metadata, and local Ollama (`/api/tags`) model auto-discovery.
+   - **Sandboxed Process (`["shell:exec"]`, `NonIdempotent`, Full Fence `BARRIER`)**: `shell@3`.
+     - Exports `ShellRiskClassifierPort` cleanly from `packages/tool-runtime` (preserving `tool-runtime !-> application`).
      - Result schema:
        ```json
        {
@@ -42,15 +48,15 @@
 
 ---
 
-## 2. Four Native Provider Adapters & Hot Management
+## 2. Three Active Native Provider Adapters, Protocol Extensions & Hot Management
 
-1. **Production Adapter Matrix**:
-   - `@arbor/provider-openai` (OpenAI Chat Completions SSE & compatible endpoints: DeepSeek, Qwen, OpenRouter, local vLLM/Ollama);
-   - `@arbor/provider-openai-responses` (OpenAI Responses native API);
-   - `@arbor/provider-anthropic` (Anthropic Messages native API);
-   - `@arbor/provider-gemini` (Google Gemini `generateContent` native API).
-   - All four native adapters lower materialized `AttachmentRef` images (`image/png`, `image/jpeg`, `image/webp`, `image/gif`) and PDF documents (`application/pdf`) into protocol-native multimodal blocks while failing closed on unmaterialized references; `read@2` decodes `.ipynb` notebooks structurally and returns bounded metadata for binary media.
-   - `@arbor/provider-fake`, `@arbor/provider-testecho`, `"model-fake"`, and `TrustedLocalProcessPortLive` are strictly excluded from production dependencies and release artifacts.
+1. **Production Adapter Matrix (Retiring Legacy Chat Completions)**:
+   - `@arbor/provider-openai-responses` (OpenAI Responses native API — OpenAI, DeepSeek, xAI Grok, Volcengine Ark, Azure AI Foundry, vLLM; maps `promptCacheKey` and `responseSchemaJson` → `text.format: { type: "json_schema", strict: true, ... }`);
+   - `@arbor/provider-anthropic` (Anthropic Messages native API — Claude, DeepSeek, Qwen, GLM, Kimi, MiniMax, OpenRouter; centralized `<= 4` `cache_control: { type: "ephemeral" }` allocator covering `tools[last]`, `system[0]`, Seg 2 `cacheBreakpoint: true`, and `messages[last]`);
+   - `@arbor/provider-gemini` (Google Gemini `generateContent` native API; stable prefix implicit/explicit caching and `responseSchemaJson` → `generationConfig.responseMimeType` + `responseSchema`).
+   - `PortableModelRequestV2` adds optional vendor-neutral fields `cacheBreakpoint?: true`, `responseSchemaJson?: string`, and `toolChoice?: "auto" | "none"`.
+   - All three active native adapters lower materialized `AttachmentRef` images (`image/png`, `image/jpeg`, `image/webp`, `image/gif`) and PDF documents (`application/pdf`) into protocol-native multimodal blocks while failing closed on unmaterialized references; `read@2` decodes `.ipynb` notebooks structurally and returns bounded metadata for binary media.
+   - Legacy `@arbor/provider-openai` (Chat Completions), `@arbor/provider-fake`, `@arbor/provider-testecho`, `"model-fake"`, and `TrustedLocalProcessPortLive` are strictly excluded from production dependencies and release artifacts.
 2. **Hot-Switch Lifecycle & Qualification Badges**:
    - First-run `ModelSetupGate` blocks work admission (`503 model/configuration-required`) until a real deployment passes live connectivity verification.
    - Post-setup `/api/v1/settings/models` supports adding/editing/switching deployments and rotating API keys (`0600` atomic write + `fsync`, zero plaintext echo) with **in-process hot reload** taking effect on the next `ProviderTurn`.
