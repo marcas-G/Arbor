@@ -80,7 +80,8 @@ const MERGE_TO_PARENT_PATTERN =
 const WORKSPACE_VERIFY_PATTERN = /^\/api\/v1\/workspaces\/([^/]+)\/verify$/u;
 
 const DEFAULT_VERIFY_TIMEOUT_MS = 60_000;
-const MAX_VERIFY_TIMEOUT_MS = 120_000;
+const DEFAULT_AGENT_VERIFY_TIMEOUT_MS = 180_000;
+const MAX_VERIFY_TIMEOUT_MS = 300_000;
 const MAX_VERIFY_COMMAND_LENGTH = 2000;
 const MAX_VERIFY_OUTPUT_CHARS = 16_000;
 
@@ -342,12 +343,16 @@ const handleRunWorkspaceCheck = async (
       : requestedCommand !== null
         ? "command"
         : "agent";
+  const defaultTimeoutMs =
+    effectiveMode === "agent"
+      ? DEFAULT_AGENT_VERIFY_TIMEOUT_MS
+      : DEFAULT_VERIFY_TIMEOUT_MS;
   const timeoutMs =
     typeof rawBody.timeoutMs === "number" &&
     Number.isFinite(rawBody.timeoutMs) &&
     rawBody.timeoutMs >= 1_000
       ? Math.min(Math.floor(rawBody.timeoutMs), MAX_VERIFY_TIMEOUT_MS)
-      : DEFAULT_VERIFY_TIMEOUT_MS;
+      : defaultTimeoutMs;
 
   const deps = await resolveRepoAndTx(config);
   if (deps === null) {

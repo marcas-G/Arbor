@@ -12,6 +12,7 @@ import {
   ProjectResourceProfilePort,
   ProviderPort,
   SandboxProcessPort,
+  type SecretRef,
   SecretStorePort,
   TransactionPort,
   WorkspaceRepository,
@@ -36,9 +37,18 @@ import { makeWorkspaceTerminalRunnerFactory } from "../runtime/workspace-termina
 import { makeWorkspaceVerifyAgentRunner } from "../sandbox/workspace-verify-agent.js";
 import { makeAgentPreferencesStore } from "../settings/agent-preferences.js";
 import { makeExternalServiceSettings } from "../settings/external-service-settings.js";
-import { probeV1DeploymentConnection } from "../settings/provider-adapters-v1.js";
-import { defaultArborConfigPath } from "../settings/provider-config.js";
+import { hasConfiguredModel } from "../settings/model-setup.js";
 import {
+  isLoopbackHost,
+  probeV1DeploymentConnection,
+} from "../settings/provider-adapters-v1.js";
+import {
+  defaultArborConfigPath,
+  findArborConfigFile,
+  providerDeploymentOfConfig,
+} from "../settings/provider-config.js";
+import {
+  deploymentFromEnv,
   resolveDaemonRuntimePaths,
   resolveVerificationRuntimeDirectory,
 } from "../settings/runtime-context.js";
@@ -54,6 +64,42 @@ import {
 } from "./daemon-helpers.js";
 import { makeSchedulerTick } from "./scheduler.js";
 import { withRuntimeWriterPermit } from "./writer-permit.js";
+
+export const resolveBootVerifyProviderSelection = (input: {
+  readonly databaseFile?: string | undefined;
+  readonly explicitConfigPath?: string | undefined;
+}): {
+  readonly modelRef: string;
+  readonly secretRef?: SecretRef | undefined;
+} => {
+  const skipHostConfig =
+    input.databaseFile === ":memory:" && input.explicitConfigPath === undefined;
+  const loaded = skipHostConfig
+    ? undefined
+    : findArborConfigFile(input.databaseFile, input.explicitConfigPath);
+  const fromConfig =
+    loaded !== undefined && loaded.ok === true && hasConfiguredModel(loaded)
+      ? providerDeploymentOfConfig(loaded.config)
+      : undefined;
+  const deployment = fromConfig?.deployment ?? deploymentFromEnv();
+  if (deployment === undefined) {
+    return { modelRef: "default" };
+  }
+  let keylessLoopback = false;
+  if (deployment.secretRef === undefined && deployment.endpoint !== undefined) {
+    try {
+      keylessLoopback = isLoopbackHost(new URL(deployment.endpoint).hostname);
+    } catch {
+      keylessLoopback = false;
+    }
+  }
+  return {
+    modelRef: deployment.modelRef,
+    ...(!keylessLoopback && deployment.secretRef !== undefined
+      ? { secretRef: deployment.secretRef }
+      : {}),
+  };
+};
 
 export const makeDaemonPreviewAuthorizer =
   (
@@ -206,6 +252,10 @@ export const runProductionDaemon = (
       const agentPreferencesStore = makeAgentPreferencesStore(
         dirname(settingsConfigPath),
       );
+      const bootVerifyProviderSelection = resolveBootVerifyProviderSelection({
+        databaseFile: config.databaseFile,
+        explicitConfigPath: config.explicitConfigPath,
+      });
       const workspaceVerifyAgentRunner = makeWorkspaceVerifyAgentRunner({
         loadAgentPreferences: () => agentPreferencesStore.readPersisted(),
         getProvider: () => {
@@ -232,7 +282,10 @@ export const runProductionDaemon = (
           if (Option.isSome(providerPortOpt)) {
             return {
               provider: providerPortOpt.value,
-              modelRef: "default",
+              modelRef: bootVerifyProviderSelection.modelRef,
+              ...(bootVerifyProviderSelection.secretRef !== undefined
+                ? { secretRef: bootVerifyProviderSelection.secretRef }
+                : {}),
               secretStore: Option.isSome(secretStoreOpt)
                 ? secretStoreOpt.value
                 : undefined,

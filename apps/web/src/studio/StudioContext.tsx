@@ -213,7 +213,10 @@ export function StudioProvider({
       ? scopedSelection.studioMode
       : "stream";
   const setStudioMode = useMemo(
-    () => (next: StudioCanvasMode) =>
+    () => (next: StudioCanvasMode) => {
+      if (next === "split" || next === "inbox") {
+        setInspectorOpen(false);
+      }
       setScopedSelection((prev) => {
         const sameScope = prev.scope === projectScopeKey;
         const prevInspected = sameScope ? prev.inspectedWorkspaceId : null;
@@ -233,7 +236,8 @@ export function StudioProvider({
           inspectedWorkspaceId: prevInspected,
           streamWorkspaceId: prevStream,
         };
-      }),
+      });
+    },
     [projectScopeKey],
   );
   const inspectedWorkspaceId =

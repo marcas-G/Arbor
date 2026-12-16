@@ -396,6 +396,7 @@ export function ResponseStatusPanel({
   actor,
   token,
   onResumed,
+  onLiveContentGrow,
 }: {
   readonly message: ConversationMessage;
   readonly projectId: string;
@@ -403,6 +404,7 @@ export function ResponseStatusPanel({
   readonly actor: string;
   readonly token: string | undefined;
   readonly onResumed: () => void;
+  readonly onLiveContentGrow?: (() => void) | undefined;
 }) {
   const { locale, t } = useI18n();
   const [detailsOpen, setDetailsOpen] = useState(false);
@@ -411,6 +413,14 @@ export function ResponseStatusPanel({
     message.messageId,
     status?.state === "Running",
   );
+  const liveGrowthKey = `${progress?.stage ?? ""}:${String(progress?.text.length ?? 0)}:${String(progress?.toolEvents.length ?? 0)}:${String(progress?.reasoningSummaries.length ?? 0)}`;
+
+  useEffect(() => {
+    if (status?.state !== "Running" && status?.state !== "Queued") return;
+    if (liveGrowthKey.length > 0) {
+      onLiveContentGrow?.();
+    }
+  }, [liveGrowthKey, onLiveContentGrow, status?.state]);
   const {
     state: resumeState,
     isLocked: resumeLocked,
@@ -441,11 +451,16 @@ export function ResponseStatusPanel({
         aria-label={t("views.currentWork.running")}
       >
         {!hasText && !hasActivity && !hasError ? (
-          <span
-            className="inline-flex items-center gap-1 px-0.5 py-1"
-            aria-hidden="true"
-          >
-            <span className="size-1.5 rounded-full bg-accent-foreground/75 motion-safe:animate-pulse" />
+          <span className="inline-flex items-center gap-2 px-0.5 py-1 text-caption text-muted-foreground">
+            <span
+              className="size-1.5 rounded-full bg-accent-foreground/80 motion-safe:animate-pulse"
+              aria-hidden="true"
+            />
+            <span>
+              {status.state === "Queued"
+                ? t("views.conversationTab.queued")
+                : t("studio.toolActivityThinkingLive")}
+            </span>
           </span>
         ) : null}
         {hasError ? (

@@ -25,7 +25,7 @@ import {
 } from "../../settings/workspace-customization-loader.js";
 import { actionOperationalFailure } from "./command-receipts.js";
 
-const SUBAGENT_EXECUTION_TIMEOUT_MS = 120_000;
+export const SUBAGENT_EXECUTION_TIMEOUT_MS = 300_000;
 const MAX_SUBAGENT_OUTPUT_CHARS = 12_000;
 
 export interface SpawnAgentActionDependencies {

@@ -358,9 +358,74 @@ function WorkspaceFileBrowserInner({
                   diagnostics: codeIntel.diagnostics.length,
                 })}
               </span>
-              <pre className="arbor-thin-scroll m-0 min-h-40 flex-1 overflow-auto rounded-lg bg-card p-3 font-mono text-caption whitespace-pre-wrap text-foreground">
-                {codeIntel.repoMapMarkdown || t("studio.termNoMatchingSymbols")}
-              </pre>
+              {codeIntel.symbols.length > 0 ? (
+                <div
+                  className="arbor-thin-scroll flex min-h-40 flex-1 flex-col gap-2 overflow-y-auto rounded-lg border border-solid border-border/65 bg-card p-2.5"
+                  data-testid="code-intel-symbol-list"
+                >
+                  {[
+                    ...codeIntel.symbols
+                      .reduce((groups, sym) => {
+                        const existing = groups.get(sym.path) ?? [];
+                        existing.push(sym);
+                        groups.set(sym.path, existing);
+                        return groups;
+                      }, new Map<
+                        string,
+                        Array<(typeof codeIntel.symbols)[number]>
+                      >())
+                      .entries(),
+                  ].map(([filePath, fileSymbols]) => (
+                    <div key={filePath} className="flex flex-col gap-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSubTab("browse");
+                          void openFile(filePath);
+                        }}
+                        className="flex cursor-pointer items-center gap-1.5 rounded border-0 bg-surface-subtle/75 px-2 py-1 text-left font-mono text-caption font-medium text-foreground hover:bg-accent"
+                      >
+                        <Icon
+                          name="file"
+                          size={12}
+                          className="shrink-0 text-muted-foreground"
+                        />
+                        <span className="truncate">{filePath}</span>
+                      </button>
+                      <div className="flex flex-col gap-0.5 pl-3">
+                        {fileSymbols.map((sym) => (
+                          <button
+                            key={`${sym.path}:${sym.line}:${sym.name}`}
+                            type="button"
+                            onClick={() => {
+                              setSubTab("browse");
+                              void openFile(sym.path);
+                            }}
+                            className="flex cursor-pointer items-center justify-between gap-2 rounded border-0 bg-transparent px-2 py-0.5 text-left font-mono text-caption text-foreground hover:bg-surface-subtle"
+                          >
+                            <span className="flex min-w-0 items-center gap-1.5">
+                              <span className="shrink-0 rounded-xs bg-surface-subtle px-1 py-0 text-caption text-muted-foreground">
+                                {sym.kind}
+                              </span>
+                              <span className="truncate font-medium">
+                                {sym.name}
+                              </span>
+                            </span>
+                            <span className="shrink-0 text-subtle tabular-nums">
+                              L{sym.line}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <pre className="arbor-thin-scroll m-0 min-h-40 flex-1 overflow-auto rounded-lg bg-card p-3 font-mono text-caption whitespace-pre-wrap text-foreground">
+                  {codeIntel.repoMapMarkdown ||
+                    t("studio.termNoMatchingSymbols")}
+                </pre>
+              )}
             </div>
           ) : null}
         </div>

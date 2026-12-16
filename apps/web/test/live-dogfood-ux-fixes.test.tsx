@@ -10,21 +10,29 @@ import {
 import { forwardRef, type ReactNode, useImperativeHandle } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  approvalTitle,
+  formatControlApprovalDescription,
+} from "../src/commands/forms/ResolveControlApprovalForm.js";
+import {
   extractTransparentApprovalDetails,
   InlineApprovalCard,
 } from "../src/conversation/InlineApprovalCard.js";
-import { I18nProvider } from "../src/i18n/I18nProvider.js";
+import { I18nProvider, useI18n } from "../src/i18n/I18nProvider.js";
 import { ConversationTab } from "../src/pages/workspace/ConversationTab.js";
 import {
   SessionContext,
   type SessionContextValue,
 } from "../src/session/SessionContext.js";
 import { SideRail } from "../src/shell/SideRail.js";
-import { StudioProvider } from "../src/studio/StudioContext.js";
+import { StudioProvider, useStudio } from "../src/studio/StudioContext.js";
+import { formatAttentionRowSummary } from "../src/studio/WorkspaceActivationActionBar.js";
 import { ThemeProvider } from "../src/theme/ThemeProvider.js";
+import { TOKENS } from "../src/tokens.js";
 
 const scrollToIndexSpy = vi.fn();
+const scrollToSpy = vi.fn();
 let latestAtBottomChange: ((atBottom: boolean) => void) | undefined;
+let latestVirtuosoProps: Record<string, unknown> | undefined;
 
 vi.mock("react-virtuoso", () => ({
   Virtuoso: forwardRef(function MockVirtuoso(
@@ -33,12 +41,16 @@ vi.mock("react-virtuoso", () => ({
       readonly computeItemKey: (index: number, item: unknown) => string;
       readonly itemContent: (index: number, item: unknown) => ReactNode;
       readonly atBottomStateChange?: (atBottom: boolean) => void;
+      readonly initialTopMostItemIndex?: unknown;
+      readonly atBottomThreshold?: number;
     },
     ref,
   ) {
+    latestVirtuosoProps = props as unknown as Record<string, unknown>;
     latestAtBottomChange = props.atBottomStateChange;
     useImperativeHandle(ref, () => ({
       scrollToIndex: scrollToIndexSpy,
+      scrollTo: scrollToSpy,
     }));
     return (
       <div data-testid="virtuoso-flat">
@@ -96,7 +108,9 @@ const wrap = (
 beforeEach(() => {
   localStorage.clear();
   scrollToIndexSpy.mockReset();
+  scrollToSpy.mockReset();
   latestAtBottomChange = undefined;
+  latestVirtuosoProps = undefined;
 });
 
 afterEach(() => {
@@ -375,7 +389,114 @@ describe("Live dogfooding UX fixes", () => {
     fireEvent.submit(textarea.closest("form") as HTMLFormElement);
 
     await waitFor(() => {
-      expect(scrollToIndexSpy).toHaveBeenCalled();
+      expect(scrollToSpy).toHaveBeenCalledWith(
+        expect.objectContaining({ top: Number.MAX_SAFE_INTEGER }),
+      );
     });
+    expect(latestVirtuosoProps?.initialTopMostItemIndex).toEqual({
+      index: 1,
+      align: "end",
+    });
+    expect(latestVirtuosoProps?.atBottomThreshold).toBeGreaterThanOrEqual(48);
+
+    // Ctrl+Shift+F opens chat search with type="text" (no duplicate native clear button) and renders an empty state on 0 matches
+    fireEvent.keyDown(window, { key: "f", ctrlKey: true, shiftKey: true });
+    const searchInput = await screen.findByPlaceholderText(/filter messages/i);
+    expect((searchInput as HTMLInputElement).type).toBe("text");
+    fireEvent.change(searchInput, { target: { value: "no-such-phrase-xyz" } });
+    expect(await screen.findByTestId("conversation-search-empty")).toBeTruthy();
+  });
+
+  it("formats truncated JSON approval previews, MergeChild control approvals, RuntimeSafetyEnvelope summaries, CJK mono fallback, and split-mode inspector state", () => {
+    // 1. Truncated JSON preview still formats path + unescaped newlines
+    const truncatedDetails = extractTransparentApprovalDetails({
+      kind: "ExecutableApproval",
+      approvalId: "eap_trunc_1",
+      revision: 0,
+      executionId: "exe_trunc_1",
+      toolName: "write",
+      toolVersion: "2",
+      validatedArgumentsPreview:
+        '{"target":{"mount":"workspace","path":"src/idempotency.mjs"},"content":"/**\\n * IdempotencyStore\\n */\\nexport class IdempotencyStore { ... [truncated]',
+      targetResourceSpaceIds: ["filesystem"],
+      capabilities: ["fs:write"],
+      sideEffectSemantics: "Idempotent",
+      expiresAt: "2099-01-01T00:00:00.000Z",
+      actionDigest: "trunc123",
+    });
+    expect(truncatedDetails.targets).toContain("src/idempotency.mjs");
+    expect(truncatedDetails.command).toContain("# src/idempotency.mjs\n/**\n");
+    expect(truncatedDetails.command).not.toContain('{"target"');
+
+    // 2. MergeChild control approval never duplicates raw JSON
+    const mergePayload = JSON.stringify({
+      action: "MergeChild",
+      childWorkspaceId: "ws_child_1",
+      allowOutOfScope: false,
+    });
+    const names = new Map([["ws_child_1", "Audit Logger Workspace"]]);
+    expect(
+      approvalTitle(mergePayload, undefined, {
+        locale: "zh-CN",
+        workspaceNames: names,
+      }),
+    ).toBe("合并子工作区改动 · Audit Logger Workspace");
+    expect(
+      formatControlApprovalDescription(mergePayload, {
+        locale: "zh-CN",
+        workspaceNames: names,
+      }),
+    ).toContain("Audit Logger Workspace");
+    expect(
+      formatControlApprovalDescription(mergePayload, {
+        locale: "zh-CN",
+        workspaceNames: names,
+      }),
+    ).not.toContain('{"action"');
+
+    // 3. Monospace token puts CJK webfont ahead of generic ui-monospace to avoid tofu boxes on Linux
+    const monoStack = TOKENS["--arbor-font-mono"];
+    expect(monoStack.indexOf("Noto Sans SC Variable")).toBeGreaterThan(-1);
+    expect(monoStack.indexOf("Noto Sans SC Variable")).toBeLessThan(
+      monoStack.indexOf("ui-monospace"),
+    );
+
+    // 4. RuntimeSafetyEnvelope summary is localized in zh-CN & StudioProvider closes inspector when entering split mode
+    function Harness() {
+      const { t } = useI18n();
+      const studio = useStudio();
+      const summary = formatAttentionRowSummary(
+        {
+          source: "RuntimeSafetyEnvelope",
+          summaryRef:
+            "execution exe_123 interrupted by runtime safety envelope (RuntimeSafetyStop)",
+          targetWorkspaceId: "ws_1" as never,
+        },
+        t,
+      );
+      return (
+        <div>
+          <span data-testid="safety-summary">{summary}</span>
+          <span data-testid="inspector-open">
+            {String(studio.inspectorOpen)}
+          </span>
+          <button type="button" onClick={() => studio.setInspectorOpen(true)}>
+            open-inspector
+          </button>
+          <button type="button" onClick={() => studio.setStudioMode("split")}>
+            enter-split
+          </button>
+        </div>
+      );
+    }
+
+    render(wrap(<Harness />, { locale: "zh-CN" }));
+    expect(screen.getByTestId("safety-summary").textContent).toContain(
+      "安全边界",
+    );
+    fireEvent.click(screen.getByText("open-inspector"));
+    expect(screen.getByTestId("inspector-open").textContent).toBe("true");
+    fireEvent.click(screen.getByText("enter-split"));
+    expect(screen.getByTestId("inspector-open").textContent).toBe("false");
   });
 });

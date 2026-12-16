@@ -42,6 +42,7 @@ export function useConversationAutoScroll(input: {
   const virtuosoRef = useRef<VirtuosoHandle>(null);
   const pendingScrollRef = useRef(false);
   const prevPendingCountRef = useRef(0);
+  const atBottomRef = useRef(true);
   const prefersReducedMotion = usePrefersReducedMotion();
   const [atBottomByWorkspace, setAtBottomByWorkspace] = useState<{
     readonly workspaceId: string;
@@ -53,20 +54,46 @@ export function useConversationAutoScroll(input: {
       ? atBottomByWorkspace.atBottom
       : true;
 
+  useEffect(() => {
+    atBottomRef.current = atBottom;
+  }, [atBottom]);
+
+  const scrollToAbsoluteBottom = useCallback(
+    (behavior: "auto" | "smooth") => {
+      if (messageCount <= 0) return;
+      const handle = virtuosoRef.current;
+      if (handle === null) return;
+      if (typeof handle.scrollTo === "function") {
+        handle.scrollTo({
+          top: Number.MAX_SAFE_INTEGER,
+          behavior,
+        });
+        return;
+      }
+      handle.scrollToIndex({
+        index: messageCount - 1,
+        align: "end",
+        behavior,
+      });
+    },
+    [messageCount],
+  );
+
   const scrollToBottom = useCallback(() => {
-    if (messageCount <= 0) return;
-    virtuosoRef.current?.scrollToIndex({
-      index: messageCount - 1,
-      align: "end",
-      behavior: prefersReducedMotion ? "auto" : "smooth",
-    });
-  }, [messageCount, prefersReducedMotion]);
+    scrollToAbsoluteBottom(prefersReducedMotion ? "auto" : "smooth");
+  }, [prefersReducedMotion, scrollToAbsoluteBottom]);
 
   const pinToBottom = useCallback(() => {
     pendingScrollRef.current = true;
+    atBottomRef.current = true;
     setAtBottomByWorkspace({ workspaceId, atBottom: true });
     scrollToBottom();
   }, [scrollToBottom, workspaceId]);
+
+  const followLiveGrowth = useCallback(() => {
+    if (!atBottomRef.current && !pendingScrollRef.current) return;
+    scrollToAbsoluteBottom("auto");
+  }, [scrollToAbsoluteBottom]);
 
   useEffect(() => {
     if (!pendingScrollRef.current || messageCount <= 0) return;
@@ -94,6 +121,7 @@ export function useConversationAutoScroll(input: {
 
   const onAtBottomStateChange = useCallback(
     (next: boolean) => {
+      atBottomRef.current = next;
       setAtBottomByWorkspace({ workspaceId, atBottom: next });
     },
     [workspaceId],
@@ -104,6 +132,7 @@ export function useConversationAutoScroll(input: {
     atBottom,
     scrollToBottom,
     pinToBottom,
+    followLiveGrowth,
     followOutput,
     onAtBottomStateChange,
   };

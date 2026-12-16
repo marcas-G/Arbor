@@ -225,7 +225,7 @@ const MARKDOWN_COMPONENTS: Components = {
   td: ({ children, ...props }) => (
     <td
       {...props}
-      className="border-0 border-b border-solid border-border/55 px-3.5 py-2.5 align-top text-foreground [tr:last-child_&]:border-b-0"
+      className="min-w-[4.5rem] border-0 border-b border-solid border-border/55 px-3.5 py-2.5 align-top text-foreground [&_code]:whitespace-nowrap [tr:last-child_&]:border-b-0"
     >
       {children}
     </td>

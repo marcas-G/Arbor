@@ -26,6 +26,7 @@ import { Empty } from "../../components/Empty.js";
 import { MarkdownContent } from "../../components/MarkdownContent.js";
 import { MonoText } from "../../components/MonoText.js";
 import { TechnicalIdChip } from "../../components/TechnicalIdChip.js";
+import { extractTransparentApprovalDetails } from "../../conversation/inline-approval-details.js";
 import { resolveProposalDetailsFromTool } from "../../conversation/ToolCallDetailView.js";
 import {
   ATTENTION_SOURCE_MAP,
@@ -423,7 +424,7 @@ export function QueueDetail({
         </>
       ) : item.type === "control-approval" ? (
         <>
-          <h2>{approvalTitle(item.summary, t)}</h2>
+          <h2>{approvalTitle(item.summary, t, { locale, workspaceNames })}</h2>
           <ResolveControlApprovalForm
             actor={actor}
             projectId={projectId}
@@ -509,8 +510,10 @@ export function QueueDetail({
             </div>
           </dl>
           <section aria-label={t("views.queuePage.argumentsPreviewAria")}>
-            <pre className={styles.approvalPreview}>
-              {item.target.validatedArgumentsPreview}
+            <pre
+              className={`${styles.approvalPreview} arbor-thin-scroll max-h-48 overflow-y-auto whitespace-pre-wrap break-words`}
+            >
+              {extractTransparentApprovalDetails(item.target).command}
             </pre>
           </section>
           {Date.parse(item.target.expiresAt) <= Date.now() ? (
