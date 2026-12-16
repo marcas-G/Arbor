@@ -74,8 +74,8 @@ export const hasUnsafeUniqOutputFile = (
   return false;
 };
 
-/** Split a strictly single-line command into unquoted single-`|` pipeline
- * stages while rejecting all compound operators (`&&`, `||`, `;`, `&`),
+/** Split a strictly single-line command into unquoted single-`|` or `&&`
+ * stages while rejecting all other compound operators (`||`, `;`, single `&`),
  * subshells, input redirections, and any output redirection other than
  * standalone `2>/dev/null` or `2>&1` tokens. */
 export const splitSafeReadOnlyPipeline = (
@@ -143,7 +143,8 @@ export const splitSafeReadOnlyPipeline = (
             after === undefined ||
             after === " " ||
             after === "\t" ||
-            after === "|"
+            after === "|" ||
+            (after === "&" && command[i + redir.length + 1] === "&")
           );
         });
         if (matched !== undefined) {
@@ -154,7 +155,19 @@ export const splitSafeReadOnlyPipeline = (
       }
       return null;
     }
-    if (ch === ">" || ch === "&") {
+    if (ch === "&") {
+      if (command[i + 1] === "&" && command[i + 2] !== "&") {
+        const trimmed = current.trim();
+        if (trimmed.length === 0) return null;
+        stages.push(trimmed);
+        if (stages.length >= 16) return null;
+        current = "";
+        i += 1;
+        continue;
+      }
+      return null;
+    }
+    if (ch === ">") {
       return null;
     }
     current += ch;

@@ -21,10 +21,16 @@ import { cn } from "../lib/utils.js";
 import { statusTone } from "../tokens.js";
 import { EnumBadge, TimeText } from "./shared.js";
 
-function summaryLabel(summary: string, t: TranslateFn): string {
-  return summary.startsWith("session-entry:")
-    ? t("views.transcript.historicalEntry")
-    : summary;
+function summaryLabel(summary: string, t: TranslateFn, locale: string): string {
+  if (summary.startsWith("session-entry:")) {
+    return t("views.transcript.historicalEntry");
+  }
+  if (locale === "en") return summary;
+  return summary
+    .replace(/ · Succeeded$/u, " · 成功")
+    .replace(/ · Failed$/u, " · 失败")
+    .replace(/ · Denied$/u, " · 已拒绝")
+    .replace(/ · TimedOut$/u, " · 超时");
 }
 
 type TimelineCategory = "tool-call" | "tool-result" | "control" | "observation";
@@ -53,7 +59,7 @@ export function TranscriptView({
   readonly onLoadMore?: ((cursor: string) => void) | undefined;
   readonly isLoadingMore?: boolean | undefined;
 }) {
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
   const nextCursor = res.nextCursor;
   const visibleEntries = res.entries.filter(
     (entry) => entry.kind !== "ModelOutput",
@@ -223,7 +229,7 @@ export function TranscriptView({
                   />
                 </div>
                 <p className="m-0 pl-3 text-small leading-relaxed text-muted-foreground wrap-break-word">
-                  {summaryLabel(entry.summaryRef, t)}
+                  {summaryLabel(entry.summaryRef, t, locale)}
                 </p>
               </li>
             );

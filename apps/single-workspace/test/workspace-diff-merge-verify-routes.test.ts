@@ -26,7 +26,10 @@ import {
 import { TransactionScope } from "@arbor/ports";
 import { Effect, Option } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { resolveBootVerifyProviderSelection } from "../src/main/daemon.js";
+import { SUBAGENT_EXECUTION_TIMEOUT_MS } from "../src/runtime/control-actions/spawn-agent.js";
 import { makeDaemonWorkspaceDiffProvider } from "../src/runtime/work-diff-provider.js";
+import { INLINE_SECRET_REF } from "../src/settings/provider-config.js";
 import { makeTransportCore } from "../src/transport/core.js";
 import { makeHttpShell } from "../src/transport/http.js";
 import {
@@ -734,5 +737,55 @@ describe("Workspace-level Diff, Merge-to-Parent, Verify, and Parent-Delegated SS
       headers,
     });
     expect(badVerifyMethod.status).toBe(405);
+  });
+
+  it("resolves boot-time verify provider modelRef and secretRef from config.json before hot-reload and supports generous subagent timeout", () => {
+    const cfgDir = mkdtempSync(join(tmpdir(), "arbor-boot-verify-cfg-"));
+    try {
+      const cfgPath = join(cfgDir, "config.json");
+      writeFileSync(
+        cfgPath,
+        JSON.stringify({
+          provider: {
+            deploymentId: "dep-live",
+            protocolFamily: "openai-responses",
+            modelRef: "qwen3.8-flash-next",
+            endpoint: "http://127.0.0.1:18011/v1",
+            secret: { kind: "inline", value: "test-inline-key" },
+          },
+        }),
+      );
+      const resolved = resolveBootVerifyProviderSelection({
+        databaseFile: join(cfgDir, "arbor.db"),
+      });
+      expect(resolved.modelRef).toBe("qwen3.8-flash-next");
+      expect(resolved.secretRef).toBe(INLINE_SECRET_REF);
+
+      const loopbackDir = mkdtempSync(join(tmpdir(), "arbor-boot-loopback-"));
+      try {
+        writeFileSync(
+          join(loopbackDir, "config.json"),
+          JSON.stringify({
+            provider: {
+              deploymentId: "dep-local",
+              protocolFamily: "openai-responses",
+              modelRef: "llama3.2",
+              endpoint: "http://127.0.0.1:11434/v1",
+            },
+          }),
+        );
+        const localResolved = resolveBootVerifyProviderSelection({
+          databaseFile: join(loopbackDir, "arbor.db"),
+        });
+        expect(localResolved.modelRef).toBe("llama3.2");
+        expect(localResolved.secretRef).toBeUndefined();
+      } finally {
+        rmSync(loopbackDir, { recursive: true, force: true });
+      }
+
+      expect(SUBAGENT_EXECUTION_TIMEOUT_MS).toBeGreaterThanOrEqual(300_000);
+    } finally {
+      rmSync(cfgDir, { recursive: true, force: true });
+    }
   });
 });

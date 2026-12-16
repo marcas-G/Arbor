@@ -290,4 +290,29 @@ describe("shell risk classifier", () => {
       expect(classified.riskTags, unsafe).not.toContain("ReadOnly");
     }
   });
+
+  it("classifies pure read-only && chains as Allow+ReadOnly while rejecting mutating, ||, ;, or redirected chains", () => {
+    for (const command of [
+      "git log --oneline -5 && ls -la src test",
+      "git status --short && pwd && cat README.md | head -n 5",
+      "ls -la src 2>/dev/null && git diff --stat | head -n 20",
+    ]) {
+      const classified = classifyShellCommand(command, { mode: "Ask" });
+      expect(classified.decision, command).toBe("Allow");
+      expect(classified.riskTags, command).toEqual(["ReadOnly"]);
+    }
+
+    for (const unsafe of [
+      "git log --oneline -5 && rm -f tmp.txt",
+      "git status && node -e 'console.log(1)'",
+      "git log --oneline -5 && echo hi > out.txt",
+      "git log --oneline -5 || ls -la",
+      "git log --oneline -5 & ls -la",
+      "git log --oneline -5; ls -la",
+    ]) {
+      const classified = classifyShellCommand(unsafe, { mode: "Ask" });
+      expect(classified.decision, unsafe).toBe("RequireApproval");
+      expect(classified.riskTags, unsafe).not.toContain("ReadOnly");
+    }
+  });
 });

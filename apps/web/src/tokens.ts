@@ -37,7 +37,7 @@ export const TOKENS = {
   "--arbor-font-serif":
     '"Palatino Linotype", "Iowan Old Style", Palatino, Georgia, serif',
   "--arbor-font-mono":
-    'ui-monospace, "Cascadia Code", Menlo, Consolas, "Noto Sans Mono CJK SC", "Noto Sans SC Variable", monospace',
+    '"Cascadia Code", Menlo, Consolas, "Noto Sans Mono CJK SC", "Noto Sans SC Variable", ui-monospace, monospace',
   "--arbor-text-display": "20px",
   "--arbor-text-title": "15px",
   "--arbor-text-body": "14px",

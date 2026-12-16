@@ -8,7 +8,10 @@ import { type InfiniteData, QueryClientContext } from "@tanstack/react-query";
 import { useContext, useMemo, useRef, useState } from "react";
 import { useViewQuery } from "../api/useViewQuery.js";
 import { buildEnvelope, newCommandId } from "../commands/envelope.js";
-import { approvalTitle } from "../commands/forms/ResolveControlApprovalForm.js";
+import {
+  approvalTitle,
+  formatControlApprovalDescription,
+} from "../commands/forms/ResolveControlApprovalForm.js";
 import { submitCommand } from "../commands/submitCommand.js";
 import { uuidv7 } from "../commands/uuid7.js";
 import { Badge } from "../components/Badge.js";
@@ -76,6 +79,7 @@ function ApprovalItemCard({
   item,
   projectId,
   workspaceId,
+  workspaceNames,
   actor,
   token,
   onUnauthenticated,
@@ -84,6 +88,7 @@ function ApprovalItemCard({
   readonly item: Exclude<PendingApprovalItem, { readonly kind: "decision" }>;
   readonly projectId: string;
   readonly workspaceId: string;
+  readonly workspaceNames?: ReadonlyMap<string, string> | undefined;
   readonly actor: string;
   readonly token?: string | undefined;
   readonly onUnauthenticated?: ((problem: Problem) => void) | undefined;
@@ -286,7 +291,7 @@ function ApprovalItemCard({
           <strong className="font-sans text-small font-semibold text-foreground">
             {item.kind === "executable"
               ? `${t("governance.permissionsSelfHeal.inlineApproval.execHeading")} · ${item.target.toolName}`
-              : approvalTitle(item.summary, t)}
+              : approvalTitle(item.summary, t, { locale, workspaceNames })}
           </strong>
         </div>
         {item.kind === "executable" ? (
@@ -385,116 +390,119 @@ function ApprovalItemCard({
           ) : null}
         </div>
       ) : (
-        <p className="m-0 text-small text-foreground">{item.summary}</p>
+        <p className="m-0 text-small leading-relaxed text-foreground">
+          {formatControlApprovalDescription(item.summary, {
+            locale,
+            workspaceNames,
+          })}
+        </p>
       )}
 
       {expired ? (
         <p className="m-0 text-small text-muted-foreground" role="status">
           {t("governance.permissionsSelfHeal.inlineApproval.expiredNotice")}
         </p>
-      ) : (
-        <>
-          <div className="sticky bottom-0 z-[1] -mx-3 -mb-3 flex flex-wrap items-center gap-2 rounded-b-lg border-0 border-t border-solid border-border/60 bg-card/95 px-3 py-2.5 backdrop-blur-xs">
-            <Button
-              type="button"
-              variant="primary"
-              disabled={locked}
-              onClick={() => {
-                void runAction("once");
-              }}
-            >
-              {t("governance.permissionsSelfHeal.inlineApproval.approveOnce")}
-            </Button>
-            {canRememberExecutable ? (
+      ) : rejectOpen ? (
+        <form
+          className="flex flex-col gap-2 rounded-md border border-solid border-border bg-card p-3"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!locked) {
+              void runAction("reject");
+            }
+          }}
+          onKeyDown={(event) => {
+            if (event.key === "Escape" && !locked) {
+              event.preventDefault();
+              setRejectOpen(false);
+              return;
+            }
+            if (
+              event.key === "Enter" &&
+              (event.ctrlKey || event.metaKey) &&
+              !locked
+            ) {
+              event.preventDefault();
+              void runAction("reject");
+            }
+          }}
+        >
+          <Field
+            control="textarea"
+            label={t(
+              "governance.permissionsSelfHeal.inlineApproval.feedbackLabel",
+            )}
+            placeholder={t(
+              "governance.permissionsSelfHeal.inlineApproval.feedbackPlaceholder",
+            )}
+            disabled={locked}
+            value={feedback}
+            onChange={setFeedback}
+          />
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-caption text-muted-foreground">
+              {t(
+                "governance.permissionsSelfHeal.inlineApproval.feedbackShortcutHint",
+              )}
+            </span>
+            <div className="flex flex-wrap items-center gap-2">
               <Button
                 type="button"
                 variant="quiet"
                 disabled={locked}
                 onClick={() => {
-                  void runAction("always");
+                  setRejectOpen(false);
                 }}
               >
                 {t(
-                  "governance.permissionsSelfHeal.inlineApproval.alwaysAllowWorkspace",
+                  "governance.permissionsSelfHeal.inlineApproval.cancelReject",
                 )}
               </Button>
-            ) : null}
+              <Button type="submit" variant="danger" disabled={locked}>
+                {t(
+                  "governance.permissionsSelfHeal.inlineApproval.confirmReject",
+                )}
+              </Button>
+            </div>
+          </div>
+        </form>
+      ) : (
+        <div className="sticky bottom-0 z-[1] -mx-3 -mb-3 flex flex-wrap items-center gap-2 rounded-b-lg border-0 border-t border-solid border-border/60 bg-card/95 px-3 py-2.5 backdrop-blur-xs">
+          <Button
+            type="button"
+            variant="primary"
+            disabled={locked}
+            onClick={() => {
+              void runAction("once");
+            }}
+          >
+            {t("governance.permissionsSelfHeal.inlineApproval.approveOnce")}
+          </Button>
+          {canRememberExecutable ? (
             <Button
               type="button"
-              variant="danger"
+              variant="quiet"
               disabled={locked}
-              onClick={() => setRejectOpen((prev) => !prev)}
+              onClick={() => {
+                void runAction("always");
+              }}
             >
               {t(
-                "governance.permissionsSelfHeal.inlineApproval.rejectWithFeedback",
+                "governance.permissionsSelfHeal.inlineApproval.alwaysAllowWorkspace",
               )}
             </Button>
-          </div>
-
-          {rejectOpen ? (
-            <form
-              className="flex flex-col gap-2 rounded-md border border-solid border-border bg-card p-3"
-              onSubmit={(event) => {
-                event.preventDefault();
-                if (!locked) {
-                  void runAction("reject");
-                }
-              }}
-              onKeyDown={(event) => {
-                if (event.key === "Escape" && !locked) {
-                  event.preventDefault();
-                  setRejectOpen(false);
-                  return;
-                }
-                if (
-                  event.key === "Enter" &&
-                  (event.ctrlKey || event.metaKey) &&
-                  !locked
-                ) {
-                  event.preventDefault();
-                  void runAction("reject");
-                }
-              }}
-            >
-              <Field
-                control="textarea"
-                label={t(
-                  "governance.permissionsSelfHeal.inlineApproval.feedbackLabel",
-                )}
-                placeholder={t(
-                  "governance.permissionsSelfHeal.inlineApproval.feedbackPlaceholder",
-                )}
-                disabled={locked}
-                value={feedback}
-                onChange={setFeedback}
-              />
-              <span className="text-caption text-muted-foreground">
-                {t(
-                  "governance.permissionsSelfHeal.inlineApproval.feedbackShortcutHint",
-                )}
-              </span>
-              <div className="flex flex-wrap items-center justify-end gap-2">
-                <Button
-                  type="button"
-                  variant="quiet"
-                  disabled={locked}
-                  onClick={() => {
-                    setRejectOpen(false);
-                  }}
-                >
-                  {t(
-                    "governance.permissionsSelfHeal.inlineApproval.cancelReject",
-                  )}
-                </Button>
-                <Button type="submit" variant="danger" disabled={locked}>
-                  {t(
-                    "governance.permissionsSelfHeal.inlineApproval.confirmReject",
-                  )}
-                </Button>
-              </div>
-            </form>
           ) : null}
-        </>
+          <Button
+            type="button"
+            variant="danger"
+            disabled={locked}
+            onClick={() => setRejectOpen(true)}
+          >
+            {t(
+              "governance.permissionsSelfHeal.inlineApproval.rejectWithFeedback",
+            )}
+          </Button>
+        </div>
       )}
 
       {rejectionCode === null ? null : (
@@ -538,6 +546,19 @@ export function InlineApprovalCard({
   const inbox = useViewQuery(
     "inbox-view",
     canQuery ? { workspaceId: workspaceId as never } : null,
+  );
+  const tree = useViewQuery(
+    "responsibility-tree",
+    canQuery ? { projectId: projectId as never } : null,
+  );
+  const workspaceNames = useMemo(
+    () =>
+      new Map(
+        (Array.isArray(tree.data?.nodes) ? tree.data.nodes : []).map(
+          (node) => [node.workspaceId, node.name] as const,
+        ),
+      ),
+    [tree.data],
   );
 
   const resolvedProposals = useMemo(() => {
@@ -699,6 +720,7 @@ export function InlineApprovalCard({
             item={item}
             projectId={projectId}
             workspaceId={workspaceId}
+            workspaceNames={workspaceNames}
             actor={session?.actor ?? "user:local"}
             token={session?.token ?? undefined}
             onUnauthenticated={session?.reportUnauthenticated}

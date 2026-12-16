@@ -23,10 +23,90 @@ function assignmentSummary(summary: string): Record<string, unknown> | null {
   }
 }
 
+interface MergeChildApprovalPayload {
+  readonly action: "MergeChild";
+  readonly childWorkspaceId: string;
+  readonly allowOutOfScope?: boolean | undefined;
+}
+
+function mergeChildSummary(summary: string): MergeChildApprovalPayload | null {
+  try {
+    const value: unknown = JSON.parse(summary);
+    if (typeof value !== "object" || value === null || Array.isArray(value)) {
+      return null;
+    }
+    const record = value as Record<string, unknown>;
+    if (
+      record.action === "MergeChild" &&
+      typeof record.childWorkspaceId === "string" &&
+      record.childWorkspaceId.length > 0
+    ) {
+      return {
+        action: "MergeChild",
+        childWorkspaceId: record.childWorkspaceId,
+        allowOutOfScope: record.allowOutOfScope === true,
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function formatControlApprovalDescription(
+  summary: string,
+  options?: {
+    readonly locale?: string | undefined;
+    readonly workspaceNames?: ReadonlyMap<string, string> | undefined;
+  },
+): string {
+  const isEn = options?.locale === "en";
+  const merge = mergeChildSummary(summary);
+  if (merge !== null) {
+    const childLabel =
+      options?.workspaceNames?.get(merge.childWorkspaceId) ??
+      merge.childWorkspaceId;
+    if (isEn) {
+      const scopeNote = merge.allowOutOfScope
+        ? "allowing out-of-scope file changes"
+        : "enforcing declared write-scope boundaries";
+      return `Merge isolated changes from child workspace "${childLabel}" into the parent workspace (${scopeNote}).`;
+    }
+    const scopeNote = merge.allowOutOfScope
+      ? "允许包含范围外文件改动"
+      : "严格校验写入范围边界";
+    return `将子工作区“${childLabel}”的隔离改动合并到当前工作区（${scopeNote}）。`;
+  }
+  const assignment = assignmentSummary(summary);
+  if (assignment !== null) {
+    const why =
+      typeof assignment.why === "string" && assignment.why.trim().length > 0
+        ? assignment.why.trim()
+        : null;
+    return why ?? String(assignment.objective);
+  }
+  return summary;
+}
+
 export function approvalTitle(
   summary: string,
   translate?: TranslateFn,
+  options?: {
+    readonly locale?: string | undefined;
+    readonly workspaceNames?: ReadonlyMap<string, string> | undefined;
+  },
 ): string {
+  const merge = mergeChildSummary(summary);
+  if (merge !== null) {
+    const childLabel = options?.workspaceNames?.get(merge.childWorkspaceId);
+    const isEn = options?.locale === "en";
+    if (isEn) {
+      return childLabel
+        ? `Merge Child Workspace · ${childLabel}`
+        : "Merge Child Workspace";
+    }
+    return childLabel ? `合并子工作区改动 · ${childLabel}` : "合并子工作区改动";
+  }
   const assignment = assignmentSummary(summary);
   if (assignment === null) return summary;
   const t: TranslateFn =
@@ -45,7 +125,15 @@ function ApprovalSummary({
   readonly workspaceId?: string | undefined;
   readonly workspaceNames?: ReadonlyMap<string, string> | undefined;
 }) {
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
+  const merge = mergeChildSummary(summary);
+  if (merge !== null) {
+    return (
+      <p className="m-0 text-small leading-relaxed text-foreground">
+        {formatControlApprovalDescription(summary, { locale, workspaceNames })}
+      </p>
+    );
+  }
   const assignment = assignmentSummary(summary);
   if (assignment === null) return <p>{summary}</p>;
   const target = assignment.targetWorkspaceId;

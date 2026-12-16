@@ -72,6 +72,18 @@ export function formatAttentionRowSummary(
     }
     return t("views.attentionPage.workEpisodeBlockedSummary");
   }
+  if (row.source === "RuntimeSafetyEnvelope") {
+    const match =
+      /^execution (\S+) interrupted by runtime safety envelope \(RuntimeSafetyStop\)$/i.exec(
+        row.summaryRef.trim(),
+      );
+    if (match?.[1] !== undefined) {
+      const safetyTitle = t("views.attentionSource.RuntimeSafetyEnvelope");
+      if (safetyTitle !== "Runtime Safety Envelope") {
+        return `执行 ${match[1]} 因触发运行时安全边界（RuntimeSafetyStop）而中断。`;
+      }
+    }
+  }
   return row.summaryRef;
 }
 

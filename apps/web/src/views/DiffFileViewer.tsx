@@ -312,7 +312,7 @@ function SplitCell({
       </td>
       <td
         className={cn(
-          "min-w-0 border-r border-solid border-border px-ui-2 py-0.5 font-mono text-caption align-top",
+          "min-w-[14rem] border-r border-solid border-border px-ui-2 py-0.5 font-mono text-caption align-top",
           rowToneClass(side.kind),
         )}
       >
@@ -492,13 +492,34 @@ export function DiffFileViewer({
               </tbody>
             </table>
           ) : (
-            <table className="w-full border-collapse font-mono text-caption">
-              <thead className="sr-only">
+            <table className="w-full min-w-[36rem] border-collapse font-mono text-caption">
+              <thead className="border-b border-solid border-border bg-rail/80 text-left font-sans text-caption text-subtle">
                 <tr>
-                  <th scope="col">{t("devtoolsOps.diffReview.colOldLine")}</th>
-                  <th scope="col">{t("devtoolsOps.diffReview.colBefore")}</th>
-                  <th scope="col">{t("devtoolsOps.diffReview.colNewLine")}</th>
-                  <th scope="col">{t("devtoolsOps.diffReview.colAfter")}</th>
+                  <th
+                    scope="col"
+                    className="w-11 px-ui-2 py-1 text-right font-medium"
+                  >
+                    <span className="sr-only">
+                      {t("devtoolsOps.diffReview.colOldLine")}
+                    </span>
+                  </th>
+                  <th
+                    scope="col"
+                    className="border-r border-solid border-border px-ui-2 py-1 font-medium"
+                  >
+                    {t("devtoolsOps.diffReview.colBefore")}
+                  </th>
+                  <th
+                    scope="col"
+                    className="w-11 px-ui-2 py-1 text-right font-medium"
+                  >
+                    <span className="sr-only">
+                      {t("devtoolsOps.diffReview.colNewLine")}
+                    </span>
+                  </th>
+                  <th scope="col" className="px-ui-2 py-1 font-medium">
+                    {t("devtoolsOps.diffReview.colAfter")}
+                  </th>
                 </tr>
               </thead>
               <tbody>

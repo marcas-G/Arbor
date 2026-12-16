@@ -501,13 +501,13 @@ export function ComposerContextBars({
           {queuedMessages.map((msg) => (
             <div
               key={msg.id}
-              className="flex items-center justify-between gap-2 text-foreground"
+              className="flex min-w-0 items-center justify-between gap-2 text-foreground"
             >
-              <span className="truncate">{msg.text}</span>
+              <span className="min-w-0 flex-1 truncate">{msg.text}</span>
               <button
                 type="button"
                 onClick={() => onRemoveQueued(msg.id)}
-                className="cursor-pointer border-0 bg-transparent text-caption text-subtle hover:text-destructive"
+                className="shrink-0 cursor-pointer whitespace-nowrap border-0 bg-transparent text-caption text-subtle hover:text-destructive"
               >
                 {t("studio.composerCancel")}
               </button>

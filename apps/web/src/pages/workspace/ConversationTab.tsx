@@ -252,6 +252,7 @@ export function ConversationTab({
     atBottom,
     scrollToBottom,
     pinToBottom,
+    followLiveGrowth,
     followOutput,
     onAtBottomStateChange,
   } = useConversationAutoScroll({
@@ -381,7 +382,7 @@ export function ConversationTab({
             />
             <input
               ref={searchInputRef}
-              type="search"
+              type="text"
               value={searchQuery}
               placeholder={t("studio.chatSearchPlaceholder")}
               onChange={(e) => setSearchQuery(e.target.value)}
@@ -517,6 +518,27 @@ export function ConversationTab({
             ) : null}
           </div>
         </div>
+      ) : searchOpen &&
+        normalizedSearch.length > 0 &&
+        displayedMessages.length === 0 ? (
+        <div
+          className="flex min-h-24 flex-1 flex-col items-center justify-center gap-3 px-ui-4 py-10 text-center sm:px-6"
+          data-testid="conversation-search-empty"
+        >
+          <p className="m-0 font-sans text-small text-muted-foreground">
+            {t("studio.chatSearchNoMatch")}
+          </p>
+          <Button
+            type="button"
+            variant="quiet"
+            onClick={() => {
+              setSearchQuery("");
+              searchInputRef.current?.focus();
+            }}
+          >
+            {t("studio.chatSearchClose")}
+          </Button>
+        </div>
       ) : (
         <div className="relative flex min-h-24 flex-1 flex-col">
           <Virtuoso
@@ -527,8 +549,12 @@ export function ConversationTab({
             data={displayedMessages}
             context={virtuosoContext}
             computeItemKey={(_, message) => message.key}
-            initialTopMostItemIndex={Math.max(0, displayedMessages.length - 1)}
+            initialTopMostItemIndex={{
+              index: Math.max(0, displayedMessages.length - 1),
+              align: "end",
+            }}
             alignToBottom
+            atBottomThreshold={72}
             followOutput={followOutput}
             atBottomStateChange={onAtBottomStateChange}
             increaseViewportBy={{ top: 600, bottom: 600 }}
@@ -555,6 +581,7 @@ export function ConversationTab({
                         actor={actor ?? ""}
                         token={token ?? undefined}
                         onResumed={conversation.retryHistory}
+                        onLiveContentGrow={followLiveGrowth}
                       />
                     ) : null}
                   </ErrorBoundary>

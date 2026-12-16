@@ -25,7 +25,13 @@ export function ResolveExecutableApprovalForm({
   readonly onSubmitted: (receipt: CommandReceiptView) => void;
   readonly onAbandonRefetch?: (() => void) | undefined;
 }) {
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
+  const displaySummary =
+    summary.trim() === "Executable approval requires review"
+      ? locale === "en"
+        ? "Review and approve or reject this tool action."
+        : "请确认是否放行该工具操作，或纠正并拒绝本次执行。"
+      : summary;
   const { state, isLocked, submit, retryPending, abandonAndUnlock } =
     useCommandSubmission({
       actor,
@@ -49,7 +55,7 @@ export function ResolveExecutableApprovalForm({
   return (
     <Card title={t("governance.forms.execTitle")}>
       <div className={cn("arbor-command-form", "flex flex-col gap-ui-3")}>
-        <p className="m-0">{summary}</p>
+        <p className="m-0">{displaySummary}</p>
         <ApprovalDecisionActions
           isLocked={isLocked}
           onApprove={() => submitDecision("Approve", null)}
