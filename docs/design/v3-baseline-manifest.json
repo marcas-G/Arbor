@@ -1,0 +1,64 @@
+{
+  "status": "ACCEPTED_AND_APPLIED",
+  "version": "3.0",
+  "decisionRecord": "docs/decisions/2026-12-16-arbor-v3-dual-llm-semantic-cpu-and-memory.md",
+  "decisionSha256": "f6a37fc1987ef2c981e4b128ab223fd61f12150d9ca04baf60cf1d718a3b76fc",
+  "files": [
+    {
+      "path": "docs/design/00-problem-goals.md",
+      "sha256": "d97670760e75ca757d0b795f9f56a7387d78927321b2d8fdfd9ebd448118f368"
+    },
+    {
+      "path": "docs/design/01-scenarios.md",
+      "sha256": "c0da85453b9c9cefb9b1da09efb4ff7cfd95cc32abecb31e49ed9f094f2d1a54"
+    },
+    {
+      "path": "docs/design/02-system-design.md",
+      "sha256": "e42f95a3dcbca4dd4c97cfdc020c2c16e3fb136d6901a49a54f588f96fa0227a"
+    },
+    {
+      "path": "docs/design/03-detailed-implementation-design.md",
+      "sha256": "885cf6de7a57f4bb2b80125ebcac48918a1919b0fbb9219965933cbb0f551df5"
+    },
+    {
+      "path": "docs/design/implementation/00-naming-conventions.md",
+      "sha256": "ec838e954ea525dd33c4dae38ae2bf907b4a9d9565f7ba8d6ccce6be7a354a11"
+    },
+    {
+      "path": "docs/design/implementation/README.md",
+      "sha256": "027e9f4f838973d68f964b47f47f5cada939339d4f63a40b87d1917a6a811f3a"
+    },
+    {
+      "path": "docs/design/implementation/domains/01-workspace-and-isolation.md",
+      "sha256": "954995b93249ed134c97113043111aacc81067167499d391d4db58a1199088e6"
+    },
+    {
+      "path": "docs/design/implementation/domains/02-work-verification-acceptance.md",
+      "sha256": "61d55a132bcfe0eaddedc46b6fe5b79b56492639317af4f9f26e94375b79e0d3"
+    },
+    {
+      "path": "docs/design/implementation/domains/03-permissions-sandbox-network.md",
+      "sha256": "2038ec33e0c3a59677d00071ccf3521de78a77d0532363b1605a04e9d9b17a0f"
+    },
+    {
+      "path": "docs/design/implementation/domains/04-conversation-context-runtime.md",
+      "sha256": "7eb1332de524d05639e90956972cbe81b0dcd0cc13fe3dc34b4bf3af8ffe0298"
+    },
+    {
+      "path": "docs/design/implementation/domains/05-tools-and-providers.md",
+      "sha256": "543639aa47efe4dc5039a8dd0821f5a5f3af5a983f9ef1638e0a425434e42361"
+    },
+    {
+      "path": "docs/design/implementation/domains/06-persistence-recovery-ops.md",
+      "sha256": "ba9cbe70e536472b18c375f6cca725b22133fe0475226bb8532d502c4cc72bdc"
+    },
+    {
+      "path": "docs/design/implementation/domains/07-transport-and-web-surface.md",
+      "sha256": "c571c6883a743e1342c10d479478bb1897b37946f13c2818d587ab75b4949969"
+    },
+    {
+      "path": "docs/design/implementation/domains/08-inter-workspace-protocol.md",
+      "sha256": "cc02be10f1bb123fcbe896b7f552fef4197aed4eb83eacbb4155f6a876d4cd05"
+    }
+  ]
+}

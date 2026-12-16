@@ -1,7 +1,7 @@
 # Arbor Implementation Naming Conventions
 
-**Version:** 2.0
-**Depends on:** `03-detailed-implementation-design.md` (v2.0)
+**Version:** 3.0
+**Depends on:** `03-detailed-implementation-design.md` (v3.0)
 
 ## 1. Purpose
 
@@ -16,10 +16,15 @@ Names must identify both the owning domain boundary and the entity's exact lifec
 | `WorkspaceIsolationRoot` | Physical execution root of a Workspace (`ProjectRootDirect \| IsolatedGitWorktree \| IsolatedSnapshotCopy`) | Shared-folder `OwnershipRegion` carve-out |
 | `Work` | Phase outcome contract (`Open \| Completed \| Cancelled`, plus `SealedReadOnly` metadata) | `Task`, `Ticket`, `Accepted-but-Open` |
 | `Execution` | Recoverable episode (`ConversationResponseEpisode \| WorkEpisode \| InboxEpisode \| ExecutionBoundAgentBinding`) | `Coordination` focus, persistent `AgentId` |
-| `ReadOnlySubagent` | Temporary execution-bound read-only investigator spawned via `spawn_agent` | `Specialist`, `spawn_specialist` |
-| `IndependentVerifier` | Temporary execution-bound verifier running in an isolated copy with read-only tools + test `shell` | `VerificationRuntime` |
+| `Planner` | Workspace-bound planning LLM generating rolling 1-to-few-step micro-instructions without direct filesystem/`shell` access | `classic_react`, dual-mode `ExecutionEngineMode` |
+| `SemanticExecutor` | Workspace-bound execution LLM (`WarmMain` resident cache / `ParallelReadOnly` / `PureExtract`) running Planner micro-instructions | Standalone `Specialist`, fragmented `spawn_specialist`, ununified `compute`/`spawn_agent` sidecars |
+| `RegisterSlot` | Session-scoped SSA slot (`INLINE \| BLOB_REF`, 4 KiB offload threshold) with `AuditProvenance` metadata | Unbounded inline raw tool dumps |
+| `WorkingNotes` | Session-frontier scratchpad (`mem`, `A5 Soft`, max 32 entries / 16,000 chars, cleared on `frontier_epoch` advance) | Unbounded live `memory_write`, `MemoryId` |
+| `WorkspaceLongTermMemory` | Data-dir Markdown memory (`${ARBOR_DATA_DIR}/workspace-memory/<wsId>/`: `MEMORY.md` index `<= 200 lines / 25 KiB` + topic `.md` files, maintained by Dreaming) | Repo-polluting live `.arbor/memory.json` writes |
+| `DreamRun` | Controlled offline memory consolidation run bounded by 4 guardrails (10m idle, new activity, `<= 2/day`, FinOps cap) | Unbounded background polling |
+| `IndependentVerifier` | Temporary execution-bound verifier running in an isolated copy with read-only tools + test `shell` and zero shared scratchpad/memory | `VerificationRuntime` |
 | `ChangesetDeliverable` | Immutable Child Workspace output (`baseSnapshot → headSnapshot + changedPaths[]`) | Unbound tag-only deliverable |
-| `WorkspaceKnowledgeView` | Deterministic projection of workspace responsibility, decisions, and accepted outcomes | Free-form `Memory` aggregate, `MemoryId` |
+| `WorkspaceKnowledgeView` | Deterministic read-only projection of workspace responsibility, decisions, and accepted outcomes | Free-form `Memory` aggregate, `MemoryId` |
 | `WorkspacePermissionMode` | Axis-2 workspace approval tier (`Plan \| Ask \| Bypass`) | Per-episode manual `DecideSandboxPolicy` |
 | `AgentLoop` | Complete runtime driver for one `Execution` | `AgentTurn` |
 | `AgentLoopStep` | One durable recoverable loop iteration | `Turn`, `DecisionTurn`, `turnNo` |

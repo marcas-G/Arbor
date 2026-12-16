@@ -17,7 +17,7 @@ const titles = [
 ];
 
 export const activeBaselineManifestPath =
-  "docs/design/v2-baseline-manifest.json";
+  "docs/design/v3-baseline-manifest.json";
 
 export const activeManifestSpecs = [];
 

@@ -1,6 +1,6 @@
 # Domain Contract 03 — Dual-Axis Permissions, Linux Sandbox & Network V2
 
-**Version:** 2.0
+**Version:** 3.0
 **Owner:** `03-detailed-implementation-design.md` §4, §5
 **Replaces historical fragments:** `P4/03..05`, `P5/01`, `P12/02`, `P12/13`
 
@@ -21,12 +21,15 @@ Every tool invocation passes through two orthogonal, deterministic checks before
    - `shell:exec` (`shell`): requires qualified `linux-bwrap` + `WorkspaceWrite` ceiling;
    - `net:read` (`fetch`, `websearch`): **requires Workspace network ceiling `Enabled`** (closing the empty-capability bypass).
 
-### 1.2 Axis 2 — `WorkspacePermissionMode` (`Plan | Ask | Bypass`)
-1. **`Plan`**: Allows only `ReadOnly` tools with `fs:read` or `net:read` capabilities; rejects `fs:write` and `shell:exec` before invocation claim (except for `IndependentVerifier` running inside its isolated verification copy).
-2. **`Ask` (Default)**:
-   - Auto-allows `fs:read`, `fs:write` inside the Workspace's isolated root, `net:read` (`fetch` / configured `websearch`), routine internal control actions (`assign_work`), and `shell@3` commands classified as `Allow` by `shell-risk-classifier` or matched by an active `workspace_permission_rules` pattern in the current Workspace;
-   - Suspends external-write or high-risk `shell@3` commands (`git push`, package publish, remote upload/mutation, `gh pr create/merge`, `scp`/`rsync`, etc.) as `ApprovalRequired`, emitting `ExecutableApprovalInspectionDto` (real `command`, `cwd`, target URL/path, masked secrets; `inspectable: false` if malformed JSON).
+### 1.2 Axis 2 — `WorkspacePermissionMode` (`Plan | Ask | Bypass`), Full Fence `shell@3` & Lightweight Audit Provenance
+1. **`Plan`**: Allows only `ReadOnly` tools (`fs:read` / `net:read` / `transform` / static `assert`) and session-scoped `WorkingNotes` (`mem`, zero source writes); rejects `fs:write`, `shell:exec` (including command-based `assert`), and mutating organizational controls before invocation claim (except for `IndependentVerifier` running inside its isolated verification copy).
+2. **`Ask` (Default) & In-Place Warm Executor Approval Resume**:
+   - Auto-allows `fs:read`, `fs:write` inside the Workspace's isolated root, `net:read` (`fetch` / configured `websearch`), routine internal control actions (`assign_work`), and `shell@3` commands classified as `Allow` by `shell-risk-classifier` (after `$ref`/`{{ref}}` single-pass argument binding) or matched by an active `workspace_permission_rules` pattern in the current Workspace;
+   - Suspends external-write or high-risk `shell@3` commands (`git push`, package publish, remote upload/mutation, `gh pr create/merge`, `scp`/`rsync`, etc.) as `ApprovalRequired`, pausing the active `WarmMainExecutor` **in-place** (preserving its KV cache) and emitting `ExecutableApprovalInspectionDto` (real `command`, `cwd`, target URL/path, masked secrets; `inspectable: false` if malformed JSON). Upon `ApproveOnce` / `ApproveAndRememberWorkspaceRule`, runtime re-verifies Axis-1/Axis-2 policy, atomically stamps `action_approvals.consumed_at`, and resumes the paused Executor in-place; upon `RejectWithFeedback`, runtime terminates the paused micro-instruction cleanly and returns feedback to `Planner`.
 3. **`Bypass`**: Skips Axis-2 `ApprovalRequired` prompts inside the Workspace's `bwrap` boundary while keeping Axis-1 OS containment, Independent Verification, Human/Parent Acceptance, and `OutcomeUnknown` non-replay 100% enforced.
+4. **Full Fence `shell@3` & Lightweight Audit Provenance**:
+   - All `shell@3` and command-based `assert` invocations are locked to `SIDE_EFFECT` + Full Fence `BARRIER` + `non_idempotent = 1`: never parallelized, unconditionally entering `OutcomeUnknownBlocked` on post-spawn crash/interrupt.
+   - `trustLevel` (`CONTROL | UNTRUSTED_DATA`), `sourceKind`, and monotonic OR `externalTainted` provenance are persisted end-to-end across `cpu_registers`, `cpu_working_notes`, `cpu_blob_pins`, and `cpu_irq_queue` for full auditability and privilege-escalation prevention (`UNTRUSTED_DATA` never alters permissions or forges approvals). Under v3.0 Lightweight Audit Mode, `Ask` approval prompting strictly follows `shell-risk-classifier` and `workspace_permission_rules` without adding extra taint-only approval popups.
 
 ---
 

@@ -1,6 +1,6 @@
 # Domain Contract 01 — Workspace Lifecycle & Physical Environment Isolation
 
-**Version:** 2.0
+**Version:** 3.0
 **Owner:** `03-detailed-implementation-design.md` §2.2, §3.1
 **Replaces historical fragments:** `P1/01`, `P6/01..03`, `P7/01..06`, `P11/01..13`, `P15-project-management/*`
 
@@ -29,8 +29,8 @@ Every `Workspace` unifies **long-lived responsibility**, **dual-axis permission 
    - **Git-backed Projects (`IsolatedGitWorktree`)**: `CreateChildWorkspace` materializes a managed worktree at `${ARBOR_DATA_DIR}/workspaces/<workspaceId>/tree` on dedicated branch `arbor/<workspaceId>` pinned to Parent's current `HEAD` (plus uncommitted tracked/admitted snapshot patch if applicable).
    - **Non-Git Projects (`IsolatedSnapshotCopy`)**: `CreateChildWorkspace` materializes an isolated directory copy at `${ARBOR_DATA_DIR}/workspaces/<workspaceId>/tree` (rejecting out-of-tree symlinks and host `S_IFSOCK` nodes) and records `baseSnapshotDigest`.
    - **Multi-level Recursion**: A Child Workspace may create deeper Child Workspaces (`depth <= MAX_WORKSPACE_DEPTH`, default `4`), each materialized in its own `${ARBOR_DATA_DIR}/workspaces/<grandchildId>/tree` forked from its immediate Parent's isolated tree and bounded by its immediate Parent's effective permission ceiling.
-3. **Temporary Subagents (`ReadOnlySubagent` via `spawn_agent`)**:
-   - Execute within the caller Workspace's snapshot mounted strictly read-only (`--ro-bind`), with zero `fs:write` or `shell:exec` tools.
+3. **Parallel Read-Only Executor Mode (Superseding Standalone `spawn_agent` Sidecar)**:
+   - Executes within the caller Workspace's snapshot mounted strictly read-only (`--ro-bind`), with zero `fs:write`, zero `shell:exec`, and zero `WorkingNotes` mutation (read-only access to `${ARBOR_DATA_DIR}/workspace-memory/<wsId>/` permitted).
 
 ---
 
@@ -45,7 +45,7 @@ Every `Workspace` unifies **long-lived responsibility**, **dual-axis permission 
    - If `withinResponsibilityScope === false` (e.g., Child modified root `package.json` or shared configs outside its assigned module path), integration requires explicit governance confirmation (`allowOutOfScopeIntegration: true` under Parent/Human ceiling).
    - Applying the accepted changeset into Parent's workspace root runs atomically (three-way git merge/apply or snapshot hash check). If Parent's files diverged incompatibly, the command returns typed `ChangesetMergeConflict` without corrupting Parent's tree, allowing Parent to either resolve or instruct Child to rebase onto Parent's new baseline.
 3. **Clean Retirement & Revocation (`RetireChildWorkspace`)**:
-   - Stopping and retiring (or discarding after rejection/revocation) a Child Workspace waits for its systemd sandbox unit to terminate, removes `${ARBOR_DATA_DIR}/workspaces/<workspaceId>/` (and prunes the `git worktree` registration), and leaves Parent's project directory 100% untouched.
+   - Stopping and retiring (or discarding after rejection/revocation) a Child Workspace waits for its systemd sandbox unit to terminate, removes `${ARBOR_DATA_DIR}/workspaces/<workspaceId>/` (and prunes the `git worktree` registration), archives or cleans `${ARBOR_DATA_DIR}/workspace-memory/<workspaceId>/` and releases all `cpu_blob_pins` owned by `workspaceId`, leaving Parent's project directory 100% untouched.
 
 ---
 
