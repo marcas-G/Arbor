@@ -390,10 +390,14 @@ describe("Live dogfooding UX fixes", () => {
     fireEvent.submit(textarea.closest("form") as HTMLFormElement);
 
     await waitFor(() => {
-      expect(scrollToSpy).toHaveBeenCalledWith(
-        expect.objectContaining({ top: Number.MAX_SAFE_INTEGER }),
+      expect(scrollToIndexSpy).toHaveBeenCalledWith(
+        expect.objectContaining({ index: 1, align: "end" }),
       );
     });
+    // Never pass Number.MAX_SAFE_INTEGER to Virtuoso.scrollTo (causes virtual range unmount + SSE storm)
+    expect(scrollToSpy).not.toHaveBeenCalledWith(
+      expect.objectContaining({ top: Number.MAX_SAFE_INTEGER }),
+    );
     expect(latestVirtuosoProps?.initialTopMostItemIndex).toEqual({
       index: 1,
       align: "end",
@@ -402,8 +406,26 @@ describe("Live dogfooding UX fixes", () => {
     expect(typeof latestVirtuosoProps?.scrollerRef).toBe("function");
     expect(typeof latestVirtuosoProps?.totalListHeightChanged).toBe("function");
 
-    // Height expansion while pinned to bottom re-snaps to bottom without losing stickiness
+    // When a real DOM scroller is bound, totalListHeightChanged snaps to exact finite maxTop (scrollHeight - clientHeight) without touching Virtuoso.scrollTo
+    const mockScroller = document.createElement("div");
+    Object.defineProperty(mockScroller, "scrollHeight", {
+      value: 1400,
+      configurable: true,
+    });
+    Object.defineProperty(mockScroller, "clientHeight", {
+      value: 600,
+      configurable: true,
+    });
+    mockScroller.scrollTop = 640;
     scrollToSpy.mockClear();
+    scrollToIndexSpy.mockClear();
+    act(() => {
+      (
+        latestVirtuosoProps?.scrollerRef as
+          | ((el: HTMLElement | null) => void)
+          | undefined
+      )?.(mockScroller);
+    });
     act(() => {
       (
         latestVirtuosoProps?.totalListHeightChanged as
@@ -411,9 +433,10 @@ describe("Live dogfooding UX fixes", () => {
           | undefined
       )?.(1400);
     });
-    expect(scrollToSpy).toHaveBeenCalledWith(
-      expect.objectContaining({ top: Number.MAX_SAFE_INTEGER }),
-    );
+    await waitFor(() => {
+      expect(mockScroller.scrollTop).toBe(800);
+    });
+    expect(scrollToSpy).not.toHaveBeenCalled();
 
     // Ctrl+Shift+F opens chat search with type="text" (no duplicate native clear button) and renders an empty state on 0 matches
     fireEvent.keyDown(window, { key: "f", ctrlKey: true, shiftKey: true });
