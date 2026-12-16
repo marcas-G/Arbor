@@ -19,6 +19,7 @@ import { describe, expect, it } from "@effect/vitest";
 import { Effect, Layer, Option } from "effect";
 import {
   computeTokenCalibrationFactor,
+  estimatePortableInputItemTokens,
   estimateTextTokens,
   GENERIC_COGNITION_PROGRAM,
   ModelContext,
@@ -202,5 +203,61 @@ describe("model-context harness regressions (S-05(2), 3.1)", () => {
     expect(profile.controlTools.map((tool) => tool.stableId)).not.toContain(
       "core.control.resolve-work-blocker",
     );
+  });
+
+  it("estimates ReasoningAttachment tokens without double-counting encrypted_content or Anthropic signature alongside visible text", () => {
+    const reasoningText =
+      "Inspecting parser state and planning minimal edit. ".repeat(20);
+    const plainEstimate = estimateTextTokens(reasoningText);
+    const responsesWireItem = JSON.stringify({
+      type: "reasoning",
+      id: "rs_abc123",
+      summary: [],
+      content: [{ type: "reasoning_text", text: reasoningText }],
+      encrypted_content: `strata.r1:${Buffer.from(
+        JSON.stringify({ text: reasoningText }),
+      ).toString("base64")}`,
+    });
+    const responsesTokens = estimatePortableInputItemTokens({
+      _tag: "ReasoningAttachment",
+      providerTurnId,
+      modelRef: "model-openai-responses",
+      protocolFamily: "openai-responses",
+      bindingFingerprint: `p16fp_${"a".repeat(64)}`,
+      opaquePayload: `${responsesWireItem}\n`,
+    });
+    // Must stay close to plain reasoning text rather than 2.5x–3.3x from double-counting base64 encrypted_content
+    expect(responsesTokens).toBeGreaterThanOrEqual(plainEstimate);
+    expect(responsesTokens).toBeLessThan(Math.ceil(plainEstimate * 1.4));
+
+    const encryptedOnlyTokens = estimatePortableInputItemTokens({
+      _tag: "ReasoningAttachment",
+      providerTurnId,
+      modelRef: "model-openai-responses",
+      protocolFamily: "openai-responses",
+      bindingFingerprint: `p16fp_${"a".repeat(64)}`,
+      opaquePayload: `${JSON.stringify({
+        type: "reasoning",
+        id: "rs_enc_only",
+        encrypted_content: "A".repeat(4000),
+      })}\n`,
+    });
+    expect(encryptedOnlyTokens).toBeGreaterThan(400);
+    expect(encryptedOnlyTokens).toBeLessThan(1200);
+
+    const anthropicTokens = estimatePortableInputItemTokens({
+      _tag: "ReasoningAttachment",
+      providerTurnId,
+      modelRef: "model-anthropic",
+      protocolFamily: "anthropic-messages",
+      bindingFingerprint: `p16fp_${"b".repeat(64)}`,
+      opaquePayload: `${JSON.stringify({
+        type: "thinking",
+        thinking: reasoningText,
+        signature: "S".repeat(3000),
+      })}\n`,
+    });
+    expect(anthropicTokens).toBeGreaterThanOrEqual(plainEstimate);
+    expect(anthropicTokens).toBeLessThan(Math.ceil(plainEstimate * 1.4));
   });
 });

@@ -70,13 +70,15 @@ const matchesExecutionTimeline = (
 
 /** Root conversation shares the Workspace primary Session with Work episodes.
  * Only timeline items causally written by the exact conversation execution may
- * re-enter its next turn; all historical Work/tool traffic stays excluded. */
+ * re-enter its next turn (including its own ProviderTurnReasoning attachments
+ * for interleaved thinking round-trips); all historical Work/tool traffic
+ * stays excluded. */
 export const belongsToConversationExecution = (
   entry: SessionEntryRecord,
   executionId: string,
 ): boolean =>
   matchesExecutionTimeline(entry, executionId, {
-    includeReasoning: false,
+    includeReasoning: true,
     includeCompactionTurn: true,
   });
 
