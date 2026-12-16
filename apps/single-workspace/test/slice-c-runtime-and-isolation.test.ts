@@ -130,8 +130,14 @@ describe("Slice C runtime, isolation, provider policy, and tar fixes", () => {
       SINGLE_WORKSPACE_PROVIDER_EXECUTION_POLICY.connectTimeoutMs,
     ).toBeGreaterThanOrEqual(45_000);
     expect(
+      SINGLE_WORKSPACE_PROVIDER_EXECUTION_POLICY.firstEventTimeoutMs,
+    ).toBeGreaterThanOrEqual(180_000);
+    expect(
       SINGLE_WORKSPACE_PROVIDER_EXECUTION_POLICY.streamIdleTimeoutMs,
     ).toBeGreaterThanOrEqual(90_000);
+    expect(
+      SINGLE_WORKSPACE_PROVIDER_EXECUTION_POLICY.turnTimeoutMs,
+    ).toBeGreaterThanOrEqual(900_000);
     expect(
       SINGLE_WORKSPACE_PROVIDER_EXECUTION_POLICY.retryBackoffMs,
     ).toBeGreaterThanOrEqual(500);
