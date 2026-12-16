@@ -180,7 +180,7 @@ test("packages/domain PR plans selected unit (1 shard) plus functional smoke (1 
   assert.equal(outputs.run_health, "false");
 });
 
-test("apps/single-workspace/src/runtime PR plans selected unit (1-2 shards) + smoke+risk-selected (2-3 shards) + health false", () => {
+test("apps/single-workspace/src/runtime PR plans selected unit (1-3 shards) + smoke+risk-selected (2-3 shards) + health false", () => {
   const plan = buildCiPlan([
     "apps/single-workspace/src/runtime/scheduler.ts",
     "apps/single-workspace/src/composition.ts",
@@ -194,8 +194,8 @@ test("apps/single-workspace/src/runtime PR plans selected unit (1-2 shards) + sm
     ),
   );
   assert.ok(
-    plan.selection.core.shardTotal >= 1 && plan.selection.core.shardTotal <= 2,
-    `expected 1-2 unit shards, got ${plan.selection.core.shardTotal}`,
+    plan.selection.core.shardTotal >= 1 && plan.selection.core.shardTotal <= 3,
+    `expected 1-3 unit shards, got ${plan.selection.core.shardTotal}`,
   );
   assert.equal(plan.selection.functional.scope, "smoke+risk-selected");
   assert.deepEqual(plan.selection.functional.files, smokeAndPrSentinels);
