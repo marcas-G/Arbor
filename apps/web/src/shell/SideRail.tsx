@@ -490,63 +490,67 @@ export function SideRail({
         </section>
       ) : null}
 
-      <div className="mt-auto flex items-center gap-1 border-t border-solid border-rail-line/60 pt-2.5">
-        <button
-          type="button"
-          className={cn(styles.navItem, "min-w-0 flex-1")}
-          onClick={() => studio.setSettingsModalOpen(true)}
-        >
-          <Icon name="settings" size={14} className="shrink-0" />
-          <span className={styles.navItemCopy}>
-            <span>{t("shell.nav.settings")}</span>
-          </span>
-          {totalTokens > 0 ? (
-            <span className="ml-auto shrink-0 whitespace-nowrap font-sans text-caption text-rail-muted tabular-nums">
+      <div className="mt-auto flex flex-col gap-1 border-t border-solid border-rail-line/60 pt-2">
+        {totalTokens > 0 ? (
+          <div className="flex items-center justify-between px-2.5 pb-0.5 font-sans text-caption text-rail-muted tabular-nums">
+            <span className="truncate">
               {t("studio.railTokensUsed", {
                 value: formatCompactTokens(totalTokens),
               })}
             </span>
-          ) : null}
-        </button>
-        <button
-          type="button"
-          className={styles.disconnect}
-          onClick={() =>
-            setThemePreference(resolvedTheme === "dark" ? "light" : "dark")
-          }
-          title={
-            resolvedTheme === "dark"
-              ? t("studio.toggleThemeToLight")
-              : t("studio.toggleThemeToDark")
-          }
-          aria-label={
-            resolvedTheme === "dark"
-              ? t("studio.toggleThemeToLight")
-              : t("studio.toggleThemeToDark")
-          }
-        >
-          <Icon name={resolvedTheme === "dark" ? "sun" : "moon"} size={13} />
-        </button>
-        <button
-          type="button"
-          className={styles.disconnect}
-          onClick={() => setLocale(locale === "zh-CN" ? "en" : "zh-CN")}
-          title={t("shell.topbar.switchLocale")}
-          aria-label={t("shell.topbar.switchLocale")}
-        >
-          <Icon name="globe" size={13} />
-        </button>
-        {session.token !== "local" ? (
+          </div>
+        ) : null}
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            className={cn(styles.navItem, "min-w-0 flex-1")}
+            onClick={() => studio.setSettingsModalOpen(true)}
+          >
+            <Icon name="settings" size={14} className="shrink-0" />
+            <span className="whitespace-nowrap text-small">
+              {t("shell.nav.settings")}
+            </span>
+          </button>
           <button
             type="button"
             className={styles.disconnect}
-            onClick={session.clearSession}
-            title={t("shell.session.disconnect")}
-            aria-label={t("shell.session.disconnect")}
+            onClick={() =>
+              setThemePreference(resolvedTheme === "dark" ? "light" : "dark")
+            }
+            title={
+              resolvedTheme === "dark"
+                ? t("studio.toggleThemeToLight")
+                : t("studio.toggleThemeToDark")
+            }
+            aria-label={
+              resolvedTheme === "dark"
+                ? t("studio.toggleThemeToLight")
+                : t("studio.toggleThemeToDark")
+            }
           >
-            <Icon name="disconnect" size={14} />
+            <Icon name={resolvedTheme === "dark" ? "sun" : "moon"} size={13} />
           </button>
-        ) : null}
+          <button
+            type="button"
+            className={styles.disconnect}
+            onClick={() => setLocale(locale === "zh-CN" ? "en" : "zh-CN")}
+            title={t("shell.topbar.switchLocale")}
+            aria-label={t("shell.topbar.switchLocale")}
+          >
+            <Icon name="globe" size={13} />
+          </button>
+          {session.token !== "local" ? (
+            <button
+              type="button"
+              className={styles.disconnect}
+              onClick={session.clearSession}
+              title={t("shell.session.disconnect")}
+              aria-label={t("shell.session.disconnect")}
+            >
+              <Icon name="disconnect" size={14} />
+            </button>
+          ) : null}
+        </div>
       </div>
     </nav>
   );

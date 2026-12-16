@@ -40,6 +40,7 @@ import {
   foldDecisionSessionContextError,
   foldDecisionWorkspaceContextError,
 } from "./decision/context/errors.js";
+import { mergeWorkspaceContextInputItems } from "./decision/context/merge-workspace-context.js";
 import { loadDecisionSessionContext } from "./decision/context/session.js";
 import { loadDecisionWorkspaceContext } from "./decision/context/workspace.js";
 import type { ModelDecisionDependencies } from "./decision/contract.js";
@@ -442,7 +443,18 @@ export const runModelDecision = (
         effectivePermissionMode,
         hierarchy,
       } = workspaceContext;
-      inputItems.push(...workspaceContext.inputItems);
+      const mergedWorkspaceContext = mergeWorkspaceContextInputItems({
+        inputItems,
+        workspaceContextItems: workspaceContext.inputItems,
+        compressibleInputItemIndexes:
+          historyContext.compressibleInputItemIndexes,
+      });
+      const turnInputItems = mergedWorkspaceContext.inputItems;
+      const turnHistoryContext = {
+        ...historyContext,
+        compressibleInputItemIndexes:
+          mergedWorkspaceContext.compressibleInputItemIndexes,
+      };
       messageContextRefs.push(...workspaceContext.messageContextRefs);
       if (
         localPlanScope &&
@@ -520,8 +532,8 @@ export const runModelDecision = (
         controlBasis,
         stepContext,
         sessionProjection,
-        historyContext,
-        inputItems,
+        historyContext: turnHistoryContext,
+        inputItems: turnInputItems,
         messageContextRefs,
         overflow,
         compactionAttempts,
