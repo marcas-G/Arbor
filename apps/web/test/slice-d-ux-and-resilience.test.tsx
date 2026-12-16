@@ -53,19 +53,21 @@ afterEach(() => {
 });
 
 describe("Slice D — Web Workbench UX, IME, WS 1008, ProblemCard & CLI hints", () => {
-  it("allows empty text when attachments exist and localizes >8192 char errors", () => {
+  it("allows empty text when attachments exist and accepts long messages (>8192 chars)", () => {
     const t = (key: string) => key;
     const withAttachment = makeSubmitHumanMessageSchema(t, {
       allowEmptyBody: true,
     });
     expect(withAttachment.safeParse({ bodyRef: "   " }).success).toBe(true);
-    const tooLong = withAttachment.safeParse({ bodyRef: "x".repeat(8193) });
-    expect(tooLong.success).toBe(false);
-    if (!tooLong.success) {
-      expect(tooLong.error.issues[0]?.message).toBe(
-        "governance.validation.messageTooLong",
-      );
-    }
+    const longMessage = withAttachment.safeParse({
+      bodyRef: "x".repeat(25_000),
+    });
+    expect(longMessage.success).toBe(true);
+    const withoutAttachment = makeSubmitHumanMessageSchema(t);
+    expect(withoutAttachment.safeParse({ bodyRef: "   " }).success).toBe(false);
+    expect(
+      withoutAttachment.safeParse({ bodyRef: "x".repeat(25_000) }).success,
+    ).toBe(true);
   });
 
   it("submits attachment-only messages, queues follow-ups while running, and drains as SubmitHumanMessage when settled", async () => {

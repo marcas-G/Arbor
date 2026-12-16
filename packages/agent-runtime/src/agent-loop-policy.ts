@@ -23,10 +23,10 @@ import {
 } from "./prompt-assets.js";
 import type { RepairPolicy } from "./repair.js";
 
-/** Bounded execution budget. Forty-eight leaves room for multi-file explore →
- * edit → test → debug → conclude workflows while RuntimeSafety still stops
- * non-progress and looping patterns before the hard ceiling. */
-export const MAX_TURNS = 48;
+/** Bounded execution budget. Ninety-six leaves room for complex multi-file
+ * explore → edit → test → debug → conclude workflows while RuntimeSafety still
+ * stops non-progress and looping patterns before the hard ceiling. */
+export const MAX_TURNS = 96;
 export const MAX_REPAIRS = 2;
 export const REPAIR_POLICY: RepairPolicy = { maxRepairs: MAX_REPAIRS };
 

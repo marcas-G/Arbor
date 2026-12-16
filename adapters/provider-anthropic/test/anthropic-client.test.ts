@@ -638,34 +638,6 @@ describe("Anthropic SSE parsing, usage, and error taxonomy", () => {
           data: { type: "content_block_stop", index: 0 },
         },
       ],
-      // Truncated tool_use JSON
-      [
-        {
-          event: "content_block_start",
-          data: {
-            type: "content_block_start",
-            index: 0,
-            content_block: {
-              type: "tool_use",
-              id: "toolu_1",
-              name: "read",
-              input: {},
-            },
-          },
-        },
-        {
-          event: "content_block_delta",
-          data: {
-            type: "content_block_delta",
-            index: 0,
-            delta: { type: "input_json_delta", partial_json: '{"path":' },
-          },
-        },
-        {
-          event: "content_block_stop",
-          data: { type: "content_block_stop", index: 0 },
-        },
-      ],
       // Unknown stop_reason
       [
         {

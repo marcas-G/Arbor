@@ -327,6 +327,25 @@ describe("SubmitHumanMessage", () => {
   );
 
   it.effect(
+    "accepts long human prompts exceeding 8,192 characters without truncating",
+    () =>
+      Effect.gen(function* () {
+        const longBody = `${"A".repeat(25_000)}\nFINAL_MARKER`;
+        const outcome = (yield* submit(harness, {
+          messageId: "msg_0010_long",
+          targetWorkspaceId: ROOT,
+          bodyRef: longBody,
+        })) as never as {
+          ok: boolean;
+          value: { result: { state: string } };
+        };
+        expect(outcome.ok).toBe(true);
+        expect(outcome.value.result.state).toBe("Pending");
+        expect(harness.rows.get("msg_0010_long")?.bodyRef).toBe(longBody);
+      }),
+  );
+
+  it.effect(
     "parent-to-child unified delegation: allows System & ExecutionOrigin with workspace:<parentId> targeting direct child, and rejects External spoofing or non-parent",
     () =>
       Effect.gen(function* () {

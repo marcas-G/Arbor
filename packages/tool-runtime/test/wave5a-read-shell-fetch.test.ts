@@ -119,6 +119,26 @@ describe("Wave 5A — read single payload, read-only shell timeout, ExpectedFail
       stdout: "partial out",
     });
 
+    const roPipe = await runWithCmd(
+      'grep -rn "go.opentelemetry.io/contrib/propagators" / 2>/dev/null | head -20',
+    );
+    expect(roPipe.settlement).toEqual({ _tag: "ExpectedFailure" });
+    expect(JSON.parse(roPipe.observation.text)).toMatchObject({
+      timedOut: true,
+      stdout: "partial out",
+    });
+
+    const roGrepHang = await runWithCmd(
+      'grep -n "legacy_object_live" - B5 -A15 src/database/postgres.js | head -80',
+    );
+    expect(roGrepHang.settlement).toEqual({ _tag: "ExpectedFailure" });
+
+    const mutPipe = await runWithCmd("grep foo src/ | tee out.txt");
+    expect(mutPipe.settlement).toEqual({
+      _tag: "OutcomeUnknown",
+      reconciliationRefs: ["tin_018f2b3c-4d5e-7abc-8def-01234567895a"],
+    });
+
     const mut = await runWithCmd("git push origin main");
     expect(mut.settlement).toEqual({
       _tag: "OutcomeUnknown",

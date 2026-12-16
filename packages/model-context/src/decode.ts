@@ -140,6 +140,47 @@ const violation = (reason: string): DecodeResult => ({
   reason,
 });
 
+const classifyJsonParseError = (error: unknown): string => {
+  const message = error instanceof Error ? error.message : String(error);
+  if (/unexpected end/iu.test(message)) return "UnexpectedEnd";
+  if (/unterminated string/iu.test(message)) return "UnterminatedString";
+  if (/expected/iu.test(message)) return "SyntaxExpectedToken";
+  return "InvalidJsonSyntax";
+};
+
+const validateToolArgumentsJson = (
+  invocation: ToolInvocation,
+  finishReason: ProviderFinishReason,
+): DecodeResult | undefined => {
+  const raw = invocation.argumentsJson;
+  if (raw.length === 0) {
+    return finishReason === "MaxOutputTokens"
+      ? violation(
+          `tool call ${invocation.toolName} arguments were truncated at max_output_tokens (argumentsLength=0); split large writes or edits into smaller calls and emit complete valid JSON`,
+        )
+      : violation("tool call is missing identity, name, or arguments");
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (error) {
+    const parseError = classifyJsonParseError(error);
+    return finishReason === "MaxOutputTokens"
+      ? violation(
+          `tool call ${invocation.toolName} arguments were truncated at max_output_tokens (argumentsLength=${raw.length}, parseError=${parseError}); split large writes or edits into smaller calls and emit complete valid JSON`,
+        )
+      : violation(
+          `tool call ${invocation.toolName} arguments are not valid JSON (argumentsLength=${raw.length}, parseError=${parseError}); re-emit complete valid JSON object arguments`,
+        );
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+    return violation(
+      `tool call ${invocation.toolName} arguments must be a JSON object (argumentsLength=${raw.length}); re-emit valid JSON object arguments`,
+    );
+  }
+  return undefined;
+};
+
 /**
  * Reconstructs generic model output from normalized provider events. Semantic
  * tool validation and executable/control classification belong to Agent Runtime
@@ -161,11 +202,7 @@ export const decodeTurn = (
         text += event.text;
         break;
       case "ToolCallProposed":
-        if (
-          event.callRef.length === 0 ||
-          event.toolName.length === 0 ||
-          event.argumentsJson.length === 0
-        ) {
+        if (event.callRef.length === 0 || event.toolName.length === 0) {
           return violation("tool call is missing identity, name, or arguments");
         }
         if (callRefs.has(event.callRef)) {
@@ -210,6 +247,13 @@ export const decodeTurn = (
         const exhaustive: never = event;
         return violation(`unsupported provider event ${String(exhaustive)}`);
       }
+    }
+  }
+
+  for (const invocation of toolInvocations) {
+    const argViolation = validateToolArgumentsJson(invocation, finishReason);
+    if (argViolation !== undefined) {
+      return argViolation;
     }
   }
 

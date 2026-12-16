@@ -403,52 +403,11 @@ describe("OpenAI Responses adapter", () => {
     expect(unknownReasonFailure.kind).toBe("ProtocolViolation");
   });
 
-  it("fails closed with ProtocolViolation on truncated tool JSON, unclosed calls, incomplete reasoning, malformed SSE, and premature EOF", async () => {
+  it("fails closed with ProtocolViolation on unclosed calls, incomplete reasoning, malformed SSE, and premature EOF", async () => {
     const cases: ReadonlyArray<{
       readonly label: string;
       readonly bodyText: string;
     }> = [
-      {
-        label: "truncated tool JSON",
-        bodyText: encodeSse([
-          {
-            event: "response.output_item.added",
-            data: {
-              type: "response.output_item.added",
-              output_index: 0,
-              item: {
-                type: "function_call",
-                id: "fc_1",
-                call_id: "call_1",
-                name: "read",
-              },
-            },
-          },
-          {
-            event: "response.function_call_arguments.delta",
-            data: {
-              type: "response.function_call_arguments.delta",
-              output_index: 0,
-              delta: '{"path":',
-            },
-          },
-          {
-            event: "response.output_item.done",
-            data: {
-              type: "response.output_item.done",
-              output_index: 0,
-              item: {
-                type: "function_call",
-                id: "fc_1",
-                call_id: "call_1",
-                name: "read",
-                arguments: '{"path":',
-              },
-            },
-          },
-          { event: "response.completed", data: { type: "response.completed" } },
-        ]),
-      },
       {
         label: "unclosed tool call at response.completed",
         bodyText: encodeSse([

@@ -356,9 +356,7 @@ export type SandboxPolicySelectionInput =
   typeof SandboxPolicySelectionInputSchema.Type;
 
 export const SubmitHumanMessageInputSchema = Schema.Struct({
-  bodyRef: Schema.Trim.pipe(
-    Schema.check(Schema.isMinLength(1), Schema.isMaxLength(8192)),
-  ),
+  bodyRef: NonEmptyTrimmedString,
   reasoningEffort: Schema.optional(ReasoningEffortSchema),
 });
 export type SubmitHumanMessageInput = typeof SubmitHumanMessageInputSchema.Type;

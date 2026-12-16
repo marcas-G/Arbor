@@ -2,6 +2,7 @@ import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import {
   FETCH_DEFINITION,
+  READ_DEFINITION,
   SHELL_DEFINITION,
   WEBSEARCH_DEFINITION,
   WRITE_DEFINITION,
@@ -44,6 +45,35 @@ describe("tool catalog capabilities, idempotency, and malformed LLM input guards
         }),
       )._tag,
     ).toBe("Ok");
+
+    const nestedUnknown = validateToolInput(
+      READ_DEFINITION.inputSchemaJson,
+      JSON.stringify({
+        target: {
+          mount: "workspace",
+          path: "lib/ansible/vars/manager.py",
+          startLine: 730,
+          endLine: 800,
+        },
+      }),
+    );
+    expect(nestedUnknown._tag).toBe("Invalid");
+    if (nestedUnknown._tag === "Invalid") {
+      expect(nestedUnknown.reason).toContain("startLine");
+      expect(nestedUnknown.reason).toContain("target");
+    }
+
+    const topLevelUnknown = validateToolInput(
+      READ_DEFINITION.inputSchemaJson,
+      JSON.stringify({
+        target: { mount: "workspace", path: "README.md" },
+        start_line: 10,
+      }),
+    );
+    expect(topLevelUnknown._tag).toBe("Invalid");
+    if (topLevelUnknown._tag === "Invalid") {
+      expect(topLevelUnknown.reason).toContain("start_line");
+    }
   });
 
   it("handles malformed LLM arguments in shellExecutor without throwing TypeError (Cause.Die)", async () => {

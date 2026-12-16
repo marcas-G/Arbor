@@ -581,6 +581,14 @@ describe("@arbor/api-contracts effect/Schema runtime contracts", () => {
       }),
     ).toEqual({ bodyRef: "artifact:msg-plain" });
 
+    // Long human prompts (> 8,192 chars) are accepted without arbitrary length cap
+    const longPrompt = `${"x".repeat(25_000)}END`;
+    expect(
+      decodeOk(SubmitHumanMessageInputSchema, {
+        bodyRef: longPrompt,
+      }),
+    ).toEqual({ bodyRef: longPrompt });
+
     // Invalid effort rejected on all boundaries
     decodeFail(ReasoningEffortSchema, "max");
     decodeFail(SubmitHumanMessageInputSchema, {

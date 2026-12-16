@@ -225,12 +225,8 @@ export const makeSubmitHumanMessageSchema = (
   z.object({
     bodyRef:
       options?.allowEmptyBody === true
-        ? z.string().trim().max(8192, t("governance.validation.messageTooLong"))
-        : z
-            .string()
-            .trim()
-            .min(1, t("governance.validation.messageRequired"))
-            .max(8192, t("governance.validation.messageTooLong")),
+        ? z.string().trim()
+        : z.string().trim().min(1, t("governance.validation.messageRequired")),
   });
 
 export const createProjectSchema = makeCreateProjectSchema(defaultTranslate);
