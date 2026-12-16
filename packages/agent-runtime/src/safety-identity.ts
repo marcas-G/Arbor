@@ -64,7 +64,11 @@ const READ_ONLY_EXECUTABLE_TOOLS = new Set([
   "memory_read",
 ]);
 
-const READ_ONLY_CONTROL_TOOLS = new Set(["list_workspaces", "read_workspace"]);
+const READ_ONLY_CONTROL_TOOLS = new Set([
+  "list_workspaces",
+  "read_workspace",
+  "workspace_memory_read",
+]);
 
 /** A sourced unsuccessful result is durable context, not shared D2/D4 progress. */
 export const isDurableSuccessfulActionProgress = (input: {

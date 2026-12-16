@@ -733,6 +733,17 @@ export const geminiRequestBody = (
     generationConfig: {
       maxOutputTokens: request.budget.maxOutputTokens,
       ...(thinkingConfig !== undefined ? { thinkingConfig } : {}),
+      ...(request.responseSchemaJson !== undefined
+        ? {
+            responseMimeType: "application/json",
+            responseSchema: sanitizeGeminiToolSchema(
+              parseJsonObject(
+                request.responseSchemaJson,
+                "portable_response_schema_invalid",
+              ),
+            ),
+          }
+        : {}),
     },
     ...(request.toolDefinitions.length > 0
       ? {
@@ -750,6 +761,13 @@ export const geminiRequestBody = (
               })),
             },
           ],
+          ...(request.toolChoice === "none"
+            ? {
+                toolConfig: {
+                  functionCallingConfig: { mode: "NONE" },
+                },
+              }
+            : {}),
         }
       : {}),
   };

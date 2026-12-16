@@ -392,6 +392,30 @@ export const referencedBlobs = (database: DatabaseSync): Set<string> => {
     )
       add(result.summaryRef);
   }
+  const hasTable = (table: string): boolean =>
+    database
+      .prepare(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ? LIMIT 1",
+      )
+      .get(table) !== undefined;
+  for (const [table, sql] of [
+    [
+      "cpu_registers",
+      "SELECT blob_id AS ref FROM cpu_registers WHERE value_mode = 'BLOB_REF' AND blob_id IS NOT NULL",
+    ],
+    [
+      "cpu_working_notes",
+      "SELECT blob_id AS ref FROM cpu_working_notes WHERE value_mode = 'BLOB_REF' AND blob_id IS NOT NULL",
+    ],
+    [
+      "cpu_irq_queue",
+      "SELECT blob_id AS ref FROM cpu_irq_queue WHERE payload_mode = 'BLOB_REF' AND blob_id IS NOT NULL",
+    ],
+    ["cpu_blob_pins", "SELECT blob_id AS ref FROM cpu_blob_pins"],
+  ] as const) {
+    if (!hasTable(table)) continue;
+    for (const row of database.prepare(sql).iterate()) add(row.ref);
+  }
   return refs;
 };
 

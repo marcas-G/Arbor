@@ -56,7 +56,7 @@ describe("Native OS Sandbox schema 0049/0050 storage", () => {
         offlineOnly: true,
       },
     );
-    expect(CURRENT_SCHEMA_VERSION).toBe(59);
+    expect(CURRENT_SCHEMA_VERSION).toBe(60);
     expect(
       CURRENT_MIGRATIONS.filter(({ id }) => id <= 57)
         .map(({ id }) => id)
@@ -132,8 +132,8 @@ describe("Native OS Sandbox schema 0049/0050 storage", () => {
       ).toBe(1);
       expect(
         CURRENT_MIGRATIONS.filter(({ id }) => id > 50).map(({ id }) => id),
-      ).toEqual([51, 52, 53, 54, 55, 56, 57, 58, 59]);
-      expect(await run(fixture.databaseFilename)).toBe(9);
+      ).toEqual([51, 52, 53, 54, 55, 56, 57, 58, 59, 60]);
+      expect(await run(fixture.databaseFilename)).toBe(10);
       const db = new DatabaseSync(fixture.databaseFilename, { readOnly: true });
       try {
         expect(
@@ -142,7 +142,7 @@ describe("Native OS Sandbox schema 0049/0050 storage", () => {
               user_version: number;
             }
           ).user_version,
-        ).toBe(59);
+        ).toBe(60);
         expect(
           db
             .prepare(

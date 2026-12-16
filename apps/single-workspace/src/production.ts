@@ -1,3 +1,4 @@
+import { runSemanticCpuStartupRecovery } from "@arbor/agent-runtime";
 import {
   CommandGateway,
   recoverConversationResponseAdmission,
@@ -27,6 +28,9 @@ import {
   ControlApprovalStore,
   ConversationAttemptStore,
   ConversationResponseJobStore,
+  CpuIntentStore,
+  CpuPacketStore,
+  CpuRunStore,
   DeliverableRepository,
   DependencyRepository,
   DomainEventJournal,
@@ -179,6 +183,9 @@ export const ProductionDaemonServiceLive = (
       const blobs = yield* BlobStorePort;
       const snapshotRetentionOpt =
         yield* Effect.serviceOption(SnapshotRetention);
+      const cpuRunsOpt = yield* Effect.serviceOption(CpuRunStore);
+      const cpuPacketsOpt = yield* Effect.serviceOption(CpuPacketStore);
+      const cpuIntentsOpt = yield* Effect.serviceOption(CpuIntentStore);
       const recoverySemaphore = Semaphore.makeUnsafe(1);
       const MAINTENANCE_SWEEP_INTERVAL_MS = 60_000;
       let lastMaintenanceSweepAtMs = 0;
@@ -320,6 +327,31 @@ export const ProductionDaemonServiceLive = (
         startup: recoverySemaphore.withPermits(1)(
           Effect.gen(function* () {
             yield* expireExecutableApprovals;
+            if (
+              Option.isSome(cpuRunsOpt) &&
+              Option.isSome(cpuPacketsOpt) &&
+              Option.isSome(cpuIntentsOpt)
+            ) {
+              const sweepNow = yield* clock.now();
+              yield* tx
+                .transact(
+                  runSemanticCpuStartupRecovery({
+                    now: sweepNow,
+                    runs: cpuRunsOpt.value,
+                    packets: cpuPacketsOpt.value,
+                    intents: cpuIntentsOpt.value,
+                  }),
+                )
+                .pipe(
+                  Effect.tapError((cause) =>
+                    Effect.logWarning(
+                      "semantic-cpu startup recovery sweep skipped",
+                      cause,
+                    ),
+                  ),
+                  Effect.ignore,
+                );
+            }
             yield* reconcileVerificationSignals;
             yield* Effect.sync(() => {
               try {

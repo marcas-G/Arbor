@@ -14,6 +14,7 @@ export * from "./projector.js";
 export * from "./prompt.js";
 export * from "./request-budget.js";
 export * from "./resolver.js";
+export * from "./semantic-cpu/index.js";
 export * from "./skills.js";
 export * from "./slash-commands.js";
 export * from "./turn-profile.js";

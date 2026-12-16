@@ -236,9 +236,9 @@ export const makeTurnProfileResolver = (dependencies: {
       const executableTools: ModelFacingToolDefinition[] = [];
       if (purpose === "WorkspaceWork") {
         for (const ref of yield* dependencies.toolCatalog.visibleRefs()) {
-          executableTools.push(
-            yield* dependencies.toolCatalog.resolveForModel(ref),
-          );
+          const resolved = yield* dependencies.toolCatalog.resolveForModel(ref);
+          if (!networkEnabled && isNetworkExecutableTool(resolved)) continue;
+          executableTools.push(resolved);
         }
       } else if (purpose === "RootConversation") {
         for (const ref of yield* dependencies.toolCatalog.visibleRefs()) {

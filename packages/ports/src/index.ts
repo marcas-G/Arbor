@@ -46,6 +46,8 @@ export * from "./sandbox-policy-requirement.js";
 export * from "./sandbox-process.js";
 export * from "./sandbox-provider-unavailable.js";
 export * from "./sealing.js";
+export * from "./semantic-cpu-extensions.js";
+export * from "./semantic-cpu-store.js";
 export * from "./session.js";
 export * from "./session-provenance.js";
 export * from "./session-timeline.js";

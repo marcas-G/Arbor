@@ -1,6 +1,7 @@
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { makeBuiltinAssertionChecker } from "@arbor/agent-runtime";
 import type { makeBlobStorePortLive } from "@arbor/blob-local";
 import {
   EnvironmentResolverLocalLive,
@@ -20,6 +21,13 @@ import {
   ConversationAttemptStoreLive,
   ConversationCheckpointStoreLive,
   ConversationResponseJobStoreLive,
+  CpuBlobPinStoreLive,
+  CpuIntentStoreLive,
+  CpuIrqStoreLive,
+  CpuPacketStoreLive,
+  CpuRegisterStoreLive,
+  CpuRunStoreLive,
+  CpuWorkingNotesStoreLive,
   DecisionRequestStoreLive,
   DeliverableRepositoryLive,
   DependencyRepositoryLive,
@@ -62,6 +70,7 @@ import {
   WorkContractRevisionRepositoryLive,
   WorkReadmissionGateStoreLive,
   WorkRepositoryLive,
+  WorkspaceDreamRunStoreLive,
   WorkspacePermissionStoreLive,
   WorkspaceRepositoryLive,
   WorkspaceResourceActivationStoreLive,
@@ -70,6 +79,7 @@ import {
   WorkWaitStoreLive,
 } from "@arbor/persistence-sqlite";
 import {
+  AssertionCheckerPort,
   type Clock,
   type IdGenerator,
   type RuntimeClock,
@@ -77,6 +87,7 @@ import {
 } from "@arbor/ports";
 import { SandboxPortLive } from "@arbor/sandbox-local";
 import {
+  ShellRiskClassifierPortLive,
   type ToolCatalogConfig,
   ToolCatalogPortLive,
   ToolDefinitionStoreWithRegistryLive,
@@ -334,6 +345,16 @@ export const buildBaseRepositoryLayers = (
       Layer.provide(HumanMessageStoreLive, infra),
       Layer.provide(ConversationResponseJobStoreLive, infra),
       Layer.provide(ConversationCheckpointStoreLive, infra),
+      Layer.provide(CpuRunStoreLive, infra),
+      Layer.provide(CpuPacketStoreLive, infra),
+      Layer.provide(CpuIntentStoreLive, infra),
+      Layer.provide(CpuRegisterStoreLive, infra),
+      Layer.provide(CpuWorkingNotesStoreLive, infra),
+      Layer.provide(CpuBlobPinStoreLive, infra),
+      Layer.provide(CpuIrqStoreLive, infra),
+      Layer.provide(WorkspaceDreamRunStoreLive, infra),
+      ShellRiskClassifierPortLive,
+      Layer.succeed(AssertionCheckerPort, makeBuiltinAssertionChecker()),
       Layer.provide(ControlApprovalStoreLive, infra),
       Layer.provide(AssignWorkTargetBindingRepositoryLive, infra),
       Layer.provide(

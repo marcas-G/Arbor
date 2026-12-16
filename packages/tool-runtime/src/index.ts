@@ -14,5 +14,6 @@ export * from "./runtime.js";
 export * from "./safe-path.js";
 export * from "./sandbox-target.js";
 export * from "./shell-risk-classifier.js";
+export * from "./shell-risk-classifier-port.js";
 export * from "./tools/index.js";
 export * from "./validation.js";

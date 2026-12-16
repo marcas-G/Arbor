@@ -13,7 +13,7 @@ import {
   sqliteSchemaSignature,
   verifyP39ReportEvidence,
 } from "../schema-upgrade-manifest.js";
-import { PINNED_SCHEMA59_SIGNATURE } from "../schema-upgrade-pins.js";
+import { PINNED_SCHEMA60_SIGNATURE } from "../schema-upgrade-pins.js";
 import { validateWorkContractRevisionState } from "./descriptors.js";
 import { manifestStepState } from "./manifest-state.js";
 import { assertSourceUnchanged } from "./paths-and-source.js";
@@ -23,7 +23,7 @@ type PrimarySqlClient = Parameters<
   Parameters<typeof runV39SqliteMaintenanceWithPermit>[1]
 >[0];
 
-export const verifyFinalSchema59Invariants = (
+export const verifyFinalSchema60Invariants = (
   primary: PrimarySqlClient,
   manifest: SchemaUpgradeManifest,
   targetPath: string,
@@ -35,16 +35,32 @@ export const verifyFinalSchema59Invariants = (
         "PRAGMA user_version",
       ))[0]?.user_version,
     );
-    if (finalVersion !== 59)
+    if (finalVersion !== 60)
       throw new SchemaUpgradeRefusal(
-        `schema upgrade ended at ${finalVersion}, expected 59`,
+        `schema upgrade ended at ${finalVersion}, expected 60`,
       );
     validateWorkContractRevisionState(targetPath);
     const violations = yield* primary.unsafe("PRAGMA foreign_key_check");
     if (violations.length > 0)
       throw new SchemaUpgradeRefusal(
-        "schema version 59 failed foreign_key_check",
+        "schema version 60 failed foreign_key_check",
       );
+    const semanticCpuTables = yield* primary.unsafe<{ name: string }>(
+      `SELECT name FROM sqlite_master WHERE type='table' AND name IN (
+         'cpu_runs',
+         'cpu_packets',
+         'cpu_instruction_intents',
+         'cpu_registers',
+         'cpu_working_notes',
+         'cpu_blob_pins',
+         'cpu_irq_queue',
+         'workspace_dream_runs')`,
+    );
+    if (semanticCpuTables.length !== 8) {
+      throw new SchemaUpgradeRefusal(
+        "schema 60 Semantic-CPU and Dreaming tables are incomplete",
+      );
+    }
     const reconciliationTables = yield* primary.unsafe<{ name: string }>(
       `SELECT name FROM sqlite_master WHERE type='table' AND name IN (
          'verification_conclusion_v2_activation_highwaters',
@@ -131,11 +147,11 @@ export const verifyFinalSchema59Invariants = (
       );
     const finalDigest = logicalSqliteDigest(targetPath);
     if (finalDigest.length !== 64)
-      throw new SchemaUpgradeRefusal("version 59 logical digest is invalid");
+      throw new SchemaUpgradeRefusal("version 60 logical digest is invalid");
     if (source !== undefined) assertSourceUnchanged(source);
-    if (finalVersion === 59 && manifestStepState(manifest).version < 59) {
+    if (finalVersion === 60 && manifestStepState(manifest).version < 60) {
       throw new SchemaUpgradeRefusal(
-        "version 59 target lacks its final committed provenance record",
+        "version 60 target lacks its final committed provenance record",
       );
     }
   });
@@ -434,15 +450,15 @@ export const verifyReadOnlyNoOpTarget = async (
     validateWorkContractRevisionState(targetPath);
   }
   const digest = logicalSqliteDigest(targetPath);
-  const expectedVersion = 59;
-  const expectedSignature = PINNED_SCHEMA59_SIGNATURE;
+  const expectedVersion = 60;
+  const expectedSignature = PINNED_SCHEMA60_SIGNATURE;
   const signature = prefixSignatureForDigest(
     expectedVersion,
     descriptorHashesThrough(expectedVersion),
     digest,
   );
   if (
-    version !== 59 ||
+    version !== 60 ||
     state.version !== expectedVersion ||
     state.pending !== undefined ||
     state.isolated ||
@@ -455,7 +471,7 @@ export const verifyReadOnlyNoOpTarget = async (
     );
   }
   hooks.afterLatestVersionNoOpVerification?.({
-    userVersion: 59,
+    userVersion: 60,
     reopenedReadOnly: true,
   });
 };

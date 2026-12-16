@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { gunzipSync } from "node:zlib";
 import { parse, WorkspaceId } from "@arbor/domain";
+import { CURRENT_SCHEMA_VERSION } from "@arbor/persistence-sqlite";
 import { makeFetchExecutor, websearchExecutor } from "@arbor/tool-runtime";
 import { Context, Effect, Exit, Layer, Scope } from "effect";
 import { afterEach, describe, expect, it } from "vitest";
@@ -172,7 +173,7 @@ describe("Slice C runtime, isolation, provider policy, and tar fixes", () => {
     const dir = makeTempDir("arbor-layer-dag-");
     const dbPath = join(dir, "state.db");
     const db = new DatabaseSync(dbPath);
-    db.exec("PRAGMA user_version = 59;");
+    db.exec(`PRAGMA user_version = ${CURRENT_SCHEMA_VERSION};`);
     db.close();
 
     const innerMemo = Layer.makeMemoMapUnsafe();

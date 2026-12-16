@@ -1,7 +1,4 @@
-import type {
-  AgentActionHandler,
-  AgentLoopQualificationProbe,
-} from "@arbor/agent-runtime";
+import type { AgentActionHandler } from "@arbor/agent-runtime";
 import { CommandGateway, CommandHandlerRegistry } from "@arbor/application";
 import {
   AcceptanceRepository,
@@ -52,6 +49,10 @@ import {
   makeClarificationStore,
   makeInMemoryClarificationStore,
 } from "./clarification-store.js";
+import {
+  mapQualificationProbesToDependencies,
+  type SingleWorkspaceControlActionQualificationProbes,
+} from "./control-action-qualification-probes.js";
 import { askQuestionHandler } from "./control-actions/ask-question.js";
 import {
   type AssignWorkBindingAttentionQualificationProbe,
@@ -60,7 +61,6 @@ import {
 } from "./control-actions/assign-work.js";
 import {
   type DeliverActionDependencies,
-  type DeliverReplayQualificationProbe,
   deliverMessageGatewayHandler,
 } from "./control-actions/delivery.js";
 import {
@@ -69,6 +69,11 @@ import {
   type ProduceDeliverableDependencies,
   produceDeliverableHandler,
 } from "./control-actions/dependency-deliverable.js";
+import {
+  makeSemanticCpuControlActionHandlers,
+  type SemanticCpuControlDependencies,
+  yieldOptionalSemanticCpuControlDeps,
+} from "./control-actions/semantic-cpu.js";
 import {
   type SendMessageDependencies,
   sendMessageHandler,
@@ -227,6 +232,10 @@ export const makeSingleWorkspaceControlActionHandlers = (
       clarificationDataDir: string;
       runSubagentExecution: SpawnAgentActionDependencies["runSubagentExecution"];
       runPreClaimCompletionHook: ClaimCompletionDependencies["runPreClaimCompletionHook"];
+      semanticCpu: Omit<
+        SemanticCpuControlDependencies,
+        "tx" | "clock" | "blobs"
+      >;
     }>,
 ): ReadonlyArray<AgentActionHandler> => {
   const clarificationStore =
@@ -543,17 +552,18 @@ export const makeSingleWorkspaceControlActionHandlers = (
       );
     handlers.push(concludeVerificationHandler(verificationDependencies));
   }
+  handlers.push(
+    ...makeSemanticCpuControlActionHandlers({
+      tx: dependencies.tx,
+      clock: dependencies.clock,
+      blobs: dependencies.blobs,
+      ...(dependencies.semanticCpu ?? {}),
+    }),
+  );
   return handlers;
 };
 
-export interface SingleWorkspaceControlActionQualificationProbes {
-  readonly bindingAttention?: AssignWorkBindingAttentionQualificationProbe;
-  readonly assignWorkAuthorizedBeforeCommand?: AgentLoopQualificationProbe;
-  readonly deliverReplay?: DeliverReplayQualificationProbe;
-  readonly clarificationDataDir?: string;
-  readonly runSubagentExecution?: SpawnAgentActionDependencies["runSubagentExecution"];
-  readonly runPreClaimCompletionHook?: ClaimCompletionDependencies["runPreClaimCompletionHook"];
-}
+export type { SingleWorkspaceControlActionQualificationProbes } from "./control-action-qualification-probes.js";
 
 const makeSingleWorkspaceControlActionHandlersLayer = (
   qualificationProbes: SingleWorkspaceControlActionQualificationProbes = {},
@@ -638,6 +648,7 @@ const makeSingleWorkspaceControlActionHandlersLayer = (
       const environment = yield* Effect.serviceOption(ProjectEnvironmentPort);
       const scheduler = yield* Effect.serviceOption(ExecutionScheduler);
       const sqlOpt = yield* Effect.serviceOption(SqlClient);
+      const semanticCpu = yield* yieldOptionalSemanticCpuControlDeps();
       return SingleWorkspaceControlActionHandlers.of(
         makeSingleWorkspaceControlActionHandlers({
           gateway,
@@ -729,41 +740,8 @@ const makeSingleWorkspaceControlActionHandlersLayer = (
           w2wWaits: waits,
           w2wInbox: inbox,
           ...(Option.isSome(sqlOpt) ? { sql: sqlOpt.value } : {}),
-          ...(qualificationProbes.bindingAttention === undefined
-            ? {}
-            : {
-                bindingAttentionQualificationProbe:
-                  qualificationProbes.bindingAttention,
-              }),
-          ...(qualificationProbes.assignWorkAuthorizedBeforeCommand ===
-          undefined
-            ? {}
-            : {
-                assignWorkAuthorizedBeforeCommandProbe:
-                  qualificationProbes.assignWorkAuthorizedBeforeCommand,
-              }),
-          ...(qualificationProbes.deliverReplay === undefined
-            ? {}
-            : {
-                deliverReplayQualificationProbe:
-                  qualificationProbes.deliverReplay,
-              }),
-          ...(qualificationProbes.clarificationDataDir === undefined
-            ? {}
-            : {
-                clarificationDataDir: qualificationProbes.clarificationDataDir,
-              }),
-          ...(qualificationProbes.runSubagentExecution === undefined
-            ? {}
-            : {
-                runSubagentExecution: qualificationProbes.runSubagentExecution,
-              }),
-          ...(qualificationProbes.runPreClaimCompletionHook === undefined
-            ? {}
-            : {
-                runPreClaimCompletionHook:
-                  qualificationProbes.runPreClaimCompletionHook,
-              }),
+          semanticCpu,
+          ...mapQualificationProbesToDependencies(qualificationProbes),
         }),
       );
     }),

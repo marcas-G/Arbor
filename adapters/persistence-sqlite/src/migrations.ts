@@ -14,6 +14,7 @@ import {
 } from "./migrations/v40-v44-v54-observation-guards.js";
 import { V58_WORKSPACE_PERMISSION_MODE_MIGRATION } from "./migrations/v58-workspace-permission-mode.js";
 import { V59_RELEASE_LINEAGE_AND_SEALING_MIGRATION } from "./migrations/v59-release-lineage-and-sealing.js";
+import { V60_SEMANTIC_CPU_AND_DREAMING_MIGRATION } from "./migrations/v60-semantic-cpu-and-dreaming.js";
 import { V42_PROJECT_RESOURCE_SOURCE_MIGRATION } from "./project-resource-source-migration.js";
 import { V45_RETRY_VERIFICATION_ORIGIN_MIGRATION } from "./retry-verification-origin-migration.js";
 import { V49_SANDBOX_POLICY_AND_GRANT_PROVENANCE_MIGRATION } from "./sandbox-policy-and-grant-provenance-migration.js";
@@ -53,6 +54,7 @@ export {
   V57_WORKSPACE_SANDBOX_AUTHORIZATION_MIGRATION,
   V58_WORKSPACE_PERMISSION_MODE_MIGRATION,
   V59_RELEASE_LINEAGE_AND_SEALING_MIGRATION,
+  V60_SEMANTIC_CPU_AND_DREAMING_MIGRATION,
 };
 
 /**
@@ -67,7 +69,7 @@ export const V43_MIGRATION = {
   sql: V43_BLOCKED_WORKEPISODE_MIGRATION.sql,
 } satisfies MigrationFile & { readonly requiresUserVersion: 42 };
 
-export const CURRENT_SCHEMA_VERSION = 59 as const;
+export const CURRENT_SCHEMA_VERSION = 60 as const;
 export const CURRENT_MIGRATIONS: ReadonlyArray<MigrationFile> = Object.freeze([
   ...V38_MIGRATIONS,
   V40_TOOL_OBSERVATION_REPLAY_MIGRATION,
@@ -90,5 +92,6 @@ export const CURRENT_MIGRATIONS: ReadonlyArray<MigrationFile> = Object.freeze([
   V57_WORKSPACE_SANDBOX_AUTHORIZATION_MIGRATION,
   V58_WORKSPACE_PERMISSION_MODE_MIGRATION,
   V59_RELEASE_LINEAGE_AND_SEALING_MIGRATION,
+  V60_SEMANTIC_CPU_AND_DREAMING_MIGRATION,
 ]);
 export const CURRENT_MIGRATION_BASELINE = CURRENT_SCHEMA_VERSION;
