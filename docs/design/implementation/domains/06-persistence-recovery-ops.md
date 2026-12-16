@@ -14,7 +14,7 @@
    - Arbor runs as a single local daemon holding an exclusive writer permit verified via PID + Linux `/proc/<pid>/stat` start-time ticks.
 3. **Public Schema Lineage & Schema 60 Alignment (`arbor_release_lineage`)**:
    - Schema **59** (`v1.0.0`) is the public upgrade baseline; Arbor `v3.0.0` migrates non-destructively to **Schema 60** (recorded in `arbor_release_lineage`).
-   - All foreign keys strictly target live Schema 59 table and primary key names (`workspaces(workspace_id)`, `executions(execution_id)`, `sessions(session_id)`, `works(work_id)`, `tool_invocations(tool_invocation_id)`, `action_approvals(approval_id)`):
+   - All foreign keys strictly target live Schema 59 table and primary key names (`workspaces(workspace_id)`, `executions(execution_id)`, `sessions(session_id)`, `works(work_id)`, `tool_invocations(invocation_id)`, `action_approvals(approval_id)`):
      - **Existing Table Extensions**:
        - `workspaces`: adds `current_frontier_epoch INTEGER NOT NULL DEFAULT 0`;
        - `action_approvals` (reusing existing `consumed_at`): adds `cpu_packet_id TEXT NULL`, `cpu_instruction_index INTEGER NULL`, `args_canonical_sha256 TEXT NULL`, `source_audit_refs_json TEXT NULL`.

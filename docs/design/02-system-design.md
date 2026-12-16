@@ -160,7 +160,12 @@
 
 1. **双热缓存上下文治理（无机械 64 行截断、无机械 D19 折叠）**：
    - **Planner 四段前缀缓存布局**：Seg 1（系统规范 + 控制面 Schema + 只读 `WorkspaceKnowledgeView`）→ Seg 2（Epoch 冻结前缀：受信任仓库规则 `AGENTS.md`/`.arbor/rules/` + 技能摘要 + **长期记忆精简索引 `MEMORY.md`** + **当前会话草稿本 `WorkingNotes` Base Snapshot**）→ Seg 3（只追加执行前沿：每步精简回执与近期对话）→ Seg 4（按需尾部动态区：待消费 P0/P1/P2 中断 IRQ 与水位告警）。由于 Planner 不接触原始大输出与脏试错过程，自然保持高前缀缓存命中率；仅在超长会话触达预算时调用原生语义压缩 Checkpoint。
-   - **常驻主 Executor 阶段热缓存与三条件自然复位**：大工具输出统一经 **4 KiB `.blobs` 截流** + 纯确定性预览器（`<= 400` 字）配 SSA 句柄保护上下文；同一阶段内持续追加复用热缓存，仅在自身达 ~65% 水位、Planner 显式 `reset_executor: true` 或 `frontier_epoch` 推进时干净复位。
+   - **常驻主 Executor 阶段热缓存、脏步冲刷与五道 CPU 工程护栏**：
+     - **完整小闭环派活（Semantic Chunk）**：Planner 下发的每条微指令必须是一个完整小目标（如“定位、修复并跑通单测”），严禁拆成单次 `read`/`edit` 往返制造双层延迟；
+     - **Append-Only 文件版本失效（保热缓存不击穿）**：底层追踪已读文件的 `(path, contentHash)`；热缓存期内文件被改写后**严禁就地删改历史前缀消息**，仅在最新一轮尾部追加极短失效标记提示旧快照已过期，直至触发冲刷或复位时才物理清掉旧读记录；
+     - **Clean Commit vs 脏步局部冲刷（Pipeline Flush）**：顺利推进的步骤保持只追加热缓存（Clean Commit）；仅当单步真正陷入脏试错（单步工具调用 `≥ 6` 次且含 `≥ 2` 次报错重试，或单步净增上下文 `≥ 12K tokens` 且含大量失败/报错噪音，或该步失败/被人类拒绝）时，回退至步前干净检查点 `K`（前序热缓存 100% 命中），并在 `K` 后只追加固定三要素精简提交（① 生效改动与新哈希、② 验证结论与 `.blobs` 句柄、③ 1～2 句失败路径避坑笔记），完整试错过程仅留底层 WAL 供审计与后台 Dreaming 复盘；
+     - **自然水位优雅交接与完整复位**：无机械 12 轮步数封顶；单步执行中触达 **75%** 上下文安全水位时优雅交接已完成/剩余事项并复位无缝续跑；步间触达 ~65% 水位、Planner 显式 `reset_executor: true` 或 `frontier_epoch` 推进时干净复位；
+     - **确定性 4 KiB 回执硬门禁**：大工具输出与 Executor 交回 Planner 的结构化回执均由纯代码底座强制走 **4 KiB `.blobs` 截流** + 纯确定性预览器（`<= 400` 字）配 SSA 句柄，绝不依赖模型自觉少写废话。
 2. **三层认知分工（权威事实 × 会话草稿 × 离线整理长期记忆）**：
    - **权威事实层（`WorkspaceKnowledgeView`，只读）**：从权威领域表确定性派生职责边界、生效治理决策、权限模式与已验收 `Work`/`ChangesetDeliverable` 摘要，物理不可由模型改写；
    - **第 1 层临时工作内存（`WorkingNotes` / `mem`，会话前沿作用域）**：受条数（32 条）与确定性字符数（16,000 字符；`BLOB_REF` 仅计 `<= 256` 字预览并同事务 Pin 住防 GC）约束，`Plan` 档允许读写（0 源码写入），随 `ClearRootConversation` / `AcceptWorkOutcome` / `CancelWork` 推进 `frontier_epoch` 自动归档清空并解 Pin；

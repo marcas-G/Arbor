@@ -2,7 +2,7 @@
   "status": "ACCEPTED_AND_APPLIED",
   "version": "3.0",
   "decisionRecord": "docs/decisions/2026-12-16-arbor-v3-dual-llm-semantic-cpu-and-memory.md",
-  "decisionSha256": "f6a37fc1987ef2c981e4b128ab223fd61f12150d9ca04baf60cf1d718a3b76fc",
+  "decisionSha256": "a71ea62bad97e4be12716c227f591d959f5d36e7c8470d87384635b93fd445b9",
   "files": [
     {
       "path": "docs/design/00-problem-goals.md",
@@ -14,11 +14,11 @@
     },
     {
       "path": "docs/design/02-system-design.md",
-      "sha256": "e42f95a3dcbca4dd4c97cfdc020c2c16e3fb136d6901a49a54f588f96fa0227a"
+      "sha256": "2c4d53de80a618821be2d8f009485a186a519987c81e4047ad7d8afde4e5c163"
     },
     {
       "path": "docs/design/03-detailed-implementation-design.md",
-      "sha256": "885cf6de7a57f4bb2b80125ebcac48918a1919b0fbb9219965933cbb0f551df5"
+      "sha256": "1b02779c29baa8562e2ce7b2a1bcff654ef768dc8cca14f0b25326cec5ab3f6f"
     },
     {
       "path": "docs/design/implementation/00-naming-conventions.md",
@@ -42,7 +42,7 @@
     },
     {
       "path": "docs/design/implementation/domains/04-conversation-context-runtime.md",
-      "sha256": "7eb1332de524d05639e90956972cbe81b0dcd0cc13fe3dc34b4bf3af8ffe0298"
+      "sha256": "d1241dab6877d9b4c976555e75cef434f7c624019976817dd9f76babceb17ac2"
     },
     {
       "path": "docs/design/implementation/domains/05-tools-and-providers.md",
@@ -50,7 +50,7 @@
     },
     {
       "path": "docs/design/implementation/domains/06-persistence-recovery-ops.md",
-      "sha256": "ba9cbe70e536472b18c375f6cca725b22133fe0475226bb8532d502c4cc72bdc"
+      "sha256": "f34c961fc4186f91dce4e878fe80e8ab98729beb7817acb52557e79f05e10d39"
     },
     {
       "path": "docs/design/implementation/domains/07-transport-and-web-surface.md",
