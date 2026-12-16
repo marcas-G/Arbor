@@ -249,6 +249,18 @@ export const turns = [
   [
     {
       _tag: "ToolCallProposed" as const,
+      callRef: "d1",
+      toolName: "dispatch_executor",
+      argumentsJson: JSON.stringify({
+        mode: "WarmMain",
+        goal: "Run `echo hello` in the workspace and report exitCode",
+      }),
+    },
+    { _tag: "TurnCompleted" as const, finishReason: "ToolCall" as const },
+  ],
+  [
+    {
+      _tag: "ToolCallProposed" as const,
       callRef: "c1",
       toolName: "shell",
       argumentsJson: JSON.stringify({
@@ -257,6 +269,25 @@ export const turns = [
       }),
     },
     { _tag: "TurnCompleted" as const, finishReason: "ToolCall" as const },
+  ],
+  [
+    {
+      _tag: "ToolCallProposed" as const,
+      callRef: "c1",
+      toolName: "shell",
+      argumentsJson: JSON.stringify({
+        command: "echo hello",
+        cwd: { mount: "workspace", path: "." },
+      }),
+    },
+    { _tag: "TurnCompleted" as const, finishReason: "ToolCall" as const },
+  ],
+  [
+    {
+      _tag: "TextDelta" as const,
+      text: 'Ran echo hello with {"exitCode":0,"stdout":"hello\\n"}',
+    },
+    { _tag: "TurnCompleted" as const, finishReason: "Stop" as const },
   ],
   wait("wait for the first wake"),
   wait("wait for the second wake"),

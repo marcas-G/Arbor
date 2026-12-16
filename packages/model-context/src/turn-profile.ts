@@ -109,7 +109,6 @@ const verifierExecutableTools = new Set([
   "load_skill",
   "read_artifact",
   "code_intelligence",
-  "memory_read",
   "fetch",
   "websearch",
   "shell",
@@ -131,6 +130,10 @@ const workspaceInputReadOnlyTools = new Set(["read", "list"]);
 const decisionControls = new Set(["core.control.select-current-work"]);
 
 const workControls = new Set([
+  "core.control.dispatch-executor",
+  "core.control.mem",
+  "core.control.workspace-memory-read",
+  "core.control.wait-external",
   "core.control.allocate-workspace-sandbox",
   "core.control.assign-work",
   "core.control.guide-child",
@@ -166,6 +169,10 @@ const inputControls = new Set([
  * W2W controls (assign_work, guide_child, review_delivery, cancel_child_work),
  * formation proposals, sandbox ceiling allocation, and clarification. */
 const conversationControls = new Set([
+  "core.control.dispatch-executor",
+  "core.control.mem",
+  "core.control.workspace-memory-read",
+  "core.control.wait-external",
   "core.control.allocate-workspace-sandbox",
   "core.control.assign-work",
   "core.control.guide-child",
@@ -234,18 +241,11 @@ export const makeTurnProfileResolver = (dependencies: {
         ? "Verifier"
         : purposeOf(execution, conversation);
       const executableTools: ModelFacingToolDefinition[] = [];
-      if (purpose === "WorkspaceWork") {
-        for (const ref of yield* dependencies.toolCatalog.visibleRefs()) {
-          const resolved = yield* dependencies.toolCatalog.resolveForModel(ref);
-          if (!networkEnabled && isNetworkExecutableTool(resolved)) continue;
-          executableTools.push(resolved);
-        }
-      } else if (purpose === "RootConversation") {
-        for (const ref of yield* dependencies.toolCatalog.visibleRefs()) {
-          const resolved = yield* dependencies.toolCatalog.resolveForModel(ref);
-          if (!networkEnabled && isNetworkExecutableTool(resolved)) continue;
-          executableTools.push(resolved);
-        }
+      if (purpose === "WorkspaceWork" || purpose === "RootConversation") {
+        // Arbor v3.0 Dual-LLM Semantic-CPU (V3-D1 / V3-D2): Frontend Planner
+        // exposes ONLY its clean control surface (`dispatch_executor`, `mem`,
+        // `workspace_memory_read`, `wait_external`, W2W controls, etc.) and
+        // NEVER receives raw FS, shell, or MCP executable tools directly.
       } else if (purpose === "WorkspaceInput") {
         for (const ref of yield* dependencies.toolCatalog.visibleRefs()) {
           if (!workspaceInputReadOnlyTools.has(ref.name)) continue;
@@ -258,6 +258,7 @@ export const makeTurnProfileResolver = (dependencies: {
         for (const ref of yield* dependencies.toolCatalog.visibleRefs()) {
           if (!verifierExecutableTools.has(ref.name)) continue;
           const resolved = yield* dependencies.toolCatalog.resolveForModel(ref);
+          if (!networkEnabled && isNetworkExecutableTool(resolved)) continue;
           if (
             resolved.sideEffectSemantics === "ReadOnly" ||
             resolved.name === "shell"

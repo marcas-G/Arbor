@@ -674,7 +674,11 @@ export const makeActionLedger = (
               next: {
                 ...pendingAction,
                 state:
-                  route._tag === "Executable" && status === "Denied"
+                  (route._tag === "Executable" && status === "Denied") ||
+                  (route._tag === "Control" &&
+                    invocation.toolName === "dispatch_executor" &&
+                    status === "Denied" &&
+                    resultMetadata.terminalDenial !== undefined)
                     ? "TerminalRejected"
                     : "Applied",
                 resultRef,

@@ -30,7 +30,6 @@ const visibleNames = (shell = false, webSearch = false) =>
     "load_skill",
     "code_intelligence",
     "memory_read",
-    "memory_write",
     "patch",
     "edit",
     "delete",
@@ -306,6 +305,7 @@ describe("tool catalog", () => {
           return {
             missing: yield* store.definition("nope", "1"),
             legacyShell: yield* store.definition("shell", "2"),
+            retiredMemoryWrite: yield* store.definition("memory_write", "1"),
             currentShell: yield* store.definition("shell", "3"),
             refs: yield* catalog.visibleRefs(),
           };
@@ -315,7 +315,9 @@ describe("tool catalog", () => {
     );
     expect(Option.isNone(result.missing)).toBe(true);
     expect(Option.isSome(result.legacyShell)).toBe(true);
+    expect(Option.isSome(result.retiredMemoryWrite)).toBe(true);
     expect(Option.isSome(result.currentShell)).toBe(true);
+    expect(result.refs.some((ref) => ref.name === "memory_write")).toBe(false);
     expect(result.refs.map((ref) => ref.name).sort()).toEqual(
       visibleNames(true),
     );

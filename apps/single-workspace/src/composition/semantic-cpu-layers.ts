@@ -1,0 +1,96 @@
+import type { ResolvedModelBinding } from "@arbor/ports";
+import { Layer } from "effect";
+import {
+  makeSemanticCpuExecutorBridgeLayer,
+  SemanticCpuWarmRegistryLive,
+} from "../runtime/semantic-cpu-executor-bridge.js";
+import { makeSemanticCpuRoleModelResolverLayer } from "../runtime/semantic-cpu-role-routing.js";
+import { makeWorkspaceDreamingServiceLayer } from "../runtime/workspace-dreaming-service.js";
+import { makeDreamingSettingsStore } from "../settings/dreaming-settings.js";
+import type { SingleWorkspaceConfig } from "./config.js";
+import { memoizeLayer, provideMemo } from "./memoize-layer.js";
+
+export interface BuildSemanticCpuLayersInput {
+  readonly config: SingleWorkspaceConfig;
+  readonly hostConfigDir: string;
+  readonly deploymentBinding: ResolvedModelBinding | undefined;
+  readonly keylessLoopback: boolean | undefined;
+  readonly providerRuntime: Layer.Layer<never, unknown, never>;
+  readonly capability: Layer.Layer<never, unknown, never>;
+  readonly executableInvocation: Layer.Layer<never, unknown, never>;
+  readonly toolCatalog: Layer.Layer<never, unknown, never>;
+  readonly blobStore: Layer.Layer<never, unknown, never>;
+  readonly finOpsBudgetRead: Layer.Layer<never, unknown, never>;
+  readonly infra: Layer.Layer<never, unknown, never>;
+  readonly repos: Layer.Layer<never, unknown, never>;
+}
+
+export const buildSemanticCpuRuntimeLayers = (
+  input: BuildSemanticCpuLayersInput,
+) => {
+  const resolveSecretRef = () => {
+    const isUnconfigured =
+      input.config.providerHotReload?.isUnconfigured?.() === true;
+    if (isUnconfigured) return undefined;
+    const live = input.config.providerHotReload?.getActiveSelection?.();
+    if (live !== undefined) return live.secretRef;
+    if (input.keylessLoopback === true) return undefined;
+    return (
+      input.deploymentBinding?.deployment.secretRef ?? input.config.secretRef
+    );
+  };
+
+  const dreamingSettings = makeDreamingSettingsStore(input.hostConfigDir);
+  const warmRegistry = memoizeLayer(SemanticCpuWarmRegistryLive);
+  const roleModelResolver = provideMemo(
+    makeSemanticCpuRoleModelResolverLayer({
+      hostConfigDir: input.hostConfigDir,
+      resolveSecretRef,
+    }),
+    input.capability as never,
+  );
+  const executorBridge = provideMemo(
+    makeSemanticCpuExecutorBridgeLayer({
+      resolveSecretRef,
+    }),
+    Layer.mergeAll(
+      input.providerRuntime as never,
+      input.capability as never,
+      input.executableInvocation as never,
+      input.toolCatalog as never,
+      input.blobStore as never,
+      input.infra as never,
+      input.repos as never,
+      roleModelResolver,
+    ),
+  );
+  const dreamingService = provideMemo(
+    makeWorkspaceDreamingServiceLayer({
+      readPolicy: () => dreamingSettings.read(),
+      resolveSecretRef,
+    }),
+    Layer.mergeAll(
+      input.providerRuntime as never,
+      input.capability as never,
+      input.finOpsBudgetRead as never,
+      input.infra as never,
+      input.repos as never,
+      roleModelResolver,
+    ),
+  );
+
+  return {
+    warmRegistry,
+    roleModelResolver,
+    executorBridge,
+    dreamingService,
+    merged: memoizeLayer(
+      Layer.mergeAll(
+        warmRegistry,
+        roleModelResolver,
+        executorBridge,
+        dreamingService,
+      ),
+    ),
+  };
+};

@@ -16,7 +16,7 @@ import type {
   BlobStoreError,
   PortableInputItem,
   SemanticCpuStoreError,
-  TransactionScope,
+  TransactionOperationalFailure,
 } from "@arbor/ports";
 import { Effect } from "effect";
 import { makeBuiltinAssertionChecker } from "./assert-runner.js";
@@ -63,8 +63,10 @@ export const runSemanticExecutorStep = <EProvider>(input: {
   readonly deps: ExecuteSemanticStepDependencies<EProvider>;
 }): Effect.Effect<
   SemanticStepOutcome,
-  EProvider | BlobStoreError | SemanticCpuStoreError,
-  TransactionScope
+  | EProvider
+  | BlobStoreError
+  | SemanticCpuStoreError
+  | TransactionOperationalFailure
 > =>
   Effect.gen(function* () {
     const { request, deps } = input;
@@ -527,8 +529,10 @@ const runPureExtractStep = <EProvider>(input: {
   readonly deps: ExecuteSemanticStepDependencies<EProvider>;
 }): Effect.Effect<
   SemanticStepOutcome,
-  EProvider | BlobStoreError | SemanticCpuStoreError,
-  TransactionScope
+  | EProvider
+  | BlobStoreError
+  | SemanticCpuStoreError
+  | TransactionOperationalFailure
 > =>
   Effect.gen(function* () {
     const { request, deps } = input;

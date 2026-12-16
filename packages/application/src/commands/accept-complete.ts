@@ -23,7 +23,7 @@ import type {
 import { TransactionPort } from "@arbor/ports";
 import { Effect, Option } from "effect";
 import { commandErr, commandOk } from "../command-result.js";
-import type { CommandHandler } from "../gateway.js";
+import { type CommandHandler, withPostCommitEffect } from "../gateway.js";
 import {
   emitHumanIntervention,
   isHumanOriginatedPrincipal,
@@ -97,6 +97,9 @@ export interface AcceptWorkOutcomeDependencies {
     WorkspaceRepositoryError,
     TransactionScope
   >;
+  readonly onWorkspaceFrontierAdvance?: (
+    workspaceId: WorkspaceId,
+  ) => Effect.Effect<void, unknown>;
 }
 
 interface PreparedChildChangeset {
@@ -470,18 +473,27 @@ export const makeAcceptWorkOutcomeHandler = (
         );
       }
 
-      return commandOk({
+      const outcome = {
         result: {
           acceptanceId: payload.acceptanceId,
           workId: payload.workId,
           targetWorkRevision: payload.targetWorkRevision,
           verificationId: payload.verificationId,
-          lifecycle: "Completed",
+          lifecycle: "Completed" as const,
           clearedCurrentWork,
           ...(changesetMerged === undefined ? {} : { changesetMerged }),
         },
         events,
-      });
+      };
+      if (dependencies.onWorkspaceFrontierAdvance !== undefined) {
+        withPostCommitEffect(
+          outcome,
+          dependencies
+            .onWorkspaceFrontierAdvance(work.workspaceId)
+            .pipe(Effect.ignore),
+        );
+      }
+      return commandOk(outcome);
     }),
 });
 

@@ -33,6 +33,7 @@ import {
   approvedToolHashFromManifest,
   type ConversationJobViewRow,
   chunkSqlParams,
+  hasDispatchExecutorControlRouteInManifest,
   loadConversationFailureDiagnostics,
   loadLatestDiagnosticsByMessage,
   type ProjectionQueryServices,
@@ -537,64 +538,125 @@ export const buildSecondaryViewDeps = (
     findExecutableApproval: (approvalId) =>
       inTx(executableApprovals.findById(approvalId)),
     findToolDefinitionHash: (approval) =>
-      inTx(
-        Effect.gen(function* () {
-          const identity = {
-            executionId: approval.executionId,
-            logicalStepNo: approval.logicalStepNo,
-            repairAttempt: approval.repairAttempt,
-          };
-          const stepOption = yield* agentLoopSteps.find(identity);
-          if (Option.isNone(stepOption)) return Option.none();
-          const step = stepOption.value;
-          if (
-            step.state !== "ActionsInProgress" ||
-            step.manifestId === undefined
-          ) {
-            return Option.none();
-          }
-          const actions = yield* agentLoopSteps.listActions(identity);
-          const matchingActions = actions.filter(
-            (action) => action.actionIndex === approval.actionIndex,
-          );
-          if (
-            matchingActions.length !== 1 ||
-            matchingActions[0] === undefined
-          ) {
-            return Option.none();
-          }
-          const action = matchingActions[0];
-          if (
-            action.state !== "Pending" ||
-            action.routeKind !== "Executable" ||
-            action.logicalActionId !== approval.logicalActionId ||
-            action.callRef !== approval.callRef ||
-            action.actionKind !== approval.toolName ||
-            action.inputHash !== sha256Hex(approval.argumentsJson)
-          ) {
-            return Option.none();
-          }
-          const manifestRecord = yield* providerTurns.findManifestByTurn(
-            step.providerTurnId,
-          );
-          if (
-            manifestRecord === null ||
-            manifestRecord.manifestId !== step.manifestId
-          ) {
-            return Option.none();
-          }
-          const hash = approvedToolHashFromManifest({
-            manifestJson: manifestRecord.manifestJson,
-            providerTurnId: step.providerTurnId,
-            executionId: approval.executionId,
-            logicalStepNo: approval.logicalStepNo,
-            repairAttempt: approval.repairAttempt,
-            toolName: approval.toolName,
-            toolVersion: approval.toolVersion,
-          });
-          return hash === null ? Option.none() : Option.some(hash);
-        }),
-      ),
+      Effect.gen(function* () {
+        const verified = yield* inTx(
+          Effect.gen(function* () {
+            const identity = {
+              executionId: approval.executionId,
+              logicalStepNo: approval.logicalStepNo,
+              repairAttempt: approval.repairAttempt,
+            };
+            const stepOption = yield* agentLoopSteps.find(identity);
+            if (Option.isNone(stepOption)) return null;
+            const step = stepOption.value;
+            if (
+              step.state !== "ActionsInProgress" ||
+              step.manifestId === undefined
+            ) {
+              return null;
+            }
+            const actions = yield* agentLoopSteps.listActions(identity);
+            const manifestRecord = yield* providerTurns.findManifestByTurn(
+              step.providerTurnId,
+            );
+            if (
+              manifestRecord === null ||
+              manifestRecord.manifestId !== step.manifestId
+            ) {
+              return null;
+            }
+            const matchingActions = actions.filter(
+              (action) => action.actionIndex === approval.actionIndex,
+            );
+            if (
+              matchingActions.length === 1 &&
+              matchingActions[0] !== undefined
+            ) {
+              const action = matchingActions[0];
+              if (
+                action.state !== "Pending" ||
+                action.routeKind !== "Executable" ||
+                action.logicalActionId !== approval.logicalActionId ||
+                action.callRef !== approval.callRef ||
+                action.actionKind !== approval.toolName ||
+                action.inputHash !== sha256Hex(approval.argumentsJson)
+              ) {
+                return null;
+              }
+              const hash = approvedToolHashFromManifest({
+                manifestJson: manifestRecord.manifestJson,
+                providerTurnId: step.providerTurnId,
+                executionId: approval.executionId,
+                logicalStepNo: approval.logicalStepNo,
+                repairAttempt: approval.repairAttempt,
+                toolName: approval.toolName,
+                toolVersion: approval.toolVersion,
+              });
+              return hash === null
+                ? null
+                : ({ kind: "Direct" as const, hash } as const);
+            }
+            // Arbor v3.0 Dual-LLM Semantic-CPU: executable approvals issued
+            // inside a live Pending `dispatch_executor` Control action carry
+            // a scoped child action identity (`actionIndex >= 1000`, `:ex:`).
+            const exLogicalIdx = approval.logicalActionId.indexOf(":ex:");
+            const exCallIdx = approval.callRef.indexOf(":ex:");
+            if (
+              approval.actionIndex >= 1000 &&
+              exLogicalIdx > 0 &&
+              exCallIdx > 0
+            ) {
+              const parentActionIndex =
+                Math.floor(approval.actionIndex / 1000) - 1;
+              const parentLogicalActionId = approval.logicalActionId.slice(
+                0,
+                exLogicalIdx,
+              );
+              const parentCallRef = approval.callRef.slice(0, exCallIdx);
+              const parentMatches = actions.filter(
+                (action) => action.actionIndex === parentActionIndex,
+              );
+              const parent =
+                parentMatches.length === 1 ? parentMatches[0] : undefined;
+              if (
+                parent !== undefined &&
+                parent.state === "Pending" &&
+                parent.routeKind === "Control" &&
+                parent.actionKind === "dispatch_executor" &&
+                parent.logicalActionId === parentLogicalActionId &&
+                parent.callRef === parentCallRef &&
+                hasDispatchExecutorControlRouteInManifest({
+                  manifestJson: manifestRecord.manifestJson,
+                  providerTurnId: step.providerTurnId,
+                  executionId: approval.executionId,
+                  logicalStepNo: approval.logicalStepNo,
+                  repairAttempt: approval.repairAttempt,
+                })
+              ) {
+                return { kind: "ExecutorDelegated" as const };
+              }
+            }
+            return null;
+          }),
+        );
+        if (verified === null) return Option.none();
+        if (verified.kind === "Direct") return Option.some(verified.hash);
+        if (
+          catalogProjectId !== undefined &&
+          approval.projectId !== catalogProjectId
+        ) {
+          return Option.none();
+        }
+        const refs = yield* toolCatalog.visibleRefs();
+        const matches = refs.filter(
+          (ref) =>
+            ref.name === approval.toolName &&
+            ref.version === approval.toolVersion,
+        );
+        return matches.length === 1 && matches[0] !== undefined
+          ? Option.some(matches[0].hash)
+          : Option.none();
+      }),
     resolveToolDefinition: (
       projectId,
       toolName,

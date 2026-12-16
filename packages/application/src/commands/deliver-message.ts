@@ -9,6 +9,8 @@ import type {
   WorkspaceId,
 } from "@arbor/domain";
 import type {
+  CpuIrqStoreService,
+  CpuRunStoreService,
   DeliverableRepositoryService,
   InboxProjectionStoreService,
   MessageStoreService,
@@ -102,6 +104,8 @@ export interface DeliverMessageDependencies {
   >;
   readonly inbox: Pick<InboxProjectionStoreService, "admitUpsert"> &
     Partial<Pick<InboxProjectionStoreService, "admitUpsertSequenced">>;
+  readonly cpuRuns?: Pick<CpuRunStoreService, "getWorkspaceFrontierEpoch">;
+  readonly cpuIrqs?: Pick<CpuIrqStoreService, "enqueueIdempotent">;
 }
 
 /** P7 DeliverMessage/1 is a distinct Gateway command. It reuses the frozen
@@ -197,6 +201,12 @@ export const makeDeliverMessageHandler = (
       const sendMessage = makeSendMessageHandler({
         workspaces: dependencies.workspaces,
         messages: dependencies.messages,
+        ...(dependencies.cpuRuns !== undefined
+          ? { cpuRuns: dependencies.cpuRuns }
+          : {}),
+        ...(dependencies.cpuIrqs !== undefined
+          ? { cpuIrqs: dependencies.cpuIrqs }
+          : {}),
         inbox: {
           admitUpsert: (entry) =>
             dependencies.inbox.admitUpsert({

@@ -183,6 +183,32 @@ describe("release-functional recovery and negative verdicts", () => {
       reply: (call) => {
         const available = tools(call);
         const context = serialized(call);
+        if (available.has("patch") && !available.has("dispatch_executor")) {
+          const lastUserIdx = call.messages.findLastIndex(
+            (message) => message.role === "user",
+          );
+          const hasToolResultInStep = call.messages
+            .slice(lastUserIdx + 1)
+            .some((message) => message.role === "tool");
+          if (hasToolResultInStep) {
+            return {
+              _tag: "Text",
+              text: context.includes("tool authority denied")
+                ? "tool authority denied: missing fs:write permission for proof.txt"
+                : "Patched proof.txt successfully.",
+            };
+          }
+          if (writeGranted) resumedWriteIssued = true;
+          return {
+            _tag: "ToolCall",
+            name: "patch",
+            arguments: {
+              target: { mount: "workspace", path: "proof.txt" },
+              unifiedDiff:
+                "--- a/proof.txt\n+++ b/proof.txt\n@@ -1 +1 @@\n-FUNCTIONAL_VERIFIED\n+CHANGED\n",
+            },
+          };
+        }
         if (!available.has("claim_completion")) {
           return context.includes("WorkAssigned(")
             ? { _tag: "Text", text: `Assigned ${marker}` }
@@ -208,14 +234,12 @@ describe("release-functional recovery and negative verdicts", () => {
             arguments: { disposition: "Blocked", request },
           };
         }
-        if (writeGranted) resumedWriteIssued = true;
         return {
           _tag: "ToolCall",
-          name: "patch",
+          name: "dispatch_executor",
           arguments: {
-            target: { mount: "workspace", path: "proof.txt" },
-            unifiedDiff:
-              "--- a/proof.txt\n+++ b/proof.txt\n@@ -1 +1 @@\n-FUNCTIONAL_VERIFIED\n+CHANGED\n",
+            mode: "WarmMain",
+            goal: "Patch proof.txt to change FUNCTIONAL_VERIFIED to CHANGED.",
           },
         };
       },

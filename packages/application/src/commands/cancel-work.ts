@@ -17,7 +17,7 @@ import type {
 } from "@arbor/ports";
 import { Effect, Option } from "effect";
 import { commandErr, commandOk } from "../command-result.js";
-import type { CommandHandler } from "../gateway.js";
+import { type CommandHandler, withPostCommitEffect } from "../gateway.js";
 import { isHumanOriginatedPrincipal } from "../human-intervention.js";
 import { authorizeParentWorkspaceOrigin } from "./assign-work-helpers.js";
 
@@ -53,6 +53,9 @@ export interface CancelWorkDependencies {
   readonly executions?: Pick<ExecutionRepositoryService, "findById">;
   readonly waits?: Pick<WorkWaitStoreService, "clear">;
   readonly blockers?: Pick<WorkBlockerStoreService, "supersede">;
+  readonly onWorkspaceFrontierAdvance?: (
+    workspaceId: WorkspaceId,
+  ) => Effect.Effect<void, unknown>;
 }
 
 export const makeCancelWorkHandler = (
@@ -158,15 +161,24 @@ export const makeCancelWorkHandler = (
         },
       ];
 
-      return commandOk({
+      const outcome = {
         result: {
           workId: payload.workId,
           workspaceId: payload.workspaceId,
-          lifecycle: "Cancelled",
+          lifecycle: "Cancelled" as const,
           revision: work.revision,
           clearedCurrentWork,
         },
         events,
-      });
+      };
+      if (dependencies.onWorkspaceFrontierAdvance !== undefined) {
+        withPostCommitEffect(
+          outcome,
+          dependencies
+            .onWorkspaceFrontierAdvance(payload.workspaceId)
+            .pipe(Effect.ignore),
+        );
+      }
+      return commandOk(outcome);
     }),
 });

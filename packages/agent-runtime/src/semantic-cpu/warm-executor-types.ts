@@ -16,6 +16,7 @@ import type {
   PortableInputItem,
   PortableInstruction,
   PortableModelRequestV2,
+  TransactionPortService,
 } from "@arbor/ports";
 import type { Effect } from "effect";
 
@@ -162,6 +163,7 @@ export interface ExecuteSemanticStepDependencies<EProvider> {
   }) => void;
   readonly blobs: BlobStorePortService;
   readonly blobPins?: CpuBlobPinStoreService;
+  readonly tx?: TransactionPortService;
   readonly now: () => string;
 }
 

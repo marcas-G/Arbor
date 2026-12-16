@@ -724,6 +724,7 @@ export const executeParallelSpawnAgentBatch = (
         return { _tag: "Settle" as const, settlement: blocked };
       }
 
+      if (handled.outcome._tag !== "Observation") return handled.outcome;
       const persisted = yield* ledger.persistActionObservation(
         handled.outcome.source,
         handled.outcome.observation,

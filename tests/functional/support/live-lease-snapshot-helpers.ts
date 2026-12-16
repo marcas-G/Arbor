@@ -587,11 +587,26 @@ export const pendingExecutableApproval = (
              ON a.execution_id = ap.execution_id
             AND a.logical_step_no = ap.logical_step_no
             AND a.repair_attempt = ap.repair_attempt
-            AND a.action_index = ap.action_index
-            AND a.logical_action_id = ap.logical_action_id
-            AND a.call_ref = ap.call_ref
+            AND (
+              (
+                a.route_kind = 'Executable'
+                AND a.action_index = ap.action_index
+                AND a.logical_action_id = ap.logical_action_id
+                AND a.call_ref = ap.call_ref
+              )
+              OR (
+                a.route_kind = 'Control'
+                AND a.action_kind = 'dispatch_executor'
+                AND ap.action_index >= 1000
+                AND a.action_index = (ap.action_index / 1000) - 1
+                AND instr(ap.logical_action_id, ':ex:') > 1
+                AND a.logical_action_id = substr(ap.logical_action_id, 1, instr(ap.logical_action_id, ':ex:') - 1)
+                AND instr(ap.call_ref, ':ex:') > 1
+                AND a.call_ref = substr(ap.call_ref, 1, instr(ap.call_ref, ':ex:') - 1)
+              )
+            )
           WHERE ap.approval_id = ? AND ap.route_kind = 'Executable'
-            AND ap.binding_proven = 1 AND a.route_kind = 'Executable'`,
+            AND ap.binding_proven = 1`,
       )
       .get(approvalId) as PendingExecutableApprovalRow | undefined;
   } finally {
@@ -635,12 +650,26 @@ export const consumedExecutableApprovalSnapshot = (
              ON a.execution_id = ap.execution_id
             AND a.logical_step_no = ap.logical_step_no
             AND a.repair_attempt = ap.repair_attempt
-            AND a.action_index = ap.action_index
-            AND a.logical_action_id = ap.logical_action_id
-            AND a.call_ref = ap.call_ref
+            AND (
+              (
+                a.route_kind = 'Executable'
+                AND a.action_index = ap.action_index
+                AND a.logical_action_id = ap.logical_action_id
+                AND a.call_ref = ap.call_ref
+              )
+              OR (
+                a.route_kind = 'Control'
+                AND a.action_kind = 'dispatch_executor'
+                AND ap.action_index >= 1000
+                AND a.action_index = (ap.action_index / 1000) - 1
+                AND instr(ap.logical_action_id, ':ex:') > 1
+                AND a.logical_action_id = substr(ap.logical_action_id, 1, instr(ap.logical_action_id, ':ex:') - 1)
+                AND instr(ap.call_ref, ':ex:') > 1
+                AND a.call_ref = substr(ap.call_ref, 1, instr(ap.call_ref, ':ex:') - 1)
+              )
+            )
           WHERE ap.approval_id = ? AND ap.route_kind = 'Executable'
-            AND ap.binding_proven = 1
-            AND a.route_kind = 'Executable'`,
+            AND ap.binding_proven = 1`,
       )
       .get(approvalId) as PendingExecutableApprovalRow | undefined;
     db.exec("COMMIT");

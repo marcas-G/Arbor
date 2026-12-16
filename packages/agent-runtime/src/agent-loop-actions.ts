@@ -38,6 +38,11 @@ import {
   stopRequestedSettlement,
 } from "./agent-loop-policy.js";
 import { classifyToolRoute } from "./control.js";
+import type {
+  AgentAction,
+  AgentActionOutcome,
+  ControlToolInvocation,
+} from "./control-types.js";
 import { checkFreshness, requirementForAction } from "./freshness.js";
 import {
   agentActionSafetyFingerprint,
@@ -65,6 +70,161 @@ export {
 } from "./recovery-binding-source.js";
 export { verifySandboxUnavailableStepActionResume } from "./sandbox-unavailable-recovery.js";
 
+const collectFailedExecutableActionIndexes = (
+  persistedActions: ReadonlyArray<AgentLoopStepActionRecord>,
+): Set<number> => {
+  const failed = new Set<number>();
+  for (const action of persistedActions) {
+    if (action.routeKind !== "Executable") continue;
+    if (
+      action.state === "TerminalRejected" ||
+      action.state === "ReconciliationPending"
+    ) {
+      failed.add(action.actionIndex);
+      continue;
+    }
+    if (action.state === "Applied") {
+      const status =
+        typeof action.disposition === "object" &&
+        action.disposition !== null &&
+        "status" in action.disposition
+          ? (action.disposition as { readonly status?: unknown }).status
+          : undefined;
+      if (typeof status === "string" && status !== "Succeeded") {
+        failed.add(action.actionIndex);
+      }
+    }
+  }
+  return failed;
+};
+
+const notifyControlActionFinished = (
+  dependencies: AgentLoopActionDependencies,
+  invocation: { readonly callRef: string; readonly toolName: string },
+  ok: boolean,
+  startedAtMs: number,
+): void => {
+  try {
+    dependencies.onActionFinished?.({
+      executionId: dependencies.input.execution.executionId,
+      providerTurnId: dependencies.preparedTurn.manifest.providerTurnId,
+      ...(invocation.callRef.length > 0 ? { callRef: invocation.callRef } : {}),
+      toolName: invocation.toolName,
+      ok,
+      durationMs: Math.max(0, Date.now() - startedAtMs),
+    });
+  } catch {
+    // Presentation-only callback must never affect execution semantics.
+  }
+};
+
+const controlObservationMetadata = (
+  outcome: Extract<AgentActionOutcome, { readonly _tag: "Observation" }>,
+) => ({
+  ...(outcome.status === undefined ? {} : { status: outcome.status }),
+  ...(outcome.disposition === undefined
+    ? {}
+    : { disposition: outcome.disposition }),
+  ...(outcome.resultRef === undefined ? {} : { resultRef: outcome.resultRef }),
+  ...(outcome.invocationId === undefined
+    ? {}
+    : { invocationId: outcome.invocationId }),
+  ...(outcome.terminalDenial === undefined
+    ? {}
+    : { terminalDenial: outcome.terminalDenial }),
+});
+
+const buildControlHandleInput = (
+  dependencies: AgentLoopActionDependencies,
+  action: AgentAction,
+  invocation: ControlToolInvocation["invocation"],
+  loopAction: AgentLoopStepActionRecord | undefined,
+  authorization: {
+    readonly _tag: "Authorized";
+    readonly assignWorkEvidence?: import("@arbor/ports").AssignWorkControlAuthorizationEvidence;
+    readonly assignWorkReplay?: boolean;
+    readonly assignWorkCommandReplay?: {
+      readonly commandId: import("@arbor/domain").CommandId;
+      readonly approvalId: string;
+      readonly approvalRevision: number;
+      readonly consumedRevision: number;
+    };
+  },
+) => ({
+  action,
+  invocation,
+  execution: dependencies.input.execution,
+  context: dependencies.input.context,
+  ...(loopAction === undefined
+    ? {}
+    : {
+        logicalActionId: loopAction.logicalActionId,
+        actionContext: {
+          identity: loopAction.identity,
+          actionIndex: loopAction.actionIndex,
+          providerTurnId: dependencies.preparedTurn.manifest.providerTurnId,
+          callRef: invocation.callRef,
+          contextEpoch: dependencies.preparedTurn.manifest.contextEpoch,
+        },
+        ...(dependencies.loopStepFence === undefined
+          ? {}
+          : { loopStepFence: dependencies.loopStepFence }),
+        ...(dependencies.qualificationProbe === undefined
+          ? {}
+          : { qualificationProbe: dependencies.qualificationProbe }),
+      }),
+  ...(authorization.assignWorkEvidence === undefined
+    ? {}
+    : { assignWorkEvidence: authorization.assignWorkEvidence }),
+  ...(authorization.assignWorkReplay === true
+    ? { assignWorkReplay: true }
+    : {}),
+  ...(authorization.assignWorkCommandReplay === undefined
+    ? {}
+    : { assignWorkCommandReplay: authorization.assignWorkCommandReplay }),
+});
+
+const buildBlockedSettlementOptions = (
+  outcome: Extract<
+    AgentActionOutcome,
+    { readonly _tag: "BlockedWorkEpisodeRequest" }
+  >,
+  loopAction: AgentLoopStepActionRecord | undefined,
+) => ({
+  ...(outcome.blockerCategory === undefined
+    ? {}
+    : { blockerCategory: outcome.blockerCategory }),
+  ...(outcome.triedSummary === undefined
+    ? {}
+    : { triedSummary: outcome.triedSummary }),
+  ...(loopAction === undefined ? {} : { loopAction }),
+});
+
+const authorizeControlAction = (
+  dependencies: AgentLoopActionDependencies,
+  action: AgentAction,
+  invocation: ControlToolInvocation["invocation"],
+  loopAction: AgentLoopStepActionRecord | undefined,
+  current: import("@arbor/model-context").ControlBasis,
+) =>
+  dependencies.controlAuthorizer === undefined
+    ? Effect.succeed({
+        _tag: "Authorized" as const,
+        authorityRef: "legacy-test-only",
+        actionDigest: sha256Hex(JSON.stringify(action)),
+        controlBasisDigest: sha256Hex(JSON.stringify(current)),
+      })
+    : dependencies.controlAuthorizer.authorize({
+        action,
+        invocation,
+        ...(loopAction === undefined
+          ? {}
+          : { logicalActionId: loopAction.logicalActionId }),
+        execution: dependencies.input.execution,
+        context: dependencies.input.context,
+        controlBasis: current,
+      });
+
 /**
  * Owns one decoded turn's action phase. This boundary deliberately includes
  * both executable and control routes because they share the same durable
@@ -79,9 +239,7 @@ export const executeAgentLoopActions = (
     preparedTurn,
     decodedOutput,
     turn,
-    loopStepFence,
     controlRegistry,
-    controlAuthorizer,
     currentControlBasis,
     admit,
     now,
@@ -112,7 +270,7 @@ export const executeAgentLoopActions = (
     }> = [];
     let durableProgress = false;
     let mutatingProgress = false;
-    const failedExecutableActionIndexes = new Set<number>();
+    let failedExecutableActionIndexes = new Set<number>();
 
     // A committed step can advance only after exact ledger verification.
     if (currentLoopStep?.state === "StepEffectsCommitted") {
@@ -135,27 +293,8 @@ export const executeAgentLoopActions = (
       const persistedActions = yield* dependencies.tx.transact(
         dependencies.loopSteps.listActions(currentLoopStep.identity),
       );
-      for (const action of persistedActions) {
-        if (action.routeKind !== "Executable") continue;
-        if (
-          action.state === "TerminalRejected" ||
-          action.state === "ReconciliationPending"
-        ) {
-          failedExecutableActionIndexes.add(action.actionIndex);
-          continue;
-        }
-        if (action.state === "Applied") {
-          const status =
-            typeof action.disposition === "object" &&
-            action.disposition !== null &&
-            "status" in action.disposition
-              ? (action.disposition as { readonly status?: unknown }).status
-              : undefined;
-          if (typeof status === "string" && status !== "Succeeded") {
-            failedExecutableActionIndexes.add(action.actionIndex);
-          }
-        }
-      }
+      failedExecutableActionIndexes =
+        collectFailedExecutableActionIndexes(persistedActions);
     }
 
     for (
@@ -420,26 +559,13 @@ export const executeAgentLoopActions = (
         return { _tag: "DecisionStale" };
       }
 
-      const authorization =
-        controlAuthorizer === undefined
-          ? {
-              _tag: "Authorized" as const,
-              authorityRef: "legacy-test-only",
-              actionDigest: sha256Hex(
-                JSON.stringify(decodedAction.value.action),
-              ),
-              controlBasisDigest: sha256Hex(JSON.stringify(current)),
-            }
-          : yield* controlAuthorizer.authorize({
-              action: decodedAction.value.action,
-              invocation,
-              ...(loopAction === undefined
-                ? {}
-                : { logicalActionId: loopAction.logicalActionId }),
-              execution: input.execution,
-              context: input.context,
-              controlBasis: current,
-            });
+      const authorization = yield* authorizeControlAction(
+        dependencies,
+        decodedAction.value.action,
+        invocation,
+        loopAction,
+        current,
+      );
       if (authorization._tag === "ApprovalRequired") {
         return {
           _tag: "ApprovalRequired",
@@ -472,64 +598,28 @@ export const executeAgentLoopActions = (
 
       const controlStartedAtMs = Date.now();
       const handled = yield* Effect.match(
-        controlRegistry.handle({
-          action: decodedAction.value.action,
-          invocation,
-          execution: input.execution,
-          context: input.context,
-          ...(loopAction === undefined
-            ? {}
-            : {
-                logicalActionId: loopAction.logicalActionId,
-                actionContext: {
-                  identity: loopAction.identity,
-                  actionIndex: loopAction.actionIndex,
-                  providerTurnId: preparedTurn.manifest.providerTurnId,
-                  callRef: invocation.callRef,
-                  contextEpoch: preparedTurn.manifest.contextEpoch,
-                },
-                ...(loopStepFence === undefined ? {} : { loopStepFence }),
-                ...(dependencies.qualificationProbe === undefined
-                  ? {}
-                  : { qualificationProbe: dependencies.qualificationProbe }),
-              }),
-          ...(authorization.assignWorkEvidence === undefined
-            ? {}
-            : { assignWorkEvidence: authorization.assignWorkEvidence }),
-          ...(authorization.assignWorkReplay === true
-            ? { assignWorkReplay: true }
-            : {}),
-          ...(authorization.assignWorkCommandReplay === undefined
-            ? {}
-            : {
-                assignWorkCommandReplay: authorization.assignWorkCommandReplay,
-              }),
-        }),
+        controlRegistry.handle(
+          buildControlHandleInput(
+            dependencies,
+            decodedAction.value.action,
+            invocation,
+            loopAction,
+            authorization,
+          ),
+        ),
         {
           onFailure: (cause) => ({ ok: false as const, cause }),
           onSuccess: (outcome) => ({ ok: true as const, outcome }),
         },
       );
-      {
-        const ok =
-          handled.ok &&
+      notifyControlActionFinished(
+        dependencies,
+        invocation,
+        handled.ok &&
           (handled.outcome._tag === "Settle" ||
-            handled.outcome._tag === "Observation");
-        try {
-          dependencies.onActionFinished?.({
-            executionId: input.execution.executionId,
-            providerTurnId: preparedTurn.manifest.providerTurnId,
-            ...(invocation.callRef.length > 0
-              ? { callRef: invocation.callRef }
-              : {}),
-            toolName: invocation.toolName,
-            ok,
-            durationMs: Math.max(0, Date.now() - controlStartedAtMs),
-          });
-        } catch {
-          // Presentation-only callback must never affect execution semantics.
-        }
-      }
+            handled.outcome._tag === "Observation"),
+        controlStartedAtMs,
+      );
       if (!handled.ok) {
         if (handled.cause._tag === "AgentActionRecoveryBlocked") {
           return { _tag: "RecoveryBlocked" };
@@ -577,32 +667,12 @@ export const executeAgentLoopActions = (
           settlement: handled.outcome.settlement,
         };
       }
-      if (
-        handled.outcome._tag === "Observation" &&
-        handled.outcome.durableActionCommit !== undefined
-      ) {
-        currentLoopStep = handled.outcome.durableActionCommit.loopStep;
-        observations.push({
-          source: handled.outcome.source,
-          observation: handled.outcome.observation,
-        });
-        durableProgress = true;
-        continue;
-      }
       if (handled.outcome._tag === "BlockedWorkEpisodeRequest") {
         const blocked = yield* makeBlockedSettlement(
           dependencies,
           handled.outcome.request,
           currentLoopStep,
-          {
-            ...(handled.outcome.blockerCategory === undefined
-              ? {}
-              : { blockerCategory: handled.outcome.blockerCategory }),
-            ...(handled.outcome.triedSummary === undefined
-              ? {}
-              : { triedSummary: handled.outcome.triedSummary }),
-            ...(loopAction === undefined ? {} : { loopAction }),
-          },
+          buildBlockedSettlementOptions(handled.outcome, loopAction),
         );
         if (blocked === null) {
           const observation: BoundedObservation = {
@@ -627,6 +697,18 @@ export const executeAgentLoopActions = (
         yield* persistActionSettlement(blocked);
         return { _tag: "Settle", settlement: blocked };
       }
+      if (handled.outcome._tag !== "Observation") {
+        return handled.outcome;
+      }
+      if (handled.outcome.durableActionCommit !== undefined) {
+        currentLoopStep = handled.outcome.durableActionCommit.loopStep;
+        observations.push({
+          source: handled.outcome.source,
+          observation: handled.outcome.observation,
+        });
+        durableProgress = true;
+        continue;
+      }
       if (
         route._tag === "Control" &&
         loopAction !== undefined &&
@@ -648,6 +730,7 @@ export const executeAgentLoopActions = (
       const persisted = yield* persistActionObservation(
         handled.outcome.source,
         handled.outcome.observation,
+        controlObservationMetadata(handled.outcome),
       );
       if (!persisted) {
         observations.push({
@@ -655,11 +738,12 @@ export const executeAgentLoopActions = (
           observation: handled.outcome.observation,
         });
       }
+      const effectiveStatus = handled.outcome.status ?? "Succeeded";
       durableProgress =
         durableProgress ||
         isDurableSuccessfulActionProgress({
           persistenceCommitted: persisted,
-          status: "Succeeded",
+          status: effectiveStatus,
         });
       mutatingProgress =
         mutatingProgress ||
@@ -667,7 +751,7 @@ export const executeAgentLoopActions = (
           routeKind: "Control",
           actionName: invocation.toolName,
           persistenceCommitted: persisted,
-          status: "Succeeded",
+          status: effectiveStatus,
         });
     }
 

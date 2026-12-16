@@ -30,11 +30,20 @@ import {
 import { Effect } from "effect";
 import { makeHostProjectDirectories } from "../settings/project-directories.js";
 import { RESTORE_INCOMPLETE_MARKER } from "./user-data-restore-guard.js";
+import {
+  collectReferencedBlobs,
+  collectWorkspaceMemoryEntries,
+  countSymbolicSnapshots,
+  ensureParentDirectoryPrivate,
+  WORKSPACE_MEMORY_BACKUP_PATH_PATTERN,
+} from "./workspace-memory-backup.js";
 
 const casPattern = /^[a-f0-9]{64}$/u;
 const registryPattern = /^directory-[a-f0-9]{64}\.json$/u;
-const filePattern =
-  /^(?:arbor\.db|arbor\.db\.blobs\/[a-f0-9]{64}|arbor\.db\.project-directories\/directory-[a-f0-9]{64}\.json)$/u;
+const filePattern = (path: string): boolean =>
+  /^(?:arbor\.db|arbor\.db\.blobs\/[a-f0-9]{64}|arbor\.db\.project-directories\/directory-[a-f0-9]{64}\.json)$/u.test(
+    path,
+  ) || WORKSPACE_MEMORY_BACKUP_PATH_PATTERN.test(path);
 const manifestName = "backup.json";
 const exclusions = [
   "project-source-files",
@@ -318,117 +327,11 @@ export const withMaintenance = async <A>(
   }
 };
 
-// The typed reference inventory is defined below; arbitrary 64-character hashes
-// (provider fingerprints, command digests, etc.) are not Blob references.
-export const referencedBlobs = (database: DatabaseSync): Set<string> => {
-  const refs = new Set<string>();
-  const add = (value: unknown): void => {
-    if (typeof value === "string" && casPattern.test(value)) refs.add(value);
-  };
-  for (const [table, column] of [
-    ["artifacts", "blob_ref"],
-    ["environment_changes", "snapshot_blob_ref"],
-    ["verifications", "summary_ref"],
-  ] as const) {
-    for (const row of database
-      .prepare(`SELECT ${column} AS ref FROM ${table}`)
-      .iterate())
-      add(row.ref);
-  }
-  // Deliver stores the model's summary inline. Even a checksum-only summary
-  // is text, whereas SendMessage's four other kinds store BlobStore refs.
-  for (const row of database
-    .prepare("SELECT body_ref AS ref FROM messages WHERE kind <> 'Deliver'")
-    .iterate())
-    add(row.ref);
-  for (const row of database
-    .prepare(
-      "SELECT checkpoint_ref AS ref FROM conversation_checkpoint_owners WHERE checkpoint_kind = 'Summary'",
-    )
-    .iterate())
-    add(row.ref);
-  const object = (value: unknown): Record<string, unknown> | undefined =>
-    typeof value === "object" && value !== null && !Array.isArray(value)
-      ? (value as Record<string, unknown>)
-      : undefined;
-  const json = (value: unknown): Record<string, unknown> | undefined => {
-    if (value === null) return undefined;
-    if (typeof value !== "string") refuse("invalid-reference-json");
-    return object(JSON.parse(value));
-  };
-  for (const row of database
-    .prepare(
-      "SELECT payload_json FROM session_entries WHERE item_type = 'AttachmentRef'",
-    )
-    .iterate()) {
-    const item = json(row.payload_json);
-    if (item?._tag === "AttachmentRef") add(item.ref);
-  }
-  for (const row of database
-    .prepare(
-      "SELECT portable_request_json FROM model_context_manifests WHERE portable_request_json IS NOT NULL",
-    )
-    .iterate()) {
-    const items = json(row.portable_request_json)?.inputItems;
-    if (Array.isArray(items))
-      for (const item of items) {
-        const attachment = object(item);
-        if (attachment?._tag === "AttachmentRef") add(attachment.ref);
-      }
-  }
-  for (const row of database
-    .prepare(
-      "SELECT payload_json FROM domain_events WHERE event_type = 'VerificationConcluded'",
-    )
-    .iterate())
-    add(json(row.payload_json)?.summaryRef);
-  for (const row of database
-    .prepare("SELECT result_json FROM commands WHERE result_json IS NOT NULL")
-    .iterate()) {
-    const result = json(row.result_json);
-    if (
-      result?.state === "Concluded" &&
-      typeof result.verificationId === "string"
-    )
-      add(result.summaryRef);
-  }
-  const hasTable = (table: string): boolean =>
-    database
-      .prepare(
-        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ? LIMIT 1",
-      )
-      .get(table) !== undefined;
-  for (const [table, sql] of [
-    [
-      "cpu_registers",
-      "SELECT blob_id AS ref FROM cpu_registers WHERE value_mode = 'BLOB_REF' AND blob_id IS NOT NULL",
-    ],
-    [
-      "cpu_working_notes",
-      "SELECT blob_id AS ref FROM cpu_working_notes WHERE value_mode = 'BLOB_REF' AND blob_id IS NOT NULL",
-    ],
-    [
-      "cpu_irq_queue",
-      "SELECT blob_id AS ref FROM cpu_irq_queue WHERE payload_mode = 'BLOB_REF' AND blob_id IS NOT NULL",
-    ],
-    ["cpu_blob_pins", "SELECT blob_id AS ref FROM cpu_blob_pins"],
-  ] as const) {
-    if (!hasTable(table)) continue;
-    for (const row of database.prepare(sql).iterate()) add(row.ref);
-  }
-  return refs;
-};
+export const referencedBlobs = (database: DatabaseSync): Set<string> =>
+  collectReferencedBlobs(database, refuse);
 
 const symbolicSnapshotCount = (database: DatabaseSync): number =>
-  [
-    ...database
-      .prepare("SELECT snapshot_blob_ref FROM environment_changes")
-      .iterate(),
-  ].filter(
-    (row) =>
-      typeof row.snapshot_blob_ref !== "string" ||
-      !casPattern.test(row.snapshot_blob_ref),
-  ).length;
+  countSymbolicSnapshots(database);
 
 const directoryEntries = (directory: string, pattern: RegExp): string[] => {
   try {
@@ -565,6 +468,17 @@ export const createUserDataBackup = async (
           ...inspectOrCopy(join(registry, name), join(root, path)),
         });
       }
+      for (const mem of collectWorkspaceMemoryEntries(
+        dirname(source),
+        refuse,
+      )) {
+        const targetPath = join(root, mem.relativePath);
+        ensureParentDirectoryPrivate(targetPath);
+        files.push({
+          path: mem.relativePath,
+          ...inspectOrCopy(mem.sourcePath, targetPath),
+        });
+      }
       const manifest: UserDataBackupManifest = {
         format: "arbor-user-data",
         version: 1,
@@ -632,7 +546,7 @@ export const verifyUserDataBackup = (
       typeof file !== "object" ||
       file === null ||
       typeof file.path !== "string" ||
-      !filePattern.test(file.path) ||
+      !filePattern(file.path) ||
       expected.has(file.path) ||
       !Number.isSafeInteger(file.bytes) ||
       file.bytes < 0 ||
@@ -659,7 +573,8 @@ export const verifyUserDataBackup = (
       (name) =>
         name !== manifestName &&
         name !== "arbor.db.blobs" &&
-        name !== "arbor.db.project-directories",
+        name !== "arbor.db.project-directories" &&
+        name !== "workspace-memory",
     ),
     ...directoryEntries(join(root, "arbor.db.blobs"), casPattern).map(
       (name) => `arbor.db.blobs/${name}`,
@@ -668,6 +583,7 @@ export const verifyUserDataBackup = (
       join(root, "arbor.db.project-directories"),
       registryPattern,
     ).map((name) => `arbor.db.project-directories/${name}`),
+    ...collectWorkspaceMemoryEntries(root, refuse).map((e) => e.relativePath),
   ]);
   if (
     actual.size !== expected.size ||
@@ -726,6 +642,8 @@ export const restoreUserDataBackup = async (
     const destinationPath = file.path.startsWith("arbor.db.blobs/")
       ? join(restoredBlobDir, file.path.slice("arbor.db.blobs/".length))
       : join(target, file.path);
+    if (file.path.startsWith("workspace-memory/"))
+      ensureParentDirectoryPrivate(destinationPath);
     const info = inspectOrCopy(join(source, file.path), destinationPath);
     if (info.bytes !== file.bytes || info.sha256 !== file.sha256)
       refuse("backup-changed-during-restore");

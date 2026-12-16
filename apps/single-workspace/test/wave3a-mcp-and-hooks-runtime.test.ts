@@ -8,34 +8,23 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CommandGateway } from "@arbor/application";
-import {
-  CommandId,
-  ExecutionId,
-  parse,
-  ResourceBoundaryRevision,
-} from "@arbor/domain";
-import { runExecution } from "@arbor/execution-runtime";
+import { CommandId, parse, ResourceBoundaryRevision } from "@arbor/domain";
 import {
   type CanonicalProviderEvent,
   type PortableModelRequest,
-  ProviderPort,
   ResourceOwnershipRepository,
   ToolCatalogPort,
   TransactionPort,
   WorkspaceSandboxAuthorizationStore,
 } from "@arbor/ports";
-import { Effect, Layer, Option } from "effect";
+import { Effect, Option } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { FakeProviderLive } from "../../../packages/testkit/src/index.js";
-import { ensureLegacyProjectResourceSourceFixture } from "../../../tests/support/legacy-project-resource-source.js";
 import {
   createCurrentSchemaTestDatabaseFactory,
   type Schema44TestDatabaseFactory,
 } from "../../../tests/support/schema44-database.js";
 import { composeSingleWorkspaceLayerWithOptions } from "../src/composition.js";
-import { admitExecution } from "../src/loop.js";
 import { McpToolBridgeService } from "../src/runtime/mcp-tool-bridge.js";
 import { WorkspacePermissionService } from "../src/runtime/workspace-permission-service.js";
 import {
@@ -45,25 +34,23 @@ import {
 import { makeExternalSubmissionFromServices } from "../src/transport/composition.js";
 import {
   actor,
-  commandId,
-  context,
-  envelope,
   principal,
   projectId,
-  projectPayload,
   sandboxAuthorityFixture,
-  sliceAuthority,
-  workId,
-  workPayload,
   workspaceId,
 } from "./slice-acceptance-support.js";
+import {
+  dispatchTurn,
+  driveFreshWorkExecution,
+  makeExecId,
+  makeRecordingProvider,
+  setupProjectAndWork,
+  textTurn,
+} from "./support/wave3a-runtime-harness.js";
 
 let schema44Factory: Schema44TestDatabaseFactory | undefined;
 const cleanups: Array<() => void> = [];
 const scratchDirs: string[] = [];
-
-const makeExecId = (suffix: string) =>
-  parse(ExecutionId)(`exe_018f2b3c-4d5e-7abc-8def-0123456789${suffix}`);
 
 beforeAll(async () => {
   schema44Factory = await createCurrentSchemaTestDatabaseFactory({
@@ -84,71 +71,6 @@ afterEach(() => {
     });
   }
 }, 120_000);
-
-const makeRecordingProvider = (
-  turns: ReadonlyArray<ReadonlyArray<CanonicalProviderEvent>>,
-  seenRequests: PortableModelRequest[],
-) =>
-  Layer.provide(
-    Layer.effect(
-      ProviderPort,
-      Effect.gen(function* () {
-        const inner = yield* ProviderPort;
-        return ProviderPort.of({
-          runTurn: (input) => {
-            seenRequests.push(input.request);
-            return inner.runTurn(input);
-          },
-        });
-      }),
-    ),
-    FakeProviderLive({ turns }),
-  );
-
-const setupProjectAndWork = (canonicalRoot: string) =>
-  Effect.gen(function* () {
-    yield* ensureLegacyProjectResourceSourceFixture();
-    const projectResourceProfiles = makeProjectResourceProfilePort(
-      projectResourceProfilesFromEnvironment({
-        ARBOR_PROJECT_ROOT: canonicalRoot,
-      }),
-    );
-    const profile = (yield* projectResourceProfiles.list())[0];
-    if (profile === undefined) throw new Error("missing host resource profile");
-    const selectedProject = projectPayload({
-      _tag: "Profile",
-      resourceProfileRef: profile.resourceProfileRef,
-      version: profile.version,
-    });
-    const gateway = yield* CommandGateway;
-    yield* gateway.execute(
-      envelope("CreateProject", selectedProject, commandId("1")),
-      context,
-      sliceAuthority("CreateProjectAuthority", selectedProject, commandId("1")),
-    );
-    yield* gateway.execute(
-      envelope("AssignWork", workPayload, commandId("2")),
-      context,
-      sliceAuthority("AssignWorkAuthority", workPayload, commandId("2")),
-    );
-  });
-
-const driveFreshWorkExecution = (executionId: ExecutionId) =>
-  Effect.gen(function* () {
-    const sql = yield* SqlClient;
-    yield* sql.unsafe("DELETE FROM work_waits WHERE work_id = ?", [workId]);
-    yield* admitExecution(
-      workspaceId,
-      executionId,
-      { _tag: "Work", workId },
-      principal,
-    );
-    return yield* runExecution(
-      executionId,
-      { _tag: "WorkSelected" },
-      principal,
-    );
-  });
 
 describe("Wave 3A: live MCP bridge & lifecycle hooks in SingleWorkspace composition", () => {
   it("syncs MCP server into ProjectToolRegistry, enforces Plan/ReadOnly/Bypass/Ask & removes tools on delete", async () => {
@@ -260,18 +182,22 @@ describe("Wave 3A: live MCP bridge & lifecycle hooks in SingleWorkspace composit
       {
         providerLayer: makeRecordingProvider(
           [
-            // Run 1 (Plan mode): model sees tool list then ends turn
-            [
-              { _tag: "TextDelta", text: "Planned." },
-              { _tag: "TurnCompleted", finishReason: "Stop" },
-            ],
-            // Run 2 (Bypass + ReadOnly sandbox): proposes MCP call -> denied -> waits
+            // Run 1 (Plan mode): Planner dispatches WarmMain -> Executor sees read-only surface (no MCP write)
+            dispatchTurn("d-plan", "Inspect Plan mode tools"),
+            textTurn("Planned."),
+            textTurn("Planned."),
+            // Run 2 (Bypass + ReadOnly sandbox): Planner dispatches -> Executor calls MCP -> denied -> Planner waits
+            dispatchTurn("d-ro", "Try MCP lookup under ReadOnly sandbox"),
             callMcpTurn("call-ro"),
+            textTurn("MCP denied under ReadOnly sandbox."),
             settleWaitTurn("w3a-wait-ro"),
-            // Run 3 (Bypass + WorkspaceWrite sandbox): proposes MCP call -> executes -> waits
+            // Run 3 (Bypass + WorkspaceWrite sandbox): Planner dispatches -> Executor calls MCP -> executes -> Planner waits
+            dispatchTurn("d-bypass", "Run MCP lookup under WorkspaceWrite"),
             callMcpTurn("call-bypass"),
+            textTurn("Retrieved ticket:ARBOR-42"),
             settleWaitTurn("w3a-wait-bypass"),
-            // Run 4 (Ask + WorkspaceWrite sandbox): proposes MCP call -> ApprovalRequired
+            // Run 4 (Ask + WorkspaceWrite sandbox): Planner dispatches -> Executor calls MCP -> ApprovalRequired
+            dispatchTurn("d-ask", "Run MCP lookup under Ask mode"),
             callMcpTurn("call-ask"),
           ],
           seenRequests,
@@ -384,10 +310,10 @@ describe("Wave 3A: live MCP bridge & lifecycle hooks in SingleWorkspace composit
               expect(res.ok).toBe(true);
             });
 
-          // 1) Plan mode hides MCP tool from model TurnProfile
+          // 1) Plan mode hides MCP tool from Warm Executor tool surface (Planner stays control-only)
           yield* setMode("Plan", 0, "b1");
           yield* driveFreshWorkExecution(makeExecId("c1"));
-          const planToolNames = (seenRequests[0]?.toolDefinitions ?? []).map(
+          const planToolNames = (seenRequests[1]?.toolDefinitions ?? []).map(
             (t) => t.name,
           );
           expect(planToolNames).toContain("read");
@@ -579,7 +505,20 @@ describe("Wave 3A: live MCP bridge & lifecycle hooks in SingleWorkspace composit
       {
         providerLayer: makeRecordingProvider(
           [
-            // Turn 1: write -> blocked by PreToolUse
+            // Planner Turn 1: dispatch write+read to Warm Executor
+            [
+              {
+                _tag: "ToolCallProposed",
+                callRef: "d-hooks",
+                toolName: "dispatch_executor",
+                argumentsJson: JSON.stringify({
+                  mode: "WarmMain",
+                  goal: "Write blocked.txt and read readme.txt",
+                }),
+              },
+              { _tag: "TurnCompleted", finishReason: "ToolCall" },
+            ],
+            // Executor Turn 1: write -> blocked by PreToolUse
             [
               {
                 _tag: "ToolCallProposed",
@@ -592,7 +531,7 @@ describe("Wave 3A: live MCP bridge & lifecycle hooks in SingleWorkspace composit
               },
               { _tag: "TurnCompleted", finishReason: "ToolCall" },
             ],
-            // Turn 2: read -> untrusted ws hook ignored -> read runs + PostToolUse appends feedback
+            // Executor Turn 2: read -> untrusted ws hook ignored -> read runs + PostToolUse appends feedback
             [
               {
                 _tag: "ToolCallProposed",
@@ -604,19 +543,25 @@ describe("Wave 3A: live MCP bridge & lifecycle hooks in SingleWorkspace composit
               },
               { _tag: "TurnCompleted", finishReason: "ToolCall" },
             ],
-            // Turn 3: claim_completion -> blocked by PreClaimCompletion -> model sees feedback in turn 4
+            // Executor Turn 3: concise report relaying observed read/PostToolUse output
+            [
+              {
+                _tag: "TextDelta",
+                text: "Write blocked by PreToolUse; readme.txt says hello hooks; Reminder from PostToolUse",
+              },
+              { _tag: "TurnCompleted", finishReason: "Stop" },
+            ],
+            // Planner Turn 2: claim_completion -> blocked by PreClaimCompletion -> model sees feedback in next turn
             [
               {
                 _tag: "ToolCallProposed",
                 callRef: "c-claim",
                 toolName: "claim_completion",
-                argumentsJson: JSON.stringify({
-                  claim: "finished",
-                }),
+                argumentsJson: JSON.stringify({ claim: "finished" }),
               },
               { _tag: "TurnCompleted", finishReason: "ToolCall" },
             ],
-            // Turn 4: settle with wait -> OnStop hook fires
+            // Planner Turn 3: settle with wait -> OnStop hook fires
             [
               {
                 _tag: "ToolCallProposed",
@@ -731,6 +676,18 @@ describe("Wave 3A: live MCP bridge & lifecycle hooks in SingleWorkspace composit
             [
               {
                 _tag: "ToolCallProposed",
+                callRef: "d-trusted",
+                toolName: "dispatch_executor",
+                argumentsJson: JSON.stringify({
+                  mode: "WarmMain",
+                  goal: "Read readme.txt under trusted workspace hooks",
+                }),
+              },
+              { _tag: "TurnCompleted", finishReason: "ToolCall" },
+            ],
+            [
+              {
+                _tag: "ToolCallProposed",
                 callRef: "c-read-trusted",
                 toolName: "read",
                 argumentsJson: JSON.stringify({
@@ -738,6 +695,13 @@ describe("Wave 3A: live MCP bridge & lifecycle hooks in SingleWorkspace composit
                 }),
               },
               { _tag: "TurnCompleted", finishReason: "ToolCall" },
+            ],
+            [
+              {
+                _tag: "TextDelta",
+                text: "Read blocked by workspace hook.",
+              },
+              { _tag: "TurnCompleted", finishReason: "Stop" },
             ],
             [
               {

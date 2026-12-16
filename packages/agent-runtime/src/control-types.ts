@@ -372,6 +372,11 @@ export type AgentActionOutcome =
       readonly durableActionCommit?: {
         readonly loopStep: import("@arbor/ports").AgentLoopStepRecord;
       };
+      readonly status?: import("@arbor/ports").PortableToolResultStatus;
+      readonly disposition?: string;
+      readonly resultRef?: string;
+      readonly invocationId?: import("@arbor/domain").ToolInvocationId;
+      readonly terminalDenial?: TerminalActionDenial;
     }
   | {
       readonly _tag: "Settle";
@@ -389,7 +394,17 @@ export type AgentActionOutcome =
       readonly request: string;
       readonly blockerCategory?: "AuthorityBlocked" | W2WEscalationCategory;
       readonly triedSummary?: string;
-    };
+    }
+  | {
+      readonly _tag: "ApprovalRequired";
+      readonly approvalId: string;
+      readonly revision: number;
+    }
+  | {
+      readonly _tag: "SandboxProviderUnavailable";
+      readonly outcome: SandboxProviderUnavailableOutcome;
+    }
+  | { readonly _tag: "SandboxPolicyRequiredInterruption" };
 
 export interface AgentActionHandlerInput {
   readonly action: AgentAction;

@@ -19,6 +19,7 @@ interface ModelDecisionCompositionOptions {
   readonly loadAgentPreferences?: ModelDecisionServiceOptions["loadAgentPreferences"];
   readonly loadAttachmentBlob?: ModelDecisionServiceOptions["loadAttachmentBlob"];
   readonly loadWorkspaceMediaBlob?: ModelDecisionServiceOptions["loadWorkspaceMediaBlob"];
+  readonly loadSemanticCpuPromptContext?: ModelDecisionServiceOptions["loadSemanticCpuPromptContext"];
 }
 
 export const makeModelDecisionServiceOptions = (
@@ -68,6 +69,11 @@ export const makeModelDecisionServiceOptions = (
   ...(input.loadWorkspaceMediaBlob === undefined
     ? {}
     : { loadWorkspaceMediaBlob: input.loadWorkspaceMediaBlob }),
+  ...(input.loadSemanticCpuPromptContext === undefined
+    ? {}
+    : {
+        loadSemanticCpuPromptContext: input.loadSemanticCpuPromptContext,
+      }),
 });
 
 export const makeAgentLoopDriverOptions = (

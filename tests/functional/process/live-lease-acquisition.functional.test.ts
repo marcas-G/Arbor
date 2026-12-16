@@ -184,7 +184,7 @@ describe("lease acquisition while another daemon owns a live lease", () => {
         }
         if (
           available.has("claim_completion") &&
-          available.has("shell") &&
+          available.has("dispatch_executor") &&
           context.includes(marker)
         ) {
           if (!context.includes(steerMarker)) {
@@ -207,19 +207,39 @@ describe("lease acquisition while another daemon owns a live lease", () => {
               },
             };
           }
-          targetToolCalls += 1;
-          if (targetToolCalls === 1) {
-            return {
-              _tag: "ToolCall",
-              name: "shell",
-              arguments: {
-                command,
-                cwd: { mount: "workspace", path: "." },
-                timeoutMs: 5_000,
-              },
-            };
+          return {
+            _tag: "ToolCall",
+            name: "dispatch_executor",
+            arguments: {
+              mode: "WarmMain",
+              goal: `Proceed with ${steerMarker}: append ${effectMarker} once with shell for ${marker}.`,
+            },
+          };
+        }
+        if (
+          available.has("shell") &&
+          !available.has("dispatch_executor") &&
+          context.includes(steerMarker)
+        ) {
+          const lastUserIdx = call.messages.findLastIndex(
+            (message) => message.role === "user",
+          );
+          const hasToolResult = call.messages
+            .slice(lastUserIdx + 1)
+            .some((message) => message.role === "tool");
+          if (hasToolResult || targetToolCalls >= 1) {
+            return { _tag: "Text", text: `Finished ${marker}` };
           }
-          return { _tag: "Text", text: `Finished ${marker}` };
+          targetToolCalls += 1;
+          return {
+            _tag: "ToolCall",
+            name: "shell",
+            arguments: {
+              command,
+              cwd: { mount: "workspace", path: "." },
+              timeoutMs: 5_000,
+            },
+          };
         }
         return { _tag: "Text", text: `Waiting for ${marker}` };
       },

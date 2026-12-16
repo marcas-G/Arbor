@@ -85,6 +85,7 @@ import {
   makeWorkspaceMediaBlobLoader,
 } from "../runtime/multimodal-blob-loader.js";
 import { ProjectionQueryPortLive } from "../runtime/projection-query.js";
+import { makeSemanticCpuPromptContextLoader } from "../runtime/semantic-cpu-role-routing.js";
 import { WorkspacePermissionServiceLive } from "../runtime/workspace-permission-service.js";
 import {
   SandboxAuthoritySnapshot,
@@ -104,6 +105,7 @@ import type {
   SingleWorkspaceConfig,
   SingleWorkspaceServices,
 } from "./config.js";
+import { buildDaemonServiceOptions } from "./daemon-options.js";
 import { memoizeLayer, provideMemo } from "./memoize-layer.js";
 import {
   buildRuntimeModelDecisionLoaders,
@@ -111,6 +113,7 @@ import {
   makeWorkspaceNetworkEnabledResolver,
   makeWorkspaceRootResolver,
 } from "./runtime-model-options.js";
+import { buildSemanticCpuRuntimeLayers } from "./semantic-cpu-layers.js";
 
 type SubagentRunnerRef = {
   run?:
@@ -169,88 +172,6 @@ const buildControlActionHandlersLayer = (
       });
     }),
   );
-
-const buildDaemonServiceOptions = (
-  config: SingleWorkspaceConfig,
-  deploymentBinding: ResolvedModelBinding | undefined,
-  deploymentFingerprint: string | undefined,
-  modelRef: string,
-  primaryDatabaseFilename?: string,
-) => {
-  const fingerprint =
-    deploymentBinding === undefined
-      ? `legacy:${modelRef}`
-      : (deploymentFingerprint ?? `legacy:${modelRef}`);
-  return {
-    ...(config.projectId !== undefined ? { projectId: config.projectId } : {}),
-    principal: parse(Principal)(config.principalRef ?? "runtime:system"),
-    ...(config.startupDiagnosticProbe === undefined
-      ? {}
-      : { startupDiagnosticProbe: config.startupDiagnosticProbe }),
-    bindingFingerprint: fingerprint,
-    ...(config.providerHotReload?.getActiveSelection !== undefined
-      ? {
-          getBindingFingerprint: () =>
-            config.providerHotReload?.isUnconfigured?.() === true
-              ? "unconfigured"
-              : (config.providerHotReload?.getActiveSelection?.()
-                  ?.deploymentFingerprint ?? fingerprint),
-        }
-      : {}),
-    configurationRevision: fingerprint,
-    ...(config.consumerBatchSize !== undefined
-      ? { batchSize: config.consumerBatchSize }
-      : {}),
-    ...(config.attentionPollPolicy !== undefined
-      ? { attentionPollPolicy: config.attentionPollPolicy }
-      : {}),
-    ...(config.attentionPollQualificationProbe === undefined
-      ? {}
-      : {
-          attentionPollQualificationProbe:
-            config.attentionPollQualificationProbe,
-        }),
-    ...(config.verificationSignalReconciliationQualificationProbe === undefined
-      ? {}
-      : {
-          verificationSignalReconciliationQualificationProbe:
-            config.verificationSignalReconciliationQualificationProbe,
-        }),
-    ...(config.executionSettlementQualificationProbe === undefined
-      ? {}
-      : {
-          executionSettlementQualificationProbe:
-            config.executionSettlementQualificationProbe,
-        }),
-    ...(config.executionLeaseQualificationProbe === undefined
-      ? {}
-      : {
-          executionLeaseQualificationProbe:
-            config.executionLeaseQualificationProbe,
-        }),
-    ...(config.submittedDecisionRecoveryQualificationProbe === undefined
-      ? {}
-      : {
-          submittedDecisionRecoveryQualificationProbe:
-            config.submittedDecisionRecoveryQualificationProbe,
-        }),
-    ...(config.conversationResponseQualificationProbe === undefined
-      ? {}
-      : {
-          conversationResponseQualificationProbe:
-            config.conversationResponseQualificationProbe,
-        }),
-    ...(config.executableApprovalExpiryQualificationProbe === undefined
-      ? {}
-      : {
-          executableApprovalExpiryQualificationProbe:
-            config.executableApprovalExpiryQualificationProbe,
-        }),
-    verificationRuntimeDirectory: resolveVerificationRuntimeDirectory(
-      primaryDatabaseFilename ?? config.databaseFile,
-    ),
-  };
-};
 
 export const assembleDaemonAndTransportLayers = (params: {
   readonly config: SingleWorkspaceConfig;
@@ -370,33 +291,6 @@ export const assembleDaemonAndTransportLayers = (params: {
       candidateBoundaryReadPortLayer as never,
     ),
   );
-  const subagentRunnerRef: SubagentRunnerRef = {};
-  const controlActionHandlers = provideMemo(
-    buildControlActionHandlersLayer(config, subagentRunnerRef),
-    Layer.mergeAll(
-      repos as never,
-      infra as never,
-      gateway as never,
-      registry,
-      workspacePlacement,
-      scheduler as never,
-      lifecycleHooksRuntimeLayer,
-      ownershipWrite as never,
-    ),
-  );
-  const controlRegistry = provideMemo(
-    Layer.unwrap(
-      Effect.gen(function* () {
-        const handlers = yield* SingleWorkspaceControlActionHandlers;
-        return ControlToolRegistryLive(handlers);
-      }),
-    ),
-    controlActionHandlers,
-  );
-  const controlAuthorizer = provideMemo(
-    ControlActionAuthorizerLive,
-    Layer.mergeAll(repos as never, infra as never, registry),
-  );
   const verificationCopyCache = makeVerificationCopyLeaseCache();
   const executableInvocation = provideMemo(
     ExecutableToolHandlerLive(
@@ -418,10 +312,6 @@ export const assembleDaemonAndTransportLayers = (params: {
       blobStore as never,
     ),
   );
-  const turnProfiles = provideMemo(
-    TurnProfileResolverLive,
-    Layer.mergeAll(toolCatalog as never, controlRegistry, repos as never),
-  );
   const finOpsDataDir =
     primaryDatabaseFilename === ":memory:"
       ? process.env.ARBOR_DATA_DIR !== undefined &&
@@ -437,6 +327,53 @@ export const assembleDaemonAndTransportLayers = (params: {
   const finOpsBudgetRead = provideMemo(
     FinOpsBudgetReadPortLive(finOpsDataDir, wireModelNameResolver),
     infra as never,
+  );
+  const semanticCpuLayers = buildSemanticCpuRuntimeLayers({
+    config,
+    hostConfigDir,
+    deploymentBinding,
+    keylessLoopback,
+    providerRuntime: providerRuntime as never,
+    capability: capability as never,
+    executableInvocation: executableInvocation as never,
+    toolCatalog: toolCatalog as never,
+    blobStore: blobStore as never,
+    finOpsBudgetRead: finOpsBudgetRead as never,
+    infra: infra as never,
+    repos: repos as never,
+  });
+  const subagentRunnerRef: SubagentRunnerRef = {};
+  const controlActionHandlers = provideMemo(
+    buildControlActionHandlersLayer(config, subagentRunnerRef),
+    Layer.mergeAll(
+      repos as never,
+      infra as never,
+      gateway as never,
+      registry,
+      workspacePlacement,
+      scheduler as never,
+      lifecycleHooksRuntimeLayer,
+      ownershipWrite as never,
+      semanticCpuLayers.warmRegistry,
+      semanticCpuLayers.executorBridge,
+    ),
+  );
+  const controlRegistry = provideMemo(
+    Layer.unwrap(
+      Effect.gen(function* () {
+        const handlers = yield* SingleWorkspaceControlActionHandlers;
+        return ControlToolRegistryLive(handlers);
+      }),
+    ),
+    controlActionHandlers,
+  );
+  const controlAuthorizer = provideMemo(
+    ControlActionAuthorizerLive,
+    Layer.mergeAll(repos as never, infra as never, registry),
+  );
+  const turnProfiles = provideMemo(
+    TurnProfileResolverLive,
+    Layer.mergeAll(toolCatalog as never, controlRegistry, repos as never),
   );
   const modelContext = provideMemo(
     ModelContextLive,
@@ -474,6 +411,8 @@ export const assembleDaemonAndTransportLayers = (params: {
         const loadWorkspaceMediaBlob = makeWorkspaceMediaBlobLoader(
           resolveWorkspaceRootForId,
         );
+        const loadSemanticCpuPromptContext =
+          yield* makeSemanticCpuPromptContextLoader();
         const reconciliationEscalationRecorder =
           makeReconciliationEscalationRecorder({
             tx,
@@ -523,6 +462,9 @@ export const assembleDaemonAndTransportLayers = (params: {
               : {}),
             loadAttachmentBlob,
             loadWorkspaceMediaBlob,
+            ...(loadSemanticCpuPromptContext === undefined
+              ? {}
+              : { loadSemanticCpuPromptContext }),
           });
         };
         const driverOptions = makeAgentLoopDriverOptions(
@@ -630,6 +572,7 @@ export const assembleDaemonAndTransportLayers = (params: {
         : []),
       finOpsBudgetRead,
       lifecycleHooksRuntimeLayer,
+      semanticCpuLayers.merged,
       Layer.succeed(McpToolBridgeService, mcpToolBridge),
     ),
   );

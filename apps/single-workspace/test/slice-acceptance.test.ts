@@ -656,12 +656,12 @@ describe("I0 executable/control vertical slice", () => {
       );
     const shellObservation = observations.find(
       (o) =>
-        o._tag === "ToolResult" &&
+        (o._tag === "ToolResult" || o._tag === "ControlResult") &&
         o.status === "Succeeded" &&
         JSON.stringify(o).includes("exitCode"),
     );
     expect(shellObservation).toBeDefined();
-    expect(shellObservation?.outputText).toContain('"exitCode":0');
+    expect(shellObservation?.outputText).toContain('\\"exitCode\\":0');
     expect(observations.some((o) => o._tag === "DirectiveUnsupported")).toBe(
       false,
     );

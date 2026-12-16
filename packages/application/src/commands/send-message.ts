@@ -11,6 +11,8 @@ import {
   type WorkspaceId,
 } from "@arbor/domain";
 import type {
+  CpuIrqStoreService,
+  CpuRunStoreService,
   InboxProjectionStoreService,
   MessageStoreService,
   PendingDomainEvent,
@@ -59,6 +61,8 @@ export interface SendMessageDependencies {
   >;
   readonly inbox: Pick<InboxProjectionStoreService, "admitUpsert"> &
     Partial<Pick<InboxProjectionStoreService, "admitUpsertSequenced">>;
+  readonly cpuRuns?: Pick<CpuRunStoreService, "getWorkspaceFrontierEpoch">;
+  readonly cpuIrqs?: Pick<CpuIrqStoreService, "enqueueIdempotent">;
 }
 
 /** `02` §2: Query may only target sender-side ancestors (walk the parent
@@ -257,6 +261,54 @@ export const makeSendMessageHandler = (
         yield* dependencies.messages.closeCorrelation(
           promotion.closesCorrelation,
         );
+      }
+
+      if (
+        dependencies.cpuRuns !== undefined &&
+        dependencies.cpuIrqs !== undefined
+      ) {
+        const originFrontierEpoch =
+          yield* dependencies.cpuRuns.getWorkspaceFrontierEpoch(
+            message.recipientWorkspaceId,
+          );
+        const sourceKind =
+          message.kind === "Deliver"
+            ? "CHILD_DELIVER"
+            : message.kind === "DecisionRequest"
+              ? "CHILD_ESCALATE"
+              : message.kind === "Reply"
+                ? "PARENT_GUIDE"
+                : "W2W_MESSAGE";
+        const priority: 0 | 1 | 2 =
+          message.kind === "Deliver" || message.kind === "DecisionRequest"
+            ? 1
+            : 2;
+        yield* dependencies.cpuIrqs.enqueueIdempotent({
+          irqId: `irq_msg_${payload.messageId}`,
+          workspaceId: message.recipientWorkspaceId,
+          executionId: null,
+          originFrontierEpoch,
+          priority,
+          sourceKind,
+          trust: { trustLevel: "UNTRUSTED_DATA", externalTainted: false },
+          dedupKey: `msg:${payload.messageId}`,
+          payloadMode: "INLINE",
+          inlineJson: JSON.stringify({
+            messageId: payload.messageId,
+            kind: message.kind,
+            senderWorkspaceId: payload.senderWorkspaceId,
+            bodyRef: message.bodyRef,
+            ...(message.correlationId !== null
+              ? { correlationId: message.correlationId }
+              : {}),
+          }),
+          blobId: null,
+          previewText: `${message.kind} from ${payload.senderWorkspaceId}`,
+          payloadRegRef: null,
+          status: "PENDING",
+          createdAt: envelope.issuedAt,
+          consumedAt: null,
+        });
       }
 
       return commandOk({

@@ -8,6 +8,7 @@ import type {
 import { MAX_WORKSPACE_DEPTH, responsibilityBound } from "@arbor/domain";
 import {
   type ControlBasis,
+  compilePlannerFourSegments,
   GENERIC_COGNITION_PROGRAM,
   type InstructionFragment,
   ModelContext,
@@ -635,6 +636,42 @@ export const prepareTurnForDecision = (
       };
     }
 
+    const baseRequest = preparation.turn.request;
+    let compiledRequest = baseRequest;
+    if (
+      baseRequest.requestVersion === 2 &&
+      (turnProfile.purpose === "RootConversation" ||
+        turnProfile.purpose === "WorkspaceWork") &&
+      options.loadSemanticCpuPromptContext !== undefined
+    ) {
+      const cpuPromptCtx = yield* options.loadSemanticCpuPromptContext({
+        workspaceId: input.execution.workspaceId,
+        sessionId: input.execution.sessionId,
+      });
+      if (cpuPromptCtx !== undefined) {
+        const fourSeg = compilePlannerFourSegments({
+          seg1CanonicalInstructions: baseRequest.instructions,
+          ...(cpuPromptCtx.memoryIndexMarkdown.trim().length > 0
+            ? {
+                seg2LongTermMemoryIndexMarkdown:
+                  cpuPromptCtx.memoryIndexMarkdown,
+              }
+            : {}),
+          seg2WorkingNotesSnapshot: cpuPromptCtx.workingNotesSnapshot,
+          contextEpochNumber: Number(stepContext.contextEpoch),
+          seg3FrontierItems: baseRequest.inputItems,
+          ...(cpuPromptCtx.pendingIrqs.length > 0
+            ? { seg4PendingIrqs: cpuPromptCtx.pendingIrqs }
+            : {}),
+        });
+        compiledRequest = {
+          ...baseRequest,
+          instructions: fourSeg.instructions,
+          inputItems: fourSeg.inputItems,
+        };
+      }
+    }
+
     const turnInput: ProviderRunInput = {
       providerTurnId: preparation.turn.manifest.providerTurnId,
       executionId: input.execution.executionId,
@@ -655,7 +692,7 @@ export const prepareTurnForDecision = (
           }
         : {}),
       manifestJson: JSON.stringify(preparation.turn.manifest),
-      request: preparation.turn.request,
+      request: compiledRequest,
       ...(options.cancellationSignal === undefined
         ? {}
         : { cancellationSignal: options.cancellationSignal }),

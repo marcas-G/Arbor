@@ -131,10 +131,14 @@ export const makeBlockedSettlement = (
       readonly action: AgentLoopStepActionRecord;
       readonly terminalDenial: BlockedActionRef["terminalDenial"];
     }> = [];
+    const isExecutableOrDispatch = (action: AgentLoopStepActionRecord) =>
+      action.routeKind === "Executable" ||
+      (action.routeKind === "Control" &&
+        action.actionKind === "dispatch_executor");
     for (const row of actions) {
       if (
         row.action.state !== "TerminalRejected" ||
-        row.action.routeKind !== "Executable"
+        !isExecutableOrDispatch(row.action)
       ) {
         continue;
       }
@@ -162,10 +166,11 @@ export const makeBlockedSettlement = (
     const unresolved = terminalDenials.filter((denied) => {
       const laterSuccess = actions.some(
         (candidate) =>
-          candidate.action.routeKind === "Executable" &&
+          isExecutableOrDispatch(candidate.action) &&
           candidate.action.state === "Applied" &&
           candidate.action.actionKind === denied.action.actionKind &&
-          candidate.action.inputHash === denied.action.inputHash &&
+          (candidate.action.actionKind === "dispatch_executor" ||
+            candidate.action.inputHash === denied.action.inputHash) &&
           compareActionOrder(
             candidate.action.identity,
             denied.action.identity,

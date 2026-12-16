@@ -45,6 +45,7 @@ import type {
   RetryVerificationOriginRepositoryError,
   SandboxPolicyDecisionStoreError,
   SchedulerTimerStoreError,
+  SemanticCpuStoreError,
   SessionRepositoryError,
   ToolInvocationStoreError,
   ToolObservationEvidenceStoreError,
@@ -215,6 +216,7 @@ export type CommandHandlerError =
   | BlobStoreError
   | AssignWorkTargetBindingStoreError
   | AgentLoopStepStoreError
+  | SemanticCpuStoreError
   | ProviderFailure
   | ReadmissionTargetMismatch
   | ReadmissionGateIntegrityFailure

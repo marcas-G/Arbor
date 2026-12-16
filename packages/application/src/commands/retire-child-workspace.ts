@@ -12,6 +12,7 @@ import type {
   PendingDomainEvent,
   ResourceOwnershipRepositoryService,
   WorkRepositoryService,
+  WorkspaceLongTermMemoryPortService,
   WorkspaceRepositoryService,
 } from "@arbor/ports";
 import { Effect, Option } from "effect";
@@ -54,6 +55,10 @@ export interface RetireChildWorkspaceDependencies {
   >;
   readonly dataDir?: string;
   readonly isolationCleaner?: WorkspaceIsolationCleaner;
+  readonly longTermMemory?: Pick<
+    WorkspaceLongTermMemoryPortService,
+    "archiveWorkspace"
+  >;
 }
 
 const collectIncomingDependencies = (
@@ -200,6 +205,7 @@ export const makeRetireChildWorkspaceHandler = (
         },
         events,
       };
+      const postCommitEffects: Array<Effect.Effect<void, unknown>> = [];
       if (
         shouldCleanIsolation &&
         dependencies.isolationCleaner !== undefined &&
@@ -207,8 +213,7 @@ export const makeRetireChildWorkspaceHandler = (
       ) {
         const cleaner = dependencies.isolationCleaner;
         const dataDir = dependencies.dataDir;
-        withPostCommitEffect(
-          outcome,
+        postCommitEffects.push(
           cleaner.cleanup({
             dataDir,
             workspaceId: workspace.workspaceId,
@@ -216,6 +221,21 @@ export const makeRetireChildWorkspaceHandler = (
               ? {}
               : { isolationRoot: workspace.isolationRoot }),
           }),
+        );
+      }
+      if (dependencies.longTermMemory !== undefined) {
+        postCommitEffects.push(
+          dependencies.longTermMemory
+            .archiveWorkspace(workspace.workspaceId)
+            .pipe(Effect.ignore),
+        );
+      }
+      if (postCommitEffects.length > 0) {
+        withPostCommitEffect(
+          outcome,
+          Effect.forEach(postCommitEffects, (eff) => eff, {
+            discard: true,
+          }).pipe(Effect.ignore),
         );
       }
       return commandOk(outcome);

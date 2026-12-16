@@ -83,6 +83,21 @@ describe("Unified workspace conversation direct execution", () => {
           [
             {
               _tag: "ToolCallProposed",
+              callRef: "call_disp_1",
+              toolName: "dispatch_executor",
+              argumentsJson: JSON.stringify({
+                mode: "WarmMain",
+                goal: "Create unified-hello.txt directly inside this workspace",
+              }),
+            },
+            {
+              _tag: "TurnCompleted",
+              finishReason: "ToolCall",
+            },
+          ],
+          [
+            {
+              _tag: "ToolCallProposed",
               callRef: "call_write_1",
               toolName: "write",
               argumentsJson: JSON.stringify({
@@ -93,6 +108,16 @@ describe("Unified workspace conversation direct execution", () => {
             {
               _tag: "TurnCompleted",
               finishReason: "ToolCall",
+            },
+          ],
+          [
+            {
+              _tag: "TextDelta",
+              text: "Wrote unified-hello.txt.",
+            },
+            {
+              _tag: "TurnCompleted",
+              finishReason: "Stop",
             },
           ],
           [

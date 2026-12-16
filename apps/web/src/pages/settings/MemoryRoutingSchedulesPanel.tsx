@@ -22,6 +22,9 @@ import { Input } from "../../components/ui/input.js";
 import { useI18n } from "../../i18n/I18nProvider.js";
 
 const ROUTING_ROLES: ReadonlyArray<ModelRoutingRole> = [
+  "Planner",
+  "Executor",
+  "Dreaming",
   "Planning",
   "Execution",
   "Subagent",
@@ -30,6 +33,9 @@ const ROUTING_ROLES: ReadonlyArray<ModelRoutingRole> = [
 ];
 
 const ROLE_LABELS_ZH: Readonly<Record<ModelRoutingRole, string>> = {
+  Planner: "规划大脑 (Planner)",
+  Executor: "热缓存执行器 (Executor)",
+  Dreaming: "后台记忆整理 (Dreaming)",
   Planning: "方案规划",
   Execution: "代码执行",
   Subagent: "只读子代理",
@@ -38,6 +44,9 @@ const ROLE_LABELS_ZH: Readonly<Record<ModelRoutingRole, string>> = {
 };
 
 const ROLE_LABELS_EN: Readonly<Record<ModelRoutingRole, string>> = {
+  Planner: "Planner (Semantic-CPU)",
+  Executor: "Warm Executor (Semantic-CPU)",
+  Dreaming: "Background Dreaming",
   Planning: "Planning",
   Execution: "Execution",
   Subagent: "Read-only subagent",

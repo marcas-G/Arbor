@@ -73,6 +73,9 @@ export const findPreIntentRequirementImpl = (
         readonly action_revision: number;
         readonly approval_id: string | null;
         readonly approval_route_kind: string | null;
+        readonly approval_action_index: number | null;
+        readonly approval_logical_action_id: string | null;
+        readonly approval_call_ref: string | null;
         readonly approval_state: string | null;
         readonly approval_revision: number | null;
         readonly approval_expires_at: string | null;
@@ -86,6 +89,26 @@ export const findPreIntentRequirementImpl = (
         readonly invocation_exists: number;
         readonly is_open_verifier_execution: number;
       }
+      const approvalJoinCondition = (alias: string) => `(
+        (
+          a.route_kind = 'Executable'
+          AND a.action_kind = 'shell'
+          AND ${alias}.action_index = a.action_index
+          AND ${alias}.logical_action_id = a.logical_action_id
+          AND ${alias}.call_ref = a.call_ref
+        )
+        OR (
+          a.route_kind = 'Control'
+          AND a.action_kind = 'dispatch_executor'
+          AND ${alias}.stable_action_id = 'shell'
+          AND ${alias}.action_index >= 1000
+          AND (${alias}.action_index / 1000) - 1 = a.action_index
+          AND instr(${alias}.logical_action_id, ':ex:') > 1
+          AND substr(${alias}.logical_action_id, 1, instr(${alias}.logical_action_id, ':ex:') - 1) = a.logical_action_id
+          AND instr(${alias}.call_ref, ':ex:') > 1
+          AND substr(${alias}.call_ref, 1, instr(${alias}.call_ref, ':ex:') - 1) = a.call_ref
+        )
+      )`;
       const rows = yield* run(
         sql.unsafe<PreIntentRow>(
           `SELECT e.project_id, e.workspace_id, e.execution_id,
@@ -97,6 +120,9 @@ export const findPreIntentRequirementImpl = (
                 a.action_kind, a.input_hash, a.state AS action_state,
                 a.revision AS action_revision,
                 aa.approval_id, aa.route_kind AS approval_route_kind,
+                aa.action_index AS approval_action_index,
+                aa.logical_action_id AS approval_logical_action_id,
+                aa.call_ref AS approval_call_ref,
                 aa.state AS approval_state, aa.revision AS approval_revision,
                 aa.expires_at AS approval_expires_at,
                 aa.consumed_by AS approval_consumed_by,
@@ -110,9 +136,7 @@ export const findPreIntentRequirementImpl = (
                     AND ax.execution_id = e.execution_id
                     AND ax.logical_step_no = s.logical_step_no
                     AND ax.repair_attempt = s.repair_attempt
-                    AND ax.action_index = a.action_index
-                    AND ax.logical_action_id = a.logical_action_id
-                    AND ax.call_ref = a.call_ref) AS matching_approval_count,
+                    AND ${approvalJoinCondition("ax")}) AS matching_approval_count,
                 CASE WHEN aa.tool_invocation_id IS NOT NULL AND EXISTS(
                   SELECT 1 FROM tool_invocations ti
                    WHERE ti.invocation_id = aa.tool_invocation_id
@@ -133,15 +157,16 @@ export const findPreIntentRequirementImpl = (
             AND aa.workspace_id = e.workspace_id
             AND aa.logical_step_no = a.logical_step_no
             AND aa.repair_attempt = a.repair_attempt
-            AND aa.action_index = a.action_index
-            AND aa.logical_action_id = a.logical_action_id
-            AND aa.call_ref = a.call_ref
+            AND ${approvalJoinCondition("aa")}
           WHERE e.execution_id = ? AND e.project_id = ?
             AND e.workspace_id = ? AND e.settled_at IS NULL
             AND e.stop_requested_at IS NULL
             AND s.state = 'ActionsInProgress'
-            AND a.route_kind = 'Executable' AND a.state = 'Pending'
-            AND a.action_kind = 'shell'
+            AND a.state = 'Pending'
+            AND (
+              (a.route_kind = 'Executable' AND a.action_kind = 'shell')
+              OR (a.route_kind = 'Control' AND a.action_kind = 'dispatch_executor')
+            )
           ORDER BY aa.approval_id`,
           [input.executionId, input.projectId, input.workspaceId],
         ),
@@ -168,18 +193,26 @@ export const findPreIntentRequirementImpl = (
       ) {
         return Option.none();
       }
+      const isWarmExecutorParent =
+        row.action_route_kind === "Control" &&
+        row.action_kind === "dispatch_executor";
       if (
         row.approval_route_kind !== "Executable" ||
         row.approval_binding_proven !== 1 ||
         row.approval_revision === null ||
         !Number.isSafeInteger(row.approval_revision) ||
         row.approval_revision < 0 ||
+        row.approval_action_index === null ||
+        row.approval_logical_action_id === null ||
+        row.approval_call_ref === null ||
         row.approval_tool_invocation_id === null ||
-        row.approval_tool_name !== row.action_kind ||
+        row.approval_tool_name !== "shell" ||
+        (!isWarmExecutorParent && row.approval_tool_name !== row.action_kind) ||
         row.approval_tool_version === null ||
         row.approval_tool_version.length === 0 ||
         row.approval_arguments_json === null ||
-        sha256Hex(row.approval_arguments_json) !== row.input_hash ||
+        (!isWarmExecutorParent &&
+          sha256Hex(row.approval_arguments_json) !== row.input_hash) ||
         row.invocation_exists !== 0
       ) {
         return yield* failCorrupt(
@@ -200,7 +233,11 @@ export const findPreIntentRequirementImpl = (
       let inputHash: Sha256;
       try {
         providerTurnId = parse(ProviderTurnId)(row.provider_turn_id);
-        inputHash = parse(Sha256)(row.input_hash);
+        inputHash = parse(Sha256)(
+          isWarmExecutorParent
+            ? sha256Hex(row.approval_arguments_json)
+            : row.input_hash,
+        );
       } catch {
         return yield* failCorrupt(
           "pre-intent P3 source contains malformed ProviderTurn or input hash",
@@ -223,8 +260,9 @@ export const findPreIntentRequirementImpl = (
         !Number.isSafeInteger(row.action_revision) ||
         row.action_revision < 0 ||
         row.action_state !== "Pending" ||
-        row.action_route_kind !== "Executable" ||
-        row.action_kind !== "shell" ||
+        (!isWarmExecutorParent &&
+          (row.action_route_kind !== "Executable" ||
+            row.action_kind !== "shell")) ||
         row.approval_expires_at === null ||
         !isIsoTimestamp(row.approval_expires_at)
       ) {
@@ -243,12 +281,12 @@ export const findPreIntentRequirementImpl = (
         providerTurnId,
         logicalStepNo: row.logical_step_no,
         repairAttempt: row.repair_attempt,
-        logicalActionId: row.logical_action_id,
-        actionIndex: row.action_index,
-        callRef: row.call_ref,
+        logicalActionId: row.approval_logical_action_id,
+        actionIndex: row.approval_action_index,
+        callRef: row.approval_call_ref,
         actionRevision: row.action_revision,
         inputHash,
-        toolName: row.action_kind,
+        toolName: row.approval_tool_name,
         toolVersion: row.approval_tool_version,
         approvalId: row.approval_id,
         approvalState: "Pending" as const,
@@ -293,6 +331,19 @@ export const comparePreIntentSourceImpl =
           readonly settled_at: string | null;
           readonly stop_requested_at: string | null;
         }
+        const exLogicalIdx = expected.logicalActionId.indexOf(":ex:");
+        const exCallIdx = expected.callRef.indexOf(":ex:");
+        const isWarmExecutorChild =
+          expected.actionIndex >= 1000 && exLogicalIdx > 0 && exCallIdx > 0;
+        const stepActionIndex = isWarmExecutorChild
+          ? Math.floor(expected.actionIndex / 1000) - 1
+          : expected.actionIndex;
+        const stepLogicalActionId = isWarmExecutorChild
+          ? expected.logicalActionId.slice(0, exLogicalIdx)
+          : expected.logicalActionId;
+        const stepCallRef = isWarmExecutorChild
+          ? expected.callRef.slice(0, exCallIdx)
+          : expected.callRef;
         const actionRows = yield* run(
           sql.unsafe<ActionSourceRow>(
             `SELECT e.project_id, e.workspace_id, e.episode_revision,
@@ -321,7 +372,7 @@ export const comparePreIntentSourceImpl =
             [
               expected.logicalStepNo,
               expected.repairAttempt,
-              expected.actionIndex,
+              stepActionIndex,
               expected.executionId,
             ],
           ),
@@ -345,25 +396,29 @@ export const comparePreIntentSourceImpl =
             "P3 Action source has a malformed EpisodeBinding",
           );
         }
+        const actionRouteAndKindMatch = isWarmExecutorChild
+          ? action.route_kind === "Control" &&
+            action.action_kind === "dispatch_executor"
+          : action.route_kind === "Executable" &&
+            action.action_kind === expected.toolName &&
+            action.input_hash === expected.inputHash;
         if (
           action.project_id !== expected.projectId ||
           action.workspace_id !== expected.workspaceId ||
           action.episode_revision !== expected.expectedEpisodeRevision ||
           encodeExecutionEpisodeBinding(episodeBinding) !==
             encodeExecutionEpisodeBinding(expected.episodeBinding) ||
-          action.action_index !== expected.actionIndex ||
-          action.logical_action_id !== expected.logicalActionId ||
-          action.call_ref !== expected.callRef ||
-          action.route_kind !== "Executable" ||
-          action.action_kind !== expected.toolName ||
-          action.input_hash !== expected.inputHash ||
+          action.action_index !== stepActionIndex ||
+          action.logical_action_id !== stepLogicalActionId ||
+          action.call_ref !== stepCallRef ||
+          !actionRouteAndKindMatch ||
           action.revision !== expected.actionRevision ||
           action.state !== "Pending" ||
           action.step_provider_turn_id !== expected.providerTurnId ||
           action.step_logical_step_no !== expected.logicalStepNo ||
           action.step_repair_attempt !== expected.repairAttempt ||
           action.step_state !== "ActionsInProgress" ||
-          action.next_action_index !== expected.actionIndex ||
+          action.next_action_index !== stepActionIndex ||
           action.settled_at !== null ||
           action.stop_requested_at !== null
         ) {

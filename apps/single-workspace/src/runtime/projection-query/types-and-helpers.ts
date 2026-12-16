@@ -543,6 +543,44 @@ export const approvedToolHashFromManifest = (input: {
   }
 };
 
+export const hasDispatchExecutorControlRouteInManifest = (input: {
+  readonly manifestJson: string;
+  readonly providerTurnId: string;
+  readonly executionId: string;
+  readonly logicalStepNo: number;
+  readonly repairAttempt: number;
+}): boolean => {
+  try {
+    const manifest = JSON.parse(input.manifestJson) as {
+      readonly providerTurnId?: unknown;
+      readonly executionId?: unknown;
+      readonly logicalStepNo?: unknown;
+      readonly repairAttempt?: unknown;
+      readonly toolRoutes?: unknown;
+    };
+    if (
+      manifest.providerTurnId !== input.providerTurnId ||
+      manifest.executionId !== input.executionId ||
+      manifest.logicalStepNo !== input.logicalStepNo ||
+      manifest.repairAttempt !== input.repairAttempt ||
+      !Array.isArray(manifest.toolRoutes)
+    ) {
+      return false;
+    }
+    return manifest.toolRoutes.some(
+      (route) =>
+        typeof route === "object" &&
+        route !== null &&
+        "name" in route &&
+        "route" in route &&
+        route.name === "dispatch_executor" &&
+        route.route === "Control",
+    );
+  } catch {
+    return false;
+  }
+};
+
 export const isCanonicalUtcTimestamp = (value: string): boolean => {
   const millis = Date.parse(value);
   return Number.isFinite(millis) && new Date(millis).toISOString() === value;

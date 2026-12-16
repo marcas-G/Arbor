@@ -243,11 +243,10 @@ export const verifyLiveLeaseContentionAndSettlement = async (input: {
     45_000,
   );
   expect(schedulerSkip?.pid).not.toBe(oldAcquired.pid);
-  expect(
-    fixture.providerCalls.filter((call) =>
-      JSON.stringify(call.messages).includes(steerMarker),
-    ),
-  ).toHaveLength(1);
+  const steerCallsBeforeContention = fixture.providerCalls.filter((call) =>
+    JSON.stringify(call.messages).includes(steerMarker),
+  ).length;
+  expect(steerCallsBeforeContention).toBe(2);
   expect(executionRows(fixture.databaseFile, executionId).invocations).toEqual([
     expect.objectContaining({
       invocation_id: effectEvent.invocationId,
@@ -287,7 +286,7 @@ export const verifyLiveLeaseContentionAndSettlement = async (input: {
     fixture.providerCalls.filter((call) =>
       JSON.stringify(call.messages).includes(steerMarker),
     ),
-  ).toHaveLength(1);
+  ).toHaveLength(steerCallsBeforeContention);
   expect(
     events.some(
       (event) =>
@@ -346,8 +345,8 @@ export const verifyLiveLeaseContentionAndSettlement = async (input: {
   });
   expect(settled.execution?.settled_at).not.toBeNull();
   expect(settled.lease?.generation).toBe(oldAcquired.fencingGeneration);
-  expect(settled.providerTurnCount).toBe(2);
-  expect(settled.providerAttempts).toHaveLength(2);
+  expect(settled.providerTurnCount).toBe(4);
+  expect(settled.providerAttempts).toHaveLength(4);
   expect(
     new Set(settled.providerAttempts.map((attempt) => attempt.provider_turn_id))
       .size,

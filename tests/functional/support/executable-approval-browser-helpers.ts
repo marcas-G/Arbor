@@ -130,6 +130,31 @@ export interface BrowserDiagnosticContext {
   readonly approveCommand?: Readonly<Record<string, unknown>>;
 }
 
+export const resolveBrowserStepActionKey = (approval: {
+  readonly action_index: number;
+  readonly logical_action_id: string;
+  readonly call_ref: string;
+}): {
+  readonly actionIndex: number;
+  readonly logicalActionId: string;
+  readonly callRef: string;
+} => {
+  const exLogicalIdx = approval.logical_action_id.indexOf(":ex:");
+  const exCallIdx = approval.call_ref.indexOf(":ex:");
+  if (approval.action_index >= 1000 && exLogicalIdx > 0 && exCallIdx > 0) {
+    return {
+      actionIndex: Math.floor(approval.action_index / 1000) - 1,
+      logicalActionId: approval.logical_action_id.slice(0, exLogicalIdx),
+      callRef: approval.call_ref.slice(0, exCallIdx),
+    };
+  }
+  return {
+    actionIndex: approval.action_index,
+    logicalActionId: approval.logical_action_id,
+    callRef: approval.call_ref,
+  };
+};
+
 export const readBrowserFailureSnapshot = (
   databaseFile: string,
   workspaceDirectory: string,
@@ -200,8 +225,12 @@ export const readBrowserFailureSnapshot = (
           ORDER BY logical_step_no, repair_attempt`,
       )
       .all(context.executionId);
-    const action =
+    const stepActionKey =
       actionIdentity === undefined
+        ? undefined
+        : resolveBrowserStepActionKey(actionIdentity);
+    const action =
+      actionIdentity === undefined || stepActionKey === undefined
         ? undefined
         : db
             .prepare(
@@ -218,9 +247,9 @@ export const readBrowserFailureSnapshot = (
               actionIdentity.execution_id,
               actionIdentity.logical_step_no,
               actionIdentity.repair_attempt,
-              actionIdentity.action_index,
-              actionIdentity.logical_action_id,
-              actionIdentity.call_ref,
+              stepActionKey.actionIndex,
+              stepActionKey.logicalActionId,
+              stepActionKey.callRef,
             );
     const invocations = db
       .prepare(
@@ -264,7 +293,7 @@ export const readBrowserFailureSnapshot = (
             .prepare(
               `SELECT sequence, source_kind, source_ref, payload_json
                  FROM session_entries
-                WHERE session_id = ? AND item_type = 'ToolResult'
+                WHERE session_id = ? AND item_type IN ('ToolResult', 'ControlResult')
                 ORDER BY sequence`,
             )
             .all(execution.session_id)
@@ -280,7 +309,12 @@ export const readBrowserFailureSnapshot = (
                   string,
                   unknown
                 >;
-                if (payload.callRef !== actionIdentity?.call_ref) return [];
+                if (
+                  payload.callRef !== actionIdentity?.call_ref &&
+                  payload.callRef !== stepActionKey?.callRef
+                ) {
+                  return [];
+                }
                 return [
                   {
                     sequence: entry.sequence,
@@ -453,7 +487,31 @@ export const startQueueApproval = async (
               },
             };
       }
-      if (tools.has("shell") && context.includes(marker)) {
+      if (
+        tools.has("dispatch_executor") &&
+        tools.has("claim_completion") &&
+        context.includes(marker)
+      ) {
+        if (shellRequested) {
+          return {
+            _tag: "Text",
+            text: `Executable action resolved for ${marker}`,
+          };
+        }
+        return {
+          _tag: "ToolCall",
+          name: "dispatch_executor",
+          arguments: {
+            mode: "WarmMain",
+            goal: `Move proof.txt for ${marker}.`,
+          },
+        };
+      }
+      if (
+        tools.has("shell") &&
+        !tools.has("dispatch_executor") &&
+        context.includes(marker)
+      ) {
         if (shellRequested) {
           return {
             _tag: "Text",
@@ -589,13 +647,14 @@ export const assertApprovedBrowserExecutionResumed = async (input: {
     state: "Consumed",
     consumed_by: expect.any(String),
   });
+  const expectedStepAction = resolveBrowserStepActionKey(completedApproval);
   expect(completedSnapshot.action).toMatchObject({
     state: "Applied",
     logical_step_no: completedApproval.logical_step_no,
     repair_attempt: completedApproval.repair_attempt,
-    action_index: completedApproval.action_index,
-    logical_action_id: completedApproval.logical_action_id,
-    call_ref: completedApproval.call_ref,
+    action_index: expectedStepAction.actionIndex,
+    logical_action_id: expectedStepAction.logicalActionId,
+    call_ref: expectedStepAction.callRef,
   });
   expect(completedStep?.provider_turn_id).toMatch(/^ptn_/u);
   expect(completedSnapshot.invocations).toHaveLength(1);

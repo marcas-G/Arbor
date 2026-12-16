@@ -748,9 +748,9 @@ describe("production conversation model context", () => {
           { type: "message", role: "assistant", content: priorAssistantAnswer },
           { type: "message", role: "user", content: humanQuestion },
         ]);
-        // Root Human Conversation uses the unified workspace execution tool
-        // surface (admitted read/write/shell tools + bounded controls; network
-        // tools filtered when workspace network is Disabled).
+        // Root Human Conversation uses the Arbor v3.0 pure Planner control
+        // surface (zero raw FS/shell tools; execution routes through
+        // `dispatch_executor` to the Warm Semantic Executor).
         const toolNames = (
           (observedRequest?.tools ?? []) as Array<{
             name?: string;
@@ -762,25 +762,14 @@ describe("production conversation model context", () => {
         expect(toolNames).toEqual([
           "ask_question",
           "assign_work",
-          "code_intelligence",
-          "delete",
-          "edit",
-          "glob",
-          "grep",
-          "list",
+          "dispatch_executor",
           "list_workspaces",
-          "load_skill",
-          "memory_read",
-          "memory_write",
-          "move",
-          "multi_edit",
-          "patch",
+          "mem",
           "propose_workspace",
-          "read",
-          "read_artifact",
           "read_workspace",
           "spawn_agent",
-          "write",
+          "wait_external",
+          "workspace_memory_read",
         ]);
         expect(result.message).toEqual({
           state: "Answered",
