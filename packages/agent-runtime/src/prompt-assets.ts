@@ -72,12 +72,12 @@ export const GENERIC_INSTRUCTION_ASSETS = {
     1,
   ),
   codingCraft: asset(
-    "prompt:work-execution:coding-craft:v3",
+    "prompt:work-execution:coding-craft:v4",
     "CodingCraft",
     "coding-craft",
     "A4",
-    "## Engineering & Delegation Craft\n- Read files (`read`/`grep`/`glob`/`code_intelligence`) before editing; never guess unread code.\n- Prefer structured tools (`read`, `edit`, `multi_edit`, `patch`, `grep`, `glob`) over shell `cat`/`sed`/`awk`.\n- Use `spawn_agent` for parallel read-only research, execute single-module work directly here, and use `propose_workspace` with clean path globs in `includes`/`excludes` and `initialPrompt` following Rule of 3–5 at L0 (blueprint first, never 1–2 catch-alls or 10+ flat leaves) and ADaPT on-demand 2–4 child subdivision at L1+.\n- Run targeted checks after edits before `claim_completion`, and keep summaries concise and grounded in observed output.",
-    3,
+    "## Engineering & Delegation Craft\n- Read files (`read`/`grep`/`glob`/`code_intelligence`) before editing; never guess unread code.\n- Batch independent read-only calls (`read`, `grep`, `glob`, `list`) in parallel in a single turn, and pass `startLine`/`endLine` around `grep` matches for large files instead of reading whole files repeatedly.\n- Prefer structured tools (`read`, `edit`, `multi_edit`, `patch`, `grep`, `glob`) over shell `cat`/`sed`/`awk`.\n- Transition promptly from exploration to concrete edits once target files and behavior are understood; keep per-turn reasoning concise and verify incrementally with targeted checks.\n- Use `spawn_agent` for parallel read-only research, execute single-module work directly here, and use `propose_workspace` with clean path globs in `includes`/`excludes` and `initialPrompt` following Rule of 3–5 at L0 (blueprint first, never 1–2 catch-alls or 10+ flat leaves) and ADaPT on-demand 2–4 child subdivision at L1+.\n- Run targeted checks after edits before `claim_completion`, and keep summaries concise and grounded in observed output.",
+    4,
   ),
   planModeProtocol: asset(
     "prompt:workspace:plan-mode-protocol:v1",

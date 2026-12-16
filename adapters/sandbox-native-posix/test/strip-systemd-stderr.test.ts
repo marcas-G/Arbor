@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { stripSystemdSupervisorStderr } from "../src/index.js";
+import {
+  isSystemdLaunchError,
+  stripSystemdSupervisorStderr,
+} from "../src/index.js";
 
 describe("stripSystemdSupervisorStderr (P0-4)", () => {
   it("completely strips real Linux systemd 255 supervisor lines on success", () => {
@@ -65,5 +68,67 @@ describe("stripSystemdSupervisorStderr (P0-4)", () => {
 
   it("returns empty string for empty input", () => {
     expect(stripSystemdSupervisorStderr("")).toBe("");
+  });
+});
+
+describe("isSystemdLaunchError", () => {
+  it("does not misclassify systemd RuntimeMaxSec timeouts with non-numeric error codes as launch errors", () => {
+    expect(
+      isSystemdLaunchError({
+        error: Object.assign(new Error("Command failed"), {
+          code: null,
+          signal: "SIGTERM",
+        }),
+        effectiveTimedOut: true,
+        aborted: false,
+        truncated: false,
+      }),
+    ).toBe(false);
+  });
+
+  it("ignores normal numeric exit codes, aborts, truncations, and null errors", () => {
+    expect(
+      isSystemdLaunchError({
+        error: null,
+        effectiveTimedOut: false,
+        aborted: false,
+        truncated: false,
+      }),
+    ).toBe(false);
+    expect(
+      isSystemdLaunchError({
+        error: { code: 1 },
+        effectiveTimedOut: false,
+        aborted: false,
+        truncated: false,
+      }),
+    ).toBe(false);
+    expect(
+      isSystemdLaunchError({
+        error: { code: "SIGTERM" },
+        effectiveTimedOut: false,
+        aborted: true,
+        truncated: false,
+      }),
+    ).toBe(false);
+    expect(
+      isSystemdLaunchError({
+        error: { code: "ERR_CHILD_PROCESS_STDIO_MAXBUFFER" },
+        effectiveTimedOut: false,
+        aborted: false,
+        truncated: true,
+      }),
+    ).toBe(false);
+  });
+
+  it("flags genuine non-timeout supervisor spawn failures", () => {
+    expect(
+      isSystemdLaunchError({
+        error: Object.assign(new Error("spawn ENOENT"), { code: "ENOENT" }),
+        effectiveTimedOut: false,
+        aborted: false,
+        truncated: false,
+      }),
+    ).toBe(true);
   });
 });

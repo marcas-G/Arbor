@@ -23,6 +23,7 @@ import type {
   ExecutionDriverError,
   PortableInputItem,
   ProviderRunInput,
+  ReasoningEffortLevel,
 } from "@arbor/ports";
 import { Effect, type Option } from "effect";
 import {
@@ -133,6 +134,28 @@ type PreparationResult =
 
 /** Assemble canonical instructions and decision context, resume any pinned
  * compaction, then prepare the exact Provider request. No inference is admitted here. */
+/** When a previous attempt exhausted `max_output_tokens` (e.g. reasoning spiral
+ * or truncated tool JSON), step down reasoning effort to `"low"` for the repair
+ * turn so the model immediately emits a concrete tool call or final response. */
+export const resolveRepairReasoningEffort = (
+  base: ReasoningEffortLevel | undefined,
+  repairAttempt: number,
+  repairFragments: ReadonlyArray<InstructionFragment>,
+): ReasoningEffortLevel | undefined => {
+  if (
+    repairAttempt <= 0 ||
+    !repairFragments.some((fragment) =>
+      /max_output_tokens/iu.test(fragment.contentRef),
+    )
+  ) {
+    return base;
+  }
+  if (base === "none" || base === "low") {
+    return base;
+  }
+  return "low";
+};
+
 export const prepareTurnForDecision = (
   dependencies: PreparationDependencies,
   phase: {
@@ -380,7 +403,7 @@ export const prepareTurnForDecision = (
       options.loadProjectInstructions !== undefined
         ? yield* options.loadProjectInstructions(input.execution.workspaceId)
         : [];
-    const reasoningEffort =
+    const baseReasoningEffort =
       phase.conversation.reasoningEffort ??
       (yield* resolveExecutionReasoningEffort({
         execution: input.execution,
@@ -389,6 +412,11 @@ export const prepareTurnForDecision = (
           ? {}
           : { journal: dependencies.journal }),
       }));
+    const reasoningEffort = resolveRepairReasoningEffort(
+      baseReasoningEffort,
+      phase.repairAttempt,
+      repairFragments,
+    );
     const prepared = yield* Effect.match(
       modelContext.prepareTurn({
         executionId: input.execution.executionId,

@@ -258,7 +258,11 @@ export const decodeTurn = (
   }
 
   if (text.length === 0 && toolInvocations.length === 0) {
-    return violation("turn produced neither text nor a tool invocation");
+    return finishReason === "MaxOutputTokens"
+      ? violation(
+          "turn exhausted max_output_tokens during reasoning without emitting a tool call or response; keep reasoning brief and immediately emit a concrete tool call or final reply",
+        )
+      : violation("turn produced neither text nor a tool invocation");
   }
 
   return {
