@@ -26,7 +26,8 @@ export type MigrationBoundaryVersion =
   | 56
   | 57
   | 58
-  | 59;
+  | 59
+  | 60;
 
 export type PostMaintenanceMigrationVersion = Exclude<
   MigrationBoundaryVersion,
@@ -36,11 +37,12 @@ export type PostMaintenanceMigrationVersion = Exclude<
 export const POST_MAINTENANCE_VERSIONS: ReadonlyArray<PostMaintenanceMigrationVersion> =
   [
     40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58,
-    59,
+    59, 60,
   ];
 
 export const SUPPORTED_SOURCE_VERSIONS: ReadonlyArray<number> = [
   36, 37, 38, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59,
+  60,
 ];
 
 export interface SchemaUpgradeArguments {
@@ -78,7 +80,7 @@ export interface SchemaUpgradeTestHooks {
   ) => void;
   readonly afterDatabaseCommit?: (version: MigrationBoundaryVersion) => void;
   readonly afterLatestVersionNoOpVerification?: (evidence: {
-    readonly userVersion: 59;
+    readonly userVersion: 60;
     readonly reopenedReadOnly: true;
   }) => void;
   readonly beforeMaintenancePermitAcquire?: () => void;

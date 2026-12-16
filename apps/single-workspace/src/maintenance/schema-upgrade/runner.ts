@@ -47,7 +47,7 @@ import {
   validatePathSet,
 } from "./paths-and-source.js";
 import {
-  verifyFinalSchema59Invariants,
+  verifyFinalSchema60Invariants,
   verifyReadOnlyNoOpTarget,
 } from "./post-checks.js";
 import { resolvePreviewPlan } from "./preview.js";
@@ -140,7 +140,7 @@ const applyPrimaryMigrationTransaction = (
         );
       }
       yield* primary.unsafe(`PRAGMA user_version = ${version}`);
-      if (version >= 49 && version <= 59) {
+      if (version >= 49 && version <= 60) {
         const violations = yield* primary.unsafe("PRAGMA foreign_key_check");
         if (violations.length > 0)
           throw new SchemaUpgradeRefusal(
@@ -166,9 +166,9 @@ const runPostMaintenanceMigrations = (
         "PRAGMA user_version",
       ))[0]?.user_version,
     );
-    if (startingVersion < 39 || startingVersion > 59)
+    if (startingVersion < 39 || startingVersion > 60)
       throw new SchemaUpgradeRefusal(
-        `schema suffix 40–59 expected version 39–59, found ${startingVersion}`,
+        `schema suffix 40–60 expected version 39–60, found ${startingVersion}`,
       );
     for (const version of POST_MAINTENANCE_VERSIONS) {
       const currentRows = yield* primary.unsafe<{ user_version: number }>(
@@ -226,7 +226,7 @@ const runPostMaintenanceMigrations = (
         );
       }
       hooks.afterDatabaseCommit?.(version);
-      if (version >= 53 && version <= 59) {
+      if (version >= 53 && version <= 60) {
         const expectedSchemaSignature = PINNED_SCHEMA_SIGNATURES[version] ?? "";
         const actualSchemaSignature = sqliteSchemaSignature(targetPath);
         if (actualSchemaSignature !== expectedSchemaSignature) {
@@ -259,7 +259,7 @@ const runPostMaintenanceMigrations = (
         assertSourceUnchanged(source);
       }
     }
-    yield* verifyFinalSchema59Invariants(primary, manifest, targetPath, source);
+    yield* verifyFinalSchema60Invariants(primary, manifest, targetPath, source);
     return manifest;
   });
 
@@ -385,7 +385,7 @@ const runMaintenanceAndMigrations = async (
     validateDescriptorPin(id);
     return pinnedDescriptorHash(id);
   });
-  if (previewVersion > 59) {
+  if (previewVersion > 60) {
     throw new SchemaUpgradeRefusal(
       `offline schema version ${previewVersion} is unsupported`,
     );
@@ -457,7 +457,7 @@ const runMaintenanceAndMigrations = async (
           );
         },
         {
-          expectedLatestSchemaVersion: 59,
+          expectedLatestSchemaVersion: 60,
           reportMustAlreadyExist,
           onPhase: (phase) => {
             failurePhase = phase;

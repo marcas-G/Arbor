@@ -161,24 +161,24 @@ describe("Wave 5 backup manager, user DB migrator, and maintenance service", () 
     expect(restored.invalidatedLeases).toBe(0);
   }, 120_000);
 
-  it("auto-backs up v1.0.0 DB before v1.0.1 upgrade and aborts losslessly on mid-migration failure", async () => {
-    const dir = makeScratchDir("upgrade-v101");
+  it("auto-backs up v3.0.0 DB before next upgrade and aborts losslessly on mid-migration failure", async () => {
+    const dir = makeScratchDir("upgrade-v301");
     const dbFile = join(dir, "arbor.db");
     await migrateUserDatabase({
       databaseFile: dbFile,
       reportDatabaseFile: join(dir, "p39-report.db"),
     });
 
-    const v60Migration = {
-      id: 60,
-      name: "v1_0_1_notes_table",
-      requiresUserVersion: 59,
-      sql: "CREATE TABLE v101_notes (id TEXT PRIMARY KEY, body TEXT NOT NULL);",
-    };
-    const v61FailingMigration = {
+    const v61Migration = {
       id: 61,
-      name: "v1_0_1_broken_step",
+      name: "v3_0_1_notes_table",
       requiresUserVersion: 60,
+      sql: "CREATE TABLE v301_notes (id TEXT PRIMARY KEY, body TEXT NOT NULL);",
+    };
+    const v62FailingMigration = {
+      id: 62,
+      name: "v3_0_1_broken_step",
+      requiresUserVersion: 61,
       sql: "INVALID SQL SYNTAX THAT MUST ABORT;",
     };
 
@@ -187,9 +187,9 @@ describe("Wave 5 backup manager, user DB migrator, and maintenance service", () 
     try {
       await migrateUserDatabase({
         databaseFile: dbFile,
-        migrations: [...CURRENT_MIGRATIONS, v60Migration, v61FailingMigration],
-        targetSchemaVersion: 61,
-        targetReleaseVersion: "1.0.1",
+        migrations: [...CURRENT_MIGRATIONS, v61Migration, v62FailingMigration],
+        targetSchemaVersion: 62,
+        targetReleaseVersion: "3.0.1",
       });
     } catch (error) {
       caught = error;
@@ -209,20 +209,20 @@ describe("Wave 5 backup manager, user DB migrator, and maintenance service", () 
     // Verified auto backup remains intact
     expect(() =>
       verifyManagedBackup(preservedBackupDir, {
-        expectedSchemaVersion: 59,
+        expectedSchemaVersion: 60,
       }),
     ).not.toThrow();
 
-    // Now perform a valid 59 -> 60 upgrade
+    // Now perform a valid 60 -> 61 upgrade
     const upgraded = await migrateUserDatabase({
       databaseFile: dbFile,
-      migrations: [...CURRENT_MIGRATIONS, v60Migration],
-      targetSchemaVersion: 60,
-      targetReleaseVersion: "1.0.1",
+      migrations: [...CURRENT_MIGRATIONS, v61Migration],
+      targetSchemaVersion: 61,
+      targetReleaseVersion: "3.0.1",
     });
     expect(upgraded.status).toBe("migrated");
-    expect(upgraded.fromVersion).toBe(59);
-    expect(upgraded.schemaVersion).toBe(60);
+    expect(upgraded.fromVersion).toBe(60);
+    expect(upgraded.schemaVersion).toBe(61);
     expect(upgraded.backupId).toBeDefined();
 
     const postDb = new DatabaseSync(dbFile, { readOnly: true });
@@ -233,13 +233,60 @@ describe("Wave 5 backup manager, user DB migrator, and maintenance service", () 
             user_version: number;
           }
         ).user_version,
-      ).toBe(60);
+      ).toBe(61);
       const table = postDb
         .prepare(
-          "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'v101_notes'",
+          "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'v301_notes'",
         )
         .get();
-      expect(table).toEqual({ name: "v101_notes" });
+      expect(table).toEqual({ name: "v301_notes" });
+    } finally {
+      postDb.close();
+    }
+  }, 60_000);
+
+  it("auto-backs up a public Schema 59 (v1.0.0) database and migrates cleanly to Schema 60 (v3.0.0)", async () => {
+    const dir = makeScratchDir("upgrade-59-to-60");
+    const dbFile = join(dir, "arbor.db");
+    const init59 = await migrateUserDatabase({
+      databaseFile: dbFile,
+      reportDatabaseFile: join(dir, "p39-report.db"),
+      migrations: CURRENT_MIGRATIONS.filter((m) => m.id <= 59),
+      targetSchemaVersion: 59,
+      targetReleaseVersion: "1.0.0",
+    });
+    expect(init59.status).toBe("initialized");
+    expect(init59.schemaVersion).toBe(59);
+
+    const upgraded = await migrateUserDatabase({
+      databaseFile: dbFile,
+      targetSchemaVersion: 60,
+      targetReleaseVersion: "3.0.0",
+    });
+    expect(upgraded.status).toBe("migrated");
+    expect(upgraded.fromVersion).toBe(59);
+    expect(upgraded.schemaVersion).toBe(60);
+    expect(upgraded.backupId).toBeDefined();
+    if (upgraded.backupDirectory !== undefined) {
+      expect(() =>
+        verifyManagedBackup(upgraded.backupDirectory as string, {
+          expectedSchemaVersion: 59,
+        }),
+      ).not.toThrow();
+    }
+
+    const postDb = new DatabaseSync(dbFile, { readOnly: true });
+    try {
+      const cpuTables = postDb
+        .prepare(
+          `SELECT name FROM sqlite_master WHERE type = 'table' AND name IN (
+             'cpu_runs','cpu_packets','cpu_instruction_intents','cpu_registers',
+             'cpu_working_notes','cpu_blob_pins','cpu_irq_queue','workspace_dream_runs'
+           ) ORDER BY name`,
+        )
+        .all();
+      expect(cpuTables).toHaveLength(8);
+      expect(postDb.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
     } finally {
       postDb.close();
     }
@@ -257,11 +304,11 @@ describe("Wave 5 backup manager, user DB migrator, and maintenance service", () 
     const migrationsWithHooks = [
       ...CURRENT_MIGRATIONS,
       {
-        id: 60,
-        name: "synthetic_v1_1_fk_and_onapply",
-        requiresUserVersion: 59,
+        id: 61,
+        name: "synthetic_v3_1_fk_and_onapply",
+        requiresUserVersion: 60,
         foreignKeysOff: true,
-        sql: "CREATE TABLE v110_hook_audit (id TEXT PRIMARY KEY, captured_at TEXT NOT NULL);",
+        sql: "CREATE TABLE v310_hook_audit (id TEXT PRIMARY KEY, captured_at TEXT NOT NULL);",
         onApply: (sql: unknown, context?: { readonly capturedAt?: string }) =>
           Effect.gen(function* () {
             onApplyCapturedAt = context?.capturedAt;
@@ -272,7 +319,7 @@ describe("Wave 5 backup manager, user DB migrator, and maintenance service", () 
               ) => Effect.Effect<ReadonlyArray<unknown>, never>;
             };
             yield* client.unsafe(
-              `INSERT INTO v110_hook_audit (id, captured_at) VALUES ('row-1', '${context?.capturedAt ?? "missing"}')`,
+              `INSERT INTO v310_hook_audit (id, captured_at) VALUES ('row-1', '${context?.capturedAt ?? "missing"}')`,
             );
           }),
       },
@@ -281,20 +328,20 @@ describe("Wave 5 backup manager, user DB migrator, and maintenance service", () 
     const result = await migrateUserDatabase({
       databaseFile: dbFile,
       migrations: migrationsWithHooks,
-      targetSchemaVersion: 60,
-      targetReleaseVersion: "1.1.0",
+      targetSchemaVersion: 61,
+      targetReleaseVersion: "3.1.0",
       now: () => "2026-12-02T00:00:00.000Z",
     });
 
     expect(result.status).toBe("migrated");
-    expect(result.schemaVersion).toBe(60);
+    expect(result.schemaVersion).toBe(61);
     expect(onApplyCapturedAt).toBe("2026-12-02T00:00:00.000Z");
 
     const postDb = new DatabaseSync(dbFile, { readOnly: true });
     try {
       const row = postDb
         .prepare(
-          "SELECT id, captured_at FROM v110_hook_audit WHERE id = 'row-1'",
+          "SELECT id, captured_at FROM v310_hook_audit WHERE id = 'row-1'",
         )
         .get() as { id: string; captured_at: string } | undefined;
       expect(row).toEqual({
@@ -318,9 +365,9 @@ describe("Wave 5 backup manager, user DB migrator, and maintenance service", () 
     await expect(
       migrateUserDatabase({
         databaseFile: dbFile,
-        targetSchemaVersion: 60,
+        targetSchemaVersion: 61,
         migrations: CURRENT_MIGRATIONS,
-        targetReleaseVersion: "1.0.1",
+        targetReleaseVersion: "3.0.1",
       }),
     ).rejects.toMatchObject({
       name: "UserDbMigrationError",

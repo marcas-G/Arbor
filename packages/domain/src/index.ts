@@ -32,6 +32,7 @@ export * from "./sandbox-policy-result-v3.js";
 export * from "./sandbox-policy-types.js";
 export * from "./sandbox-qualification-manifest-v2.js";
 export * from "./scheduler.js";
+export * from "./semantic-cpu/index.js";
 export * from "./session.js";
 export * from "./snapshot-identity.js";
 export * from "./verification.js";

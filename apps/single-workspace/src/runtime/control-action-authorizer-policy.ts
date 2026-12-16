@@ -28,6 +28,10 @@ export const stableIdOfAction = (action: AgentAction): string =>
     MergeChild: "core.control.merge-child",
     Escalate: "core.control.escalate",
     AskQuestion: "core.control.ask-question",
+    DispatchExecutor: "core.control.dispatch-executor",
+    WorkingNoteMem: "core.control.mem",
+    WorkspaceMemoryRead: "core.control.workspace-memory-read",
+    WaitExternal: "core.control.wait-external",
   })[action._tag];
 
 export const targetOfAction = (
@@ -140,6 +144,10 @@ export const intrinsicControlActions = new Set<AgentAction["_tag"]>([
   "Deliver",
   "ProposeChildWorkspace",
   "AskQuestion",
+  "DispatchExecutor",
+  "WorkingNoteMem",
+  "WorkspaceMemoryRead",
+  "WaitExternal",
 ]);
 
 export type ControlApprovalMode = "Deny" | "Ask" | "AllowWithinGrant";

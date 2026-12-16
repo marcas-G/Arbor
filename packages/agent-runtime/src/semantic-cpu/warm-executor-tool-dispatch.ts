@@ -1,0 +1,479 @@
+import {
+  type EffectiveFileChange,
+  type ExecutorHandoffReport,
+  INLINE_MAX_BYTES,
+  recordWarmFileMutation,
+  recordWarmFileRead,
+  type VerifiedFactEntry,
+  type WarmDCacheState,
+} from "@arbor/domain";
+import { previewPayloadBytes } from "@arbor/model-context";
+import {
+  type AssertionCheckerPortService,
+  type BlobStoreError,
+  type PortableInputItem,
+  type SemanticCpuStoreError,
+  sha256Hex,
+  type TransactionScope,
+} from "@arbor/ports";
+import { Effect } from "effect";
+import { enforceExecutorReportGate } from "./register-and-blob.js";
+import { runDeterministicTransform } from "./transform-ops.js";
+import {
+  type ExecuteSemanticStepDependencies,
+  type ExecutorToolExecutionResult,
+  extractTargetPath,
+  MUTATING_FILE_TOOL_NAMES,
+  parseJsonObject,
+  type WarmExecutorToolCall,
+} from "./warm-executor-types.js";
+
+const encoder = new TextEncoder();
+
+export interface WarmStepMutableTrackers {
+  dCache: WarmDCacheState;
+  toolCallsCount: number;
+  failedRetryCount: number;
+  hasErrorChurn: boolean;
+  readonly executorTurns: () => number;
+  readonly effectiveChanges: EffectiveFileChange[];
+  readonly verifiedFacts: VerifiedFactEntry[];
+  readonly failedNotes: string[];
+  readonly blobRefs: Array<{
+    readonly blobId: string;
+    readonly kind: string;
+    readonly label: string;
+  }>;
+}
+
+export type SingleToolDispatchOutcome =
+  | {
+      readonly kind: "Result";
+      readonly item: Extract<
+        PortableInputItem,
+        { readonly _tag: "ToolResult" }
+      >;
+    }
+  | {
+      readonly kind: "ApprovalRequired";
+      readonly approvalId: string;
+      readonly summary: string;
+    }
+  | {
+      readonly kind: "RejectedByHuman";
+      readonly feedback: string;
+    };
+
+export const materializeToolResultItem = <EProvider>(input: {
+  readonly call: WarmExecutorToolCall;
+  readonly output: unknown;
+  readonly kind: string;
+  readonly deps: ExecuteSemanticStepDependencies<EProvider>;
+  readonly blobRefs: WarmStepMutableTrackers["blobRefs"];
+  readonly invalidationMarkers: ReadonlyArray<string>;
+}): Effect.Effect<
+  Extract<SingleToolDispatchOutcome, { readonly kind: "Result" }>,
+  BlobStoreError | SemanticCpuStoreError,
+  TransactionScope
+> =>
+  Effect.gen(function* () {
+    const rawText =
+      typeof input.output === "string"
+        ? input.output
+        : JSON.stringify(input.output);
+    const bytes = encoder.encode(rawText);
+    const markers =
+      input.invalidationMarkers.length > 0
+        ? { dCacheInvalidations: input.invalidationMarkers }
+        : {};
+
+    if (bytes.byteLength <= INLINE_MAX_BYTES) {
+      const payload =
+        input.invalidationMarkers.length > 0
+          ? JSON.stringify({ result: input.output, ...markers })
+          : typeof input.output === "string"
+            ? JSON.stringify({ text: input.output })
+            : rawText;
+      return {
+        kind: "Result" as const,
+        item: {
+          _tag: "ToolResult" as const,
+          callRef: input.call.callRef,
+          toolName: input.call.toolName,
+          status: "Succeeded" as const,
+          outputText: payload,
+          observationRef: `exec:${input.call.callRef}`,
+          artifactRefs: [],
+          truncated: false,
+        },
+      };
+    }
+
+    const blobId = yield* input.deps.blobs.put(bytes);
+    if (input.deps.blobPins !== undefined) {
+      yield* input.deps.blobPins.pin({
+        blobId,
+        ownerKind: "REGISTER_SLOT",
+        ownerId: `executor:${input.deps.workspaceId}:${input.call.callRef}`,
+        workspaceId: input.deps.workspaceId,
+        frontierEpoch: input.deps.frontierEpoch,
+        trust: {
+          trustLevel: "UNTRUSTED_DATA",
+          externalTainted:
+            input.call.toolName === "fetch" ||
+            input.call.toolName === "websearch",
+        },
+        createdAt: input.deps.now(),
+      });
+    }
+    input.blobRefs.push({
+      blobId,
+      kind: input.kind,
+      label: `${input.call.toolName}:${input.call.callRef}`,
+    });
+    const preview = previewPayloadBytes({ kind: input.kind, bytes });
+    return {
+      kind: "Result" as const,
+      item: {
+        _tag: "ToolResult" as const,
+        callRef: input.call.callRef,
+        toolName: input.call.toolName,
+        status: "Succeeded" as const,
+        outputText: JSON.stringify({
+          _tag: "BlobRef",
+          blobId,
+          kind: input.kind,
+          sizeBytes: bytes.byteLength,
+          preview,
+          ...markers,
+        }),
+        observationRef: `exec:${input.call.callRef}`,
+        artifactRefs: [blobId],
+        truncated: true,
+      },
+    };
+  });
+
+const handleExternalOutcome = <EProvider>(input: {
+  readonly call: WarmExecutorToolCall;
+  readonly parsedArgs: Record<string, unknown>;
+  readonly outcome: ExecutorToolExecutionResult;
+  readonly isAssertShell: boolean;
+  readonly deps: ExecuteSemanticStepDependencies<EProvider>;
+  readonly trackers: WarmStepMutableTrackers;
+}): Effect.Effect<
+  SingleToolDispatchOutcome,
+  BlobStoreError | SemanticCpuStoreError,
+  TransactionScope
+> =>
+  Effect.gen(function* () {
+    const { call, parsedArgs, outcome, isAssertShell, deps, trackers } = input;
+    if (outcome.status === "ApprovalRequired") {
+      return {
+        kind: "ApprovalRequired" as const,
+        approvalId: outcome.approvalId,
+        summary: outcome.summary,
+      };
+    }
+    if (outcome.status === "RejectedByHuman") {
+      return {
+        kind: "RejectedByHuman" as const,
+        feedback: outcome.feedback,
+      };
+    }
+    if (outcome.status === "Failed") {
+      trackers.failedRetryCount += 1;
+      trackers.hasErrorChurn = true;
+      trackers.failedNotes.push(
+        `${call.toolName} failed: ${outcome.error.slice(0, 140)}`,
+      );
+      return {
+        kind: "Result" as const,
+        item: {
+          _tag: "ToolResult" as const,
+          callRef: call.callRef,
+          toolName: call.toolName,
+          status: "Failed" as const,
+          outputText: JSON.stringify({ error: outcome.error }),
+          observationRef: `exec:${call.callRef}`,
+          artifactRefs: [],
+          truncated: false,
+        },
+      };
+    }
+
+    const invalidationMarkers: string[] = [];
+    if (outcome.readFile !== undefined) {
+      trackers.dCache = recordWarmFileRead(trackers.dCache, {
+        path: outcome.readFile.path,
+        contentHash: outcome.readFile.contentHash,
+        turn: trackers.executorTurns(),
+      });
+    } else if (call.toolName === "read") {
+      const readPath = extractTargetPath(parsedArgs);
+      if (readPath !== null) {
+        const contentText =
+          typeof outcome.output === "string"
+            ? outcome.output
+            : JSON.stringify(outcome.output);
+        trackers.dCache = recordWarmFileRead(trackers.dCache, {
+          path: readPath,
+          contentHash: sha256Hex(contentText),
+          turn: trackers.executorTurns(),
+        });
+      }
+    }
+
+    if (outcome.mutatedFile !== undefined) {
+      trackers.effectiveChanges.push(outcome.mutatedFile);
+      const mut = recordWarmFileMutation(trackers.dCache, {
+        path: outcome.mutatedFile.path,
+        newContentHash: outcome.mutatedFile.contentHash,
+        turn: trackers.executorTurns(),
+      });
+      trackers.dCache = mut.state;
+      if (mut.invalidationMarker !== null) {
+        invalidationMarkers.push(mut.invalidationMarker);
+      }
+    } else if (MUTATING_FILE_TOOL_NAMES.has(call.toolName)) {
+      const mutPath = extractTargetPath(parsedArgs);
+      if (mutPath !== null) {
+        const hash = sha256Hex(
+          `${call.argumentsJson}:${JSON.stringify(outcome.output)}`,
+        );
+        const action: EffectiveFileChange["action"] =
+          call.toolName === "delete"
+            ? "deleted"
+            : call.toolName === "move"
+              ? "moved"
+              : call.toolName === "write"
+                ? "created"
+                : "modified";
+        trackers.effectiveChanges.push({
+          path: mutPath,
+          contentHash: hash,
+          action,
+        });
+        const mut = recordWarmFileMutation(trackers.dCache, {
+          path: mutPath,
+          newContentHash: hash,
+          turn: trackers.executorTurns(),
+        });
+        trackers.dCache = mut.state;
+        if (mut.invalidationMarker !== null) {
+          invalidationMarkers.push(mut.invalidationMarker);
+        }
+      }
+    }
+
+    if (outcome.verifiedFact !== undefined) {
+      trackers.verifiedFacts.push(outcome.verifiedFact);
+    } else if (isAssertShell) {
+      trackers.verifiedFacts.push({ summary: "assert(shell_command) PASS" });
+    }
+
+    return yield* materializeToolResultItem({
+      call,
+      output: outcome.output,
+      kind:
+        outcome.kind ??
+        (call.toolName === "shell" ? "shell_output" : "code_text"),
+      deps,
+      blobRefs: trackers.blobRefs,
+      invalidationMarkers,
+    });
+  });
+
+export const dispatchWarmToolCall = <EProvider>(input: {
+  readonly call: WarmExecutorToolCall;
+  readonly isBarrier: boolean;
+  readonly assertionChecker: AssertionCheckerPortService;
+  readonly deps: ExecuteSemanticStepDependencies<EProvider>;
+  readonly trackers: WarmStepMutableTrackers;
+}): Effect.Effect<
+  SingleToolDispatchOutcome,
+  EProvider | BlobStoreError | SemanticCpuStoreError,
+  TransactionScope
+> =>
+  Effect.gen(function* () {
+    const { call, isBarrier, assertionChecker, deps, trackers } = input;
+    trackers.toolCallsCount += 1;
+    deps.onExecutorProgress?.({
+      phase: "tool",
+      detail: `${call.toolName} (${call.callRef})`,
+    });
+    const parsedArgs = parseJsonObject(call.argumentsJson);
+
+    if (call.toolName === "transform") {
+      const operator =
+        typeof parsedArgs.operator === "string"
+          ? (parsedArgs.operator as
+              | "slice"
+              | "grep"
+              | "jq"
+              | "diff"
+              | "template"
+              | "stats")
+          : "stats";
+      const res = runDeterministicTransform({ operator, args: parsedArgs });
+      if (!res.ok) {
+        trackers.failedRetryCount += 1;
+        trackers.hasErrorChurn = true;
+        trackers.failedNotes.push(
+          `transform(${operator}) failed: ${res.detail}`,
+        );
+        return {
+          kind: "Result" as const,
+          item: {
+            _tag: "ToolResult" as const,
+            callRef: call.callRef,
+            toolName: call.toolName,
+            status: "Failed" as const,
+            outputText: JSON.stringify({
+              error: res.reason,
+              detail: res.detail,
+            }),
+            observationRef: `exec:${call.callRef}`,
+            artifactRefs: [],
+            truncated: false,
+          },
+        };
+      }
+      return yield* materializeToolResultItem({
+        call,
+        output: res.value,
+        kind: res.kind,
+        deps,
+        blobRefs: trackers.blobRefs,
+        invalidationMarkers: [],
+      });
+    }
+
+    if (call.toolName === "assert") {
+      const checker =
+        typeof parsedArgs.checker === "string"
+          ? parsedArgs.checker
+          : "non_empty";
+      if (checker === "shell_command") {
+        if (deps.permissionMode === "Plan") {
+          trackers.failedRetryCount += 1;
+          trackers.hasErrorChurn = true;
+          return {
+            kind: "Result" as const,
+            item: {
+              _tag: "ToolResult" as const,
+              callRef: call.callRef,
+              toolName: "assert",
+              status: "Denied" as const,
+              outputText: JSON.stringify({
+                error: "POLICY_DENIED",
+                detail:
+                  "shell_command assert is strictly forbidden in Plan mode",
+              }),
+              observationRef: `exec:${call.callRef}`,
+              artifactRefs: [],
+              truncated: false,
+            },
+          };
+        }
+        const cmd =
+          typeof parsedArgs.command === "string" ? parsedArgs.command : "";
+        const shellOutcome = yield* deps.invokeTool({
+          callRef: call.callRef,
+          toolName: "shell",
+          argumentsJson: JSON.stringify({ command: cmd }),
+          isBarrier: true,
+        });
+        return yield* handleExternalOutcome({
+          call,
+          parsedArgs,
+          outcome: shellOutcome,
+          isAssertShell: true,
+          deps,
+          trackers,
+        });
+      }
+      const checkRes = yield* Effect.promise(() =>
+        assertionChecker.checkStatic({ checker, inputs: {}, args: parsedArgs }),
+      );
+      if (checkRes.passed) {
+        trackers.verifiedFacts.push({
+          summary: `assert(${checker}) PASS: ${checkRes.summary}`,
+        });
+      } else {
+        trackers.failedRetryCount += 1;
+        trackers.hasErrorChurn = true;
+        trackers.failedNotes.push(
+          `assert(${checker}) FAIL: ${checkRes.summary}`,
+        );
+      }
+      return {
+        kind: "Result" as const,
+        item: {
+          _tag: "ToolResult" as const,
+          callRef: call.callRef,
+          toolName: "assert",
+          status: checkRes.passed
+            ? ("Succeeded" as const)
+            : ("Failed" as const),
+          outputText: JSON.stringify(checkRes),
+          observationRef: `exec:${call.callRef}`,
+          artifactRefs: [],
+          truncated: false,
+        },
+      };
+    }
+
+    const outcome = yield* deps.invokeTool({
+      callRef: call.callRef,
+      toolName: call.toolName,
+      argumentsJson: call.argumentsJson,
+      isBarrier,
+    });
+    return yield* handleExternalOutcome({
+      call,
+      parsedArgs,
+      outcome,
+      isAssertShell: false,
+      deps,
+      trackers,
+    });
+  });
+
+export const gateExecutorHandoffReport = <EProvider>(
+  report: ExecutorHandoffReport,
+  deps: ExecuteSemanticStepDependencies<EProvider>,
+  ownerSuffix: string,
+): Effect.Effect<
+  {
+    readonly report: ExecutorHandoffReport;
+    readonly serializedReportJson: string;
+    readonly offloadedReportBlobId?: string;
+  },
+  BlobStoreError | SemanticCpuStoreError,
+  TransactionScope
+> => {
+  if (deps.blobPins !== undefined) {
+    return enforceExecutorReportGate({
+      report,
+      workspaceId: deps.workspaceId,
+      frontierEpoch: deps.frontierEpoch,
+      ownerId: `exec_report:${deps.workspaceId}:${ownerSuffix}`,
+      createdAt: deps.now(),
+      blobs: deps.blobs,
+      blobPins: deps.blobPins,
+    }).pipe(
+      Effect.map((gated) => ({
+        report: gated.report,
+        serializedReportJson: gated.serializedJson,
+        ...(gated.offloadedBlobId !== undefined
+          ? { offloadedReportBlobId: gated.offloadedBlobId }
+          : {}),
+      })),
+    );
+  }
+  return Effect.succeed({
+    report,
+    serializedReportJson: JSON.stringify(report),
+  });
+};

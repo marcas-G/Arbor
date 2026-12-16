@@ -14,12 +14,15 @@ export interface PortableInstruction {
   readonly trust?: PortableInstructionTrust;
   /** Cache stability hint used by protocol adapters to preserve prefix caches. */
   readonly cacheClass?: "Stable" | "SemiStable" | "TurnDynamic";
+  /** Vendor-neutral prefix cache breakpoint hint (Arbor v3.0 / Seg 2 freeze). */
+  readonly cacheBreakpoint?: true;
 }
 
 export interface PortableMessage {
   readonly _tag: "Message";
   readonly role: "system" | "user" | "assistant" | "tool";
   readonly text: string;
+  readonly cacheBreakpoint?: true;
 }
 
 /** Pre-SCRC request compatibility. New compilers must emit the tagged Message
@@ -71,6 +74,7 @@ export interface PortableContextUpdate {
   readonly revision: number;
   readonly updateKind: "Full" | "Replace" | "Revoke";
   readonly text: string;
+  readonly cacheBreakpoint?: true;
 }
 
 export interface PortableCompactionCheckpoint {
@@ -149,6 +153,10 @@ interface PortableModelRequestShared {
   readonly cacheHints: ReadonlyArray<CacheHint>;
   /** Stable session/epoch key for provider-side prefix cache routing affinity. */
   readonly promptCacheKey?: string;
+  /** Optional strict JSON Schema for structured extraction (e.g. PureExtract mode). */
+  readonly responseSchemaJson?: string;
+  /** Optional tool-choice constraint; `"none"` disables tool invocation while preserving tool cache prefix. */
+  readonly toolChoice?: "auto" | "none";
   /** Per-turn reasoning effort override (R3.4); overrides deployment default when set. */
   readonly reasoningEffort?: ReasoningEffortLevel;
 }

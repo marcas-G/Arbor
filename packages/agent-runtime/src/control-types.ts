@@ -4,6 +4,7 @@ import type {
   EvidenceId,
   Execution,
   ExecutionSettlement,
+  ExecutorDispatchMode,
   MessageId,
   MessageKind,
   ResourceAddress,
@@ -308,6 +309,39 @@ export type AgentAction =
       readonly mission: string;
       readonly agentProfile?: string;
       readonly constraints: ReadonlyArray<string>;
+    }
+  | {
+      readonly _tag: "DispatchExecutor";
+      readonly mode: ExecutorDispatchMode;
+      readonly goal: string;
+      readonly scope?: ReadonlyArray<string>;
+      readonly resetExecutor?: boolean;
+      readonly dst?: string;
+      readonly inputs?: ReadonlyArray<string>;
+      readonly after?: ReadonlyArray<string>;
+      readonly responseSchemaJson?: string;
+      readonly allowLarge?: boolean;
+    }
+  | {
+      readonly _tag: "WorkingNoteMem";
+      readonly action: "LOAD" | "STORE" | "INVALIDATE";
+      readonly key: string;
+      readonly val?: unknown;
+      readonly expectedVersion?: number;
+      readonly reason?: string;
+      readonly dst?: string;
+      readonly inputs?: ReadonlyArray<string>;
+    }
+  | {
+      readonly _tag: "WorkspaceMemoryRead";
+      readonly slug: string;
+      readonly dst?: string;
+    }
+  | {
+      readonly _tag: "WaitExternal";
+      readonly reason: string;
+      readonly watchWorkspaceRefs?: ReadonlyArray<string>;
+      readonly correlationId?: string;
     };
 
 export interface ControlToolInvocation {

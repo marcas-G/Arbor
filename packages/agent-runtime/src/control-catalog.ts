@@ -1,3 +1,4 @@
+import { SEMANTIC_CPU_PLANNER_CONTROL_TOOLS } from "@arbor/model-context";
 import type { ModelFacingControlToolDefinition } from "@arbor/ports";
 import {
   ACCEPT_RESULT_SCHEMA,
@@ -333,8 +334,11 @@ export const controlToolDefinitions =
         legacyNames: [],
       },
     ] as const;
-    return raw.map((tool) => ({
-      ...tool,
-      hash: fnv(JSON.stringify(tool)),
-    }));
+    return [
+      ...raw.map((tool) => ({
+        ...tool,
+        hash: fnv(JSON.stringify(tool)),
+      })),
+      ...SEMANTIC_CPU_PLANNER_CONTROL_TOOLS,
+    ];
   };

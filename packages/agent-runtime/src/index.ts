@@ -19,5 +19,6 @@ export * from "./prompt-assets.js";
 export * from "./qualification-probe.js";
 export * from "./repair.js";
 export * from "./safe-input-drain.js";
+export * from "./semantic-cpu/index.js";
 export * from "./step-context.js";
 export * from "./submitted-decision-stop-close-plan.js";

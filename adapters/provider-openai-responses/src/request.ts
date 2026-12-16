@@ -484,6 +484,21 @@ export const openAIResponsesRequestBody = (
               parseToolSchema(tool.schemaJson),
             ),
           })),
+          ...(request.toolChoice === "none" ? { tool_choice: "none" } : {}),
+        }
+      : {}),
+    ...(request.responseSchemaJson !== undefined
+      ? {
+          text: {
+            format: {
+              type: "json_schema",
+              name: "structured_output",
+              strict: true,
+              schema: normalizeTopLevelToolSchema(
+                parseToolSchema(request.responseSchemaJson),
+              ),
+            },
+          },
         }
       : {}),
     ...(enableReasoning

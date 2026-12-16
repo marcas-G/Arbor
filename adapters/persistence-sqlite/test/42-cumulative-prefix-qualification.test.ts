@@ -94,7 +94,7 @@ const descriptorPins: Readonly<
 
 const assertDescriptorPrefixAndFingerprint = () => {
   const currentIds = CURRENT_MIGRATIONS.map(({ id }) => id);
-  expect(CURRENT_MIGRATIONS.at(-1)?.id).toBe(59);
+  expect(CURRENT_MIGRATIONS.at(-1)?.id).toBe(60);
   expect(currentIds.slice(0, V38_MIGRATIONS.length)).toEqual(
     V38_MIGRATIONS.map(({ id }) => id),
   );
@@ -114,6 +114,7 @@ const assertDescriptorPrefixAndFingerprint = () => {
     57,
     58,
     59,
+    60,
   ]);
   expect(CURRENT_MIGRATIONS.some(({ id }) => id === 39)).toBe(false);
   expect(V39_MAINTENANCE_MIGRATIONS.map(({ id }) => id)).toEqual([37, 38, 39]);

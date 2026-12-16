@@ -12,6 +12,12 @@ import {
   decodeSpawnAgentControl,
   decodeSpawnSpecialistControl,
 } from "./control-decode-delegation.js";
+import {
+  decodeDispatchExecutorControl,
+  decodeMemControl,
+  decodeWaitExternalControl,
+  decodeWorkspaceMemoryReadControl,
+} from "./control-decode-semantic-cpu.js";
 import { parseControlObject } from "./control-decode-shared.js";
 import {
   decodeConcludeVerificationControl,
@@ -67,6 +73,10 @@ const CONTROL_TOOL_NAMES = new Map<string, string>([
   ["merge_child", "merge_child"],
   ["escalate", "escalate"],
   ["ask_question", "ask_question"],
+  ["dispatch_executor", "dispatch_executor"],
+  ["mem", "mem"],
+  ["workspace_memory_read", "workspace_memory_read"],
+  ["wait_external", "wait_external"],
   // Existing manifests bind these aliases by version/hash. They are accepted
   // only for replay and are never included in a new model tool surface.
   ["arbor_wait", "wait"],
@@ -146,6 +156,14 @@ export const decodeControlInvocation = (
         return yield* decodeEscalateControl(invocation, object);
       case "ask_question":
         return yield* decodeAskQuestionControl(invocation, object);
+      case "dispatch_executor":
+        return yield* decodeDispatchExecutorControl(invocation, object);
+      case "mem":
+        return yield* decodeMemControl(invocation, object);
+      case "workspace_memory_read":
+        return yield* decodeWorkspaceMemoryReadControl(invocation, object);
+      case "wait_external":
+        return yield* decodeWaitExternalControl(invocation, object);
       default:
         return yield* Effect.fail<ControlToolDecodeError>({
           _tag: "UnknownControlTool",

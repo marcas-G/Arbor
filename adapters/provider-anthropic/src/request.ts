@@ -64,6 +64,7 @@ const lowerMessagesAndSystem = (
   const dynamicSystemParts: string[] = [];
   const untrustedParts: string[] = [];
   const dynamicUntrustedParts: string[] = [];
+  let untrustedHasCacheBreakpoint = false;
   for (const instruction of request.instructions) {
     if (instruction.text.length === 0) continue;
     if (isUntrustedInstruction(instruction)) {
@@ -71,6 +72,9 @@ const lowerMessagesAndSystem = (
         dynamicUntrustedParts.push(instruction.text);
       } else {
         untrustedParts.push(instruction.text);
+        if (instruction.cacheBreakpoint === true) {
+          untrustedHasCacheBreakpoint = true;
+        }
       }
     } else if (instruction.cacheClass === "TurnDynamic") {
       dynamicSystemParts.push(instruction.text);
@@ -86,6 +90,9 @@ const lowerMessagesAndSystem = (
         {
           type: "text",
           text: formatUntrustedInstructions(untrustedParts),
+          ...(untrustedHasCacheBreakpoint
+            ? { cache_control: EPHEMERAL_CACHE_CONTROL }
+            : {}),
         },
       ],
     });
@@ -376,10 +383,13 @@ const normalizeTopLevelToolSchema = (
   };
 };
 
+const MAX_ANTHROPIC_CACHE_BREAKPOINTS = 4;
+
 const withTailCacheBreakpoint = (
   messages: ReadonlyArray<AnthropicMessage>,
+  remainingBudget: number,
 ): ReadonlyArray<AnthropicMessage> => {
-  if (messages.length === 0) return messages;
+  if (messages.length === 0 || remainingBudget <= 0) return messages;
   const lastIndex = messages.length - 1;
   const lastMessage = messages[lastIndex] as AnthropicMessage;
   let targetBlockIndex = -1;
@@ -390,6 +400,9 @@ const withTailCacheBreakpoint = (
       block.type !== "thinking" &&
       block.type !== "redacted_thinking"
     ) {
+      if ("cache_control" in block && block.cache_control !== undefined) {
+        return messages;
+      }
       targetBlockIndex = i;
       break;
     }
@@ -405,6 +418,36 @@ const withTailCacheBreakpoint = (
   return messages.map((msg, idx) =>
     idx === lastIndex ? { ...msg, content: updatedContent } : msg,
   );
+};
+
+const enforceMaxMessageBreakpoints = (
+  messages: ReadonlyArray<AnthropicMessage>,
+  maxAllowed: number,
+): {
+  readonly messages: ReadonlyArray<AnthropicMessage>;
+  readonly used: number;
+} => {
+  let used = 0;
+  const normalized = messages.map((msg) => ({
+    ...msg,
+    content: msg.content.map((block) => {
+      if (
+        block.type !== "thinking" &&
+        block.type !== "redacted_thinking" &&
+        "cache_control" in block &&
+        block.cache_control !== undefined
+      ) {
+        if (used < maxAllowed) {
+          used += 1;
+          return block;
+        }
+        const { cache_control: _dropped, ...rest } = block;
+        return rest as AnthropicContentBlock;
+      }
+      return block;
+    }),
+  }));
+  return { messages: normalized, used };
 };
 
 const thinkingConfigOf = (
@@ -492,7 +535,22 @@ export const anthropicRequestBody = (
     request.budget.maxOutputTokens,
     effectiveReasoning,
   );
-  const cachedMessages = withTailCacheBreakpoint(messages);
+  const hasTools = request.toolDefinitions.length > 0;
+  const hasStaticSystem = systemText !== undefined;
+  let remainingBreakpoints =
+    MAX_ANTHROPIC_CACHE_BREAKPOINTS -
+    (hasTools ? 1 : 0) -
+    (hasStaticSystem ? 1 : 0);
+  // Reserve 1 slot for the tail breakpoint when at least 1 slot remains so
+  // Seg 2 explicit breakpoints never starve the append-only Seg 3 tail.
+  const explicitMessageLimit = Math.max(0, remainingBreakpoints - 1);
+  const { messages: boundedMessages, used: explicitUsed } =
+    enforceMaxMessageBreakpoints(messages, explicitMessageLimit);
+  remainingBreakpoints -= explicitUsed;
+  const cachedMessages = withTailCacheBreakpoint(
+    boundedMessages,
+    remainingBreakpoints,
+  );
   const systemBlocks = [
     ...(systemText !== undefined
       ? [
@@ -514,7 +572,7 @@ export const anthropicRequestBody = (
     stream: true,
     ...(systemBlocks.length > 0 ? { system: systemBlocks } : {}),
     messages: cachedMessages,
-    ...(request.toolDefinitions.length > 0
+    ...(hasTools
       ? {
           tools: request.toolDefinitions.map((tool, index) => ({
             name: tool.name,
@@ -526,6 +584,9 @@ export const anthropicRequestBody = (
               ? { cache_control: EPHEMERAL_CACHE_CONTROL }
               : {}),
           })),
+          ...(request.toolChoice === "none"
+            ? { tool_choice: { type: "none" } }
+            : {}),
         }
       : {}),
     ...(thinking !== undefined ? { thinking } : {}),
