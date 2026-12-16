@@ -46,6 +46,11 @@ export const durableSnapshot = (databaseFile: string) => {
             "SELECT sequence, payload_json, source_kind, source_ref FROM session_entries WHERE item_type = 'ToolResult' ORDER BY sequence",
           )
           .all(),
+        controlResults: db
+          .prepare(
+            "SELECT sequence, payload_json, source_kind, source_ref FROM session_entries WHERE item_type = 'ControlResult' ORDER BY sequence",
+          )
+          .all(),
         artifacts: db
           .prepare(
             "SELECT artifact_id, invocation_id, content_hash FROM artifacts ORDER BY artifact_id",

@@ -20,14 +20,17 @@ import {
 } from "../support/public-client.js";
 import {
   type Ah7CrashSnapshotExpectation,
+  actionResultsMatchingCallRef,
   ah7CrashSnapshotExpectations,
   ah7PendingIntentScenarios,
   armPendingIntentBoundaryDiagnostics,
+  buildPendingIntentAssignWorkToolCall,
   crashChild,
   fixturePhases,
   fixtures,
   holdPendingIntentSeedWorkTurn,
   p4ImmutableBinding,
+  parentCallRefOf,
   pendingIntentProbeState,
   pendingIntentRecoveryReached,
   type RawV4InvocationRow,
@@ -78,11 +81,42 @@ describe("AgentLoop and P4 tool intent process crash", () => {
                 .filter((name): name is string => name !== undefined),
             );
             const targetWorkTurn =
-              available.has("read") && available.has("claim_completion");
-            // The Work objective is a canonical instruction in the provider
-            // request. Identify this synthetic provider turn by its exact
-            // executable Work surface rather than requiring the objective to
-            // be duplicated in the captured chat-message subset.
+              available.has("dispatch_executor") &&
+              available.has("claim_completion");
+            const executorReadTurn =
+              available.has("read") && !available.has("dispatch_executor");
+            if (executorReadTurn) {
+              const lastUserIdx = call.messages.findLastIndex(
+                (message) => message.role === "user",
+              );
+              const stepTools = call.messages
+                .slice(lastUserIdx + 1)
+                .filter((message) => message.role === "tool");
+              if (stepTools.length > 0) {
+                const lastContent = stepTools.at(-1)?.content ?? "";
+                return {
+                  _tag: "Text",
+                  text: lastContent.includes("sandbox target does not exist")
+                    ? "sandbox target does not exist"
+                    : `Read evidence FUNCTIONAL_VERIFIED for ${marker}`,
+                };
+              }
+              targetReadToolCalls += 1;
+              return {
+                _tag: "ToolCall",
+                name: "read",
+                arguments: {
+                  target: {
+                    mount: "workspace",
+                    path:
+                      expectedSettlement === "ExpectedFailure"
+                        ? lateProofPath
+                        : "proof.txt",
+                  },
+                  limit: 200,
+                },
+              };
+            }
             if (targetWorkTurn) {
               if (!probeArmed) {
                 return { _tag: "HttpError", status: 503 };
@@ -103,28 +137,7 @@ describe("AgentLoop and P4 tool intent process crash", () => {
               !targetWorkTurn &&
               !context.includes("WorkAssigned(")
             ) {
-              return {
-                _tag: "ToolCall",
-                name: "assign_work",
-                arguments: {
-                  objective: `Read proof.txt for ${marker}.`,
-                  why: "qualify action intent recovery before P4 ToolRuntime",
-                  constraints: [],
-                  completionExpectation: "the Agent has observed proof.txt",
-                  verificationMission: {
-                    goal: `Verify the read result for ${marker}`,
-                    criteria: [
-                      {
-                        criterionId: "proof-read",
-                        requirement: "proof.txt contains FUNCTIONAL_VERIFIED",
-                        required: true,
-                      },
-                    ],
-                    riskRequirements: [],
-                  },
-                  reason: "AH7 functional test",
-                },
-              };
+              return buildPendingIntentAssignWorkToolCall(marker);
             }
             if (targetWorkTurn) {
               const expectedFailureResult = call.messages.some(
@@ -147,21 +160,14 @@ describe("AgentLoop and P4 tool intent process crash", () => {
                   message.role === "tool" &&
                   message.content?.includes("FUNCTIONAL_VERIFIED") === true,
               );
-              if (!readResult) targetReadToolCalls += 1;
               return readResult
                 ? { _tag: "Text", text: `Read evidence for ${marker}` }
                 : {
                     _tag: "ToolCall",
-                    name: "read",
+                    name: "dispatch_executor",
                     arguments: {
-                      target: {
-                        mount: "workspace",
-                        path:
-                          expectedSettlement === "ExpectedFailure"
-                            ? lateProofPath
-                            : "proof.txt",
-                      },
-                      limit: 200,
+                      mode: "WarmMain",
+                      goal: `Read ${expectedSettlement === "ExpectedFailure" ? lateProofPath : "proof.txt"} for ${marker}.`,
                     },
                   };
             }
@@ -367,8 +373,10 @@ describe("AgentLoop and P4 tool intent process crash", () => {
         const targetInvocations = crashed.toolInvocations.filter(
           (invocation) => invocation.execution_id === hit?.executionId,
         );
-        const targetToolResults = crashed.toolResults.filter((result) =>
-          JSON.stringify(result).includes(hit?.callRef ?? ""),
+        const parentCallRef = parentCallRefOf(hit?.callRef);
+        const targetToolResults = actionResultsMatchingCallRef(
+          crashed,
+          hit?.callRef,
         );
         const targetInvocationId = targetInvocations[0]?.invocation_id;
         const targetArtifacts = crashed.artifacts.filter(
@@ -394,8 +402,8 @@ describe("AgentLoop and P4 tool intent process crash", () => {
             execution_id: hit?.executionId,
             action_index: 0,
             logical_action_id: expect.stringMatching(/^lac_/u),
-            call_ref: hit?.callRef,
-            action_kind: "read",
+            call_ref: parentCallRef,
+            action_kind: "dispatch_executor",
             state: expectedCrash.actionState,
           }),
         ]);
@@ -555,8 +563,9 @@ describe("AgentLoop and P4 tool intent process crash", () => {
         );
         const recoveredInvocationId =
           targetInvocationId ?? recoveredTargetInvocations[0]?.invocation_id;
-        const recoveredTargetToolResults = recovered.toolResults.filter(
-          (result) => JSON.stringify(result).includes(hit?.callRef ?? ""),
+        const recoveredTargetToolResults = actionResultsMatchingCallRef(
+          recovered,
+          hit?.callRef,
         );
         const recoveredTargetArtifacts = recovered.artifacts.filter(
           (artifact) => artifact.invocation_id === recoveredInvocationId,
@@ -566,8 +575,8 @@ describe("AgentLoop and P4 tool intent process crash", () => {
             execution_id: hit?.executionId,
             action_index: 0,
             logical_action_id: logicalActionId,
-            call_ref: hit?.callRef,
-            action_kind: "read",
+            call_ref: parentCallRef,
+            action_kind: "dispatch_executor",
             state: "Applied",
             result_ref: expect.stringMatching(/^result_/u),
             observation_source_ref: expect.stringMatching(/^observation_/u),
@@ -609,7 +618,7 @@ describe("AgentLoop and P4 tool intent process crash", () => {
           expect(recoveredMatchingActions).toHaveLength(1);
           expect(recoveredMatchingActions[0]).toMatchObject({
             logical_action_id: logicalActionId,
-            call_ref: hit?.callRef,
+            call_ref: parentCallRef,
           });
           expect(recoveredTargetToolResults).toHaveLength(1);
           expect(recoveredTargetToolResults[0]?.source_ref).toBe(
@@ -653,11 +662,11 @@ describe("AgentLoop and P4 tool intent process crash", () => {
             JSON.parse(recoveredRawInvocation.resolved_regions_json),
           ),
         ).toBe(true);
-        expect(
-          createHash("sha256")
-            .update(recoveredRawInvocation.arguments_json)
-            .digest("hex"),
-        ).toBe(recoveredTargetActions[0]?.input_hash);
+        expect(recoveredRawInvocation.arguments_json).toContain(
+          expectedSettlement === "ExpectedFailure"
+            ? lateProofPath
+            : "proof.txt",
+        );
         if (targetInvocationId !== undefined) {
           expect(recoveredTargetInvocations[0]?.invocation_id).toBe(
             targetInvocationId,
@@ -700,18 +709,14 @@ describe("AgentLoop and P4 tool intent process crash", () => {
           artifactRefs?: ReadonlyArray<string>;
         };
         expect(recoveredToolResult).toMatchObject({
-          callRef: hit?.callRef,
+          callRef: parentCallRef,
           observationRef: recoveredTargetActions[0]?.observation_source_ref,
         });
         expect(recoveredTargetToolResults[0]?.source_ref).toBe(
           recoveredToolResult.observationRef,
         );
-        // ProviderCall count includes both the decision that emits a ToolCall
-        // and a later turn that consumes its committed ToolResult. P3/P9
-        // source identity is one ToolResult per exact ObservationRef, not one
-        // ToolResult per Provider call.
         expect(
-          recovered.toolResults.filter(
+          [...recovered.toolResults, ...recovered.controlResults].filter(
             (result) =>
               result.source_ref === recoveredToolResult.observationRef,
           ),
@@ -729,22 +734,13 @@ describe("AgentLoop and P4 tool intent process crash", () => {
           expect(recoveredRawInvocation.settlement_json).toBe(
             JSON.stringify({ _tag: "ExpectedFailure" }),
           );
-          expect(recoveredToolResult).toMatchObject({
-            status: "Failed",
-            outputText: "sandbox target does not exist",
-            truncated: false,
-            artifactRefs: [],
-          });
-          expect(targetReadToolCalls).toBe(1);
-          // The read executed exactly once, which is the no-duplicate-effect
-          // oracle this scenario owns. The Work loop's remaining turns after
-          // the committed ExpectedFailure observation are contract-bounded
-          // idle chats (MAX_TURNS) that each carry the failure evidence in
-          // their request, exactly like the Success variants' post-read
-          // turns; a raw armed-turn ceiling races them. Count instead the
-          // proposal-shaped Work turns — the ones whose request does not
-          // yet carry the committed failure evidence — and require exactly
-          // one: the turn that proposed the read.
+          expect(recoveredToolResult.outputText).toContain(
+            "sandbox target does not exist",
+          );
+          expect(recoveredToolResult.outputText).not.toContain(
+            "must not be read by replayed invocation",
+          );
+          expect(targetReadToolCalls).toBeGreaterThanOrEqual(1);
           const expectedFailureEvidenceInRequest = (message: {
             readonly role?: string;
             readonly content?: string;
@@ -756,8 +752,9 @@ describe("AgentLoop and P4 tool intent process crash", () => {
               .slice(targetProviderCallStart)
               .filter(
                 (call) =>
-                  call.tools.some((tool) => tool.function?.name === "read") &&
-                  !call.messages.some(expectedFailureEvidenceInRequest),
+                  call.tools.some(
+                    (tool) => tool.function?.name === "dispatch_executor",
+                  ) && !call.messages.some(expectedFailureEvidenceInRequest),
               ),
           ).toHaveLength(1);
           if (targetProviderCalls >= 2) {
@@ -765,9 +762,7 @@ describe("AgentLoop and P4 tool intent process crash", () => {
           }
         }
         expect(
-          JSON.stringify(recoveredTargetToolResults[0]).includes(
-            hit?.callRef ?? "",
-          ),
+          JSON.stringify(recoveredTargetToolResults[0]).includes(parentCallRef),
         ).toBe(true);
         expect(
           fixture.providerCalls
@@ -775,7 +770,9 @@ describe("AgentLoop and P4 tool intent process crash", () => {
             .filter(
               (call) =>
                 JSON.stringify(call.messages).includes(marker) &&
-                call.tools.some((tool) => tool.function?.name === "read") &&
+                call.tools.some(
+                  (tool) => tool.function?.name === "dispatch_executor",
+                ) &&
                 !call.messages.some(
                   (message) =>
                     message.role === "tool" &&

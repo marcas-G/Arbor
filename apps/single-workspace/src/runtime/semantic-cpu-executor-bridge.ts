@@ -393,12 +393,12 @@ export const makeSemanticCpuExecutorBridgeLayer = (
                 const childCallRef =
                   resumed !== undefined
                     ? resumed.callRef
-                    : `${invocation.callRef}:ex:${toolInput.callRef || idx}`;
+                    : `${invocation.callRef}:ex:${idx}`;
                 const childLogicalActionId =
                   resumed !== undefined
                     ? resumed.logicalActionId
                     : input.logicalActionId !== undefined
-                      ? `${input.logicalActionId}:ex:${toolInput.callRef || idx}`
+                      ? `${input.logicalActionId}:ex:${idx}`
                       : `${execution.executionId}:ex:${idx}`;
                 const childActionIndex =
                   resumed !== undefined

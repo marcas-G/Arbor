@@ -136,7 +136,8 @@ const controlObservationMetadata = (
 
 const buildControlHandleInput = (
   dependencies: AgentLoopActionDependencies,
-  decoded: ControlToolInvocation,
+  action: AgentAction,
+  invocation: ControlToolInvocation["invocation"],
   loopAction: AgentLoopStepActionRecord | undefined,
   authorization: {
     readonly _tag: "Authorized";
@@ -150,8 +151,8 @@ const buildControlHandleInput = (
     };
   },
 ) => ({
-  action: decoded.action,
-  invocation: decoded.invocation,
+  action,
+  invocation,
   execution: dependencies.input.execution,
   context: dependencies.input.context,
   ...(loopAction === undefined
@@ -162,7 +163,7 @@ const buildControlHandleInput = (
           identity: loopAction.identity,
           actionIndex: loopAction.actionIndex,
           providerTurnId: dependencies.preparedTurn.manifest.providerTurnId,
-          callRef: decoded.invocation.callRef,
+          callRef: invocation.callRef,
           contextEpoch: dependencies.preparedTurn.manifest.contextEpoch,
         },
         ...(dependencies.loopStepFence === undefined
@@ -600,7 +601,8 @@ export const executeAgentLoopActions = (
         controlRegistry.handle(
           buildControlHandleInput(
             dependencies,
-            decodedAction.value,
+            decodedAction.value.action,
+            invocation,
             loopAction,
             authorization,
           ),

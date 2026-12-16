@@ -567,6 +567,59 @@ export const armPendingIntentBoundaryDiagnostics = (input: {
   }, 90_000);
 };
 
+export const buildPendingIntentAssignWorkToolCall = (marker: string) => ({
+  _tag: "ToolCall" as const,
+  name: "assign_work",
+  arguments: {
+    objective: `Read proof.txt for ${marker}.`,
+    why: "qualify action intent recovery before P4 ToolRuntime",
+    constraints: [],
+    completionExpectation: "the Agent has observed proof.txt",
+    verificationMission: {
+      goal: `Verify the read result for ${marker}`,
+      criteria: [
+        {
+          criterionId: "proof-read",
+          requirement: "proof.txt contains FUNCTIONAL_VERIFIED",
+          required: true,
+        },
+      ],
+      riskRequirements: [],
+    },
+    reason: "AH7 functional test",
+  },
+});
+
+export const parentCallRefOf = (callRef: string | undefined): string => {
+  if (callRef === undefined) return "";
+  const idx = callRef.indexOf(":ex:");
+  return idx > 0 ? callRef.slice(0, idx) : callRef;
+};
+
+export const actionResultsMatchingCallRef = (
+  snapshot: ReturnType<typeof durableSnapshot>,
+  callRef: string | undefined,
+) => {
+  const parentRef = parentCallRefOf(callRef);
+  return [...snapshot.toolResults, ...snapshot.controlResults].filter(
+    (result) => {
+      try {
+        const payload = JSON.parse(String(result.payload_json)) as {
+          readonly callRef?: unknown;
+        };
+        return (
+          (callRef !== undefined &&
+            callRef.length > 0 &&
+            payload.callRef === callRef) ||
+          (parentRef.length > 0 && payload.callRef === parentRef)
+        );
+      } catch {
+        return false;
+      }
+    },
+  );
+};
+
 export const pendingIntentRecoveryReached =
   (
     hit: AhProbeHit | undefined,
@@ -575,15 +628,14 @@ export const pendingIntentRecoveryReached =
     expectedCrash: Ah7CrashSnapshotExpectation,
   ) =>
   (value: ReturnType<typeof durableSnapshot>) => {
+    const parentRef = parentCallRefOf(hit?.callRef);
     const actions = value.actions.filter(
       (action) => action.execution_id === hit?.executionId,
     );
     const invocations = value.toolInvocations.filter(
       (invocation) => invocation.execution_id === hit?.executionId,
     );
-    const toolResults = value.toolResults.filter((result) =>
-      JSON.stringify(result).includes(hit?.callRef ?? ""),
-    );
+    const toolResults = actionResultsMatchingCallRef(value, hit?.callRef);
     const invocationId = invocations[0]?.invocation_id;
     const artifacts = value.artifacts.filter(
       (artifact) => artifact.invocation_id === invocationId,
@@ -591,7 +643,7 @@ export const pendingIntentRecoveryReached =
     return (
       actions.length === 1 &&
       actions[0]?.logical_action_id === logicalActionId &&
-      actions[0]?.call_ref === hit?.callRef &&
+      actions[0]?.call_ref === parentRef &&
       actions[0]?.state === "Applied" &&
       invocations.length === 1 &&
       invocations[0]?.tool_name === "read" &&
