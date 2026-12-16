@@ -58,6 +58,7 @@ export type WorkspaceVerifyAgentRunner = (input: {
 }) => Promise<WorkspaceVerifyAgentResult | null>;
 
 export const MAX_VERIFIER_TURNS = 24;
+export const VERIFIER_TIME_WRAPUP_THRESHOLD_MS = 90_000;
 const MAX_READ_BYTES = 32_768;
 const MAX_LIST_ENTRIES = 200;
 const MAX_TOOL_OUTPUT_CHARS = 8_000;
@@ -324,6 +325,7 @@ export const makeWorkspaceVerifyAgentRunner = (
       },
     ];
 
+    let wrapupNudged = false;
     for (let turn = 0; turn < MAX_VERIFIER_TURNS; turn += 1) {
       const remainingMs = deadlineMs - Date.now();
       if (remainingMs <= 1_000) {
@@ -336,11 +338,16 @@ export const makeWorkspaceVerifyAgentRunner = (
         };
       }
 
-      if (turn === MAX_VERIFIER_TURNS - 2) {
+      if (
+        !wrapupNudged &&
+        (turn === MAX_VERIFIER_TURNS - 2 ||
+          (turn > 0 && remainingMs <= VERIFIER_TIME_WRAPUP_THRESHOLD_MS))
+      ) {
+        wrapupNudged = true;
         items.push({
           _tag: "Message",
           role: "user",
-          text: "Turn budget is nearly exhausted. Call `conclude_verification` now with your verdict (`Pass`, `Fail`, or `Unknown`) based on the checks you already executed.",
+          text: "Verification turn or time budget is nearly exhausted. Call `conclude_verification` now with your verdict (`Pass`, `Fail`, or `Unknown`) based on the checks you already executed.",
         });
       }
       const controller = new AbortController();
@@ -404,6 +411,15 @@ export const makeWorkspaceVerifyAgentRunner = (
         );
         clearTimeout(timer);
         if (collected._tag === "Failure") {
+          if (controller.signal.aborted) {
+            return {
+              status: "Fail",
+              summaryCode: "Timeout",
+              summary: `Independent verification timed out after ${input.timeoutMs}ms.`,
+              output: shellLogs.join("\n\n"),
+              exitCode: lastExitCode,
+            };
+          }
           return {
             status: "Unknown",
             summaryCode: "Unavailable",

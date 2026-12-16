@@ -82,6 +82,10 @@ export type { WebTransportConfig, WebTransportHandle };
 
 const WS_MAX_PAYLOAD_BYTES = 1024 * 1024;
 const WS_HEARTBEAT_INTERVAL_MS = 30_000;
+/** Keep-alive timeout > reverse-proxy defaults (prevents Node 5s vs Caddy/Nginx 502 resets). */
+export const HTTP_KEEP_ALIVE_TIMEOUT_MS = 65_000;
+/** Node requires headersTimeout strictly greater than keepAliveTimeout. */
+export const HTTP_HEADERS_TIMEOUT_MS = 66_000;
 
 /**
  * Same-origin node binding — static dist hosting, the frozen HTTP shell
@@ -475,7 +479,8 @@ export const startWebTransport = async (
     });
   });
 
-  server.headersTimeout = 15_000;
+  server.keepAliveTimeout = HTTP_KEEP_ALIVE_TIMEOUT_MS;
+  server.headersTimeout = HTTP_HEADERS_TIMEOUT_MS;
   server.requestTimeout = 30_000;
 
   const wss = new WebSocketServer({

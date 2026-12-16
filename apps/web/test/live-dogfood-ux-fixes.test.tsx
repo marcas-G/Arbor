@@ -13,6 +13,7 @@ import {
   approvalTitle,
   formatControlApprovalDescription,
 } from "../src/commands/forms/ResolveControlApprovalForm.js";
+import MarkdownCodeBlock from "../src/components/MarkdownCodeBlock.js";
 import {
   extractTransparentApprovalDetails,
   InlineApprovalCard,
@@ -582,5 +583,19 @@ describe("Live dogfooding UX fixes", () => {
     );
     expect(inlineCodes).toContain("node --check src/idempotency.mjs");
     expect(inlineCodes).toContain("node --test");
+
+    // Fenced code blocks apply font-mono directly to <code> so browser UA monospace never strips CJK fonts
+    const codeBlock = render(
+      wrap(
+        <MarkdownCodeBlock
+          language="bash"
+          code="node --test test/audit.test.mjs  # 全量通过"
+        />,
+        { locale: "zh-CN" },
+      ),
+    );
+    const fencedCode = codeBlock.container.querySelector("pre > code");
+    expect(fencedCode).not.toBeNull();
+    expect(fencedCode?.className).toContain("font-mono");
   });
 });
