@@ -353,6 +353,7 @@ export const makeSemanticCpuControlActionHandlers = (
       invocation,
       logicalActionId,
       actionContext,
+      loopStepFence,
     }) =>
       Effect.gen(function* () {
         if (action._tag !== "DispatchExecutor") {
@@ -408,6 +409,7 @@ export const makeSemanticCpuControlActionHandlers = (
               invocation,
               ...(logicalActionId === undefined ? {} : { logicalActionId }),
               ...(actionContext === undefined ? {} : { actionContext }),
+              ...(loopStepFence === undefined ? {} : { loopStepFence }),
               frontierEpoch,
               permissionMode,
               mode: action.mode,
@@ -428,6 +430,9 @@ export const makeSemanticCpuControlActionHandlers = (
               })),
             );
           registry.set(execution.workspaceId, bridged.nextWarmState);
+          if (bridged.terminalOutcome !== undefined) {
+            return bridged.terminalOutcome;
+          }
           if (bridged.suspendedApprovalId !== undefined) {
             return {
               _tag: "ApprovalRequired" as const,
@@ -440,63 +445,56 @@ export const makeSemanticCpuControlActionHandlers = (
 
         if (deps.directExecutorHooks !== undefined) {
           const hooks = deps.directExecutorHooks;
-          const stepResult = yield* deps.tx
-            .transact(
-              runSemanticExecutorStep({
-                request: {
-                  mode: action.mode,
-                  goal: action.goal,
-                  ...(action.scope !== undefined
-                    ? { scope: action.scope }
-                    : {}),
-                  ...(action.resetExecutor === true
-                    ? { resetExecutor: true }
-                    : {}),
-                  ...(action.responseSchemaJson !== undefined
-                    ? { responseSchemaJson: action.responseSchemaJson }
-                    : {}),
-                  ...(action.allowLarge === true ? { allowLarge: true } : {}),
+          const stepResult = yield* runSemanticExecutorStep({
+            request: {
+              mode: action.mode,
+              goal: action.goal,
+              ...(action.scope !== undefined ? { scope: action.scope } : {}),
+              ...(action.resetExecutor === true ? { resetExecutor: true } : {}),
+              ...(action.responseSchemaJson !== undefined
+                ? { responseSchemaJson: action.responseSchemaJson }
+                : {}),
+              ...(action.allowLarge === true ? { allowLarge: true } : {}),
+            },
+            warmState,
+            deps: {
+              workspaceId: execution.workspaceId,
+              frontierEpoch,
+              modelRef: hooks.modelRef,
+              contextWindowTokens: hooks.contextWindowTokens,
+              maxOutputTokens: hooks.maxOutputTokens,
+              permissionMode,
+              networkEnabled: hooks.networkEnabled ?? false,
+              systemInstructions: [
+                {
+                  slotId: "semantic-executor-role",
+                  authorityRole: "A0",
+                  text: `You are Arbor Semantic Executor (${action.mode}). Complete the closed-loop micro-instruction accurately using your admitted tools and return a crisp factual summary.`,
+                  trust: "CanonicalInstruction",
+                  cacheClass: "Stable",
                 },
-                warmState,
-                deps: {
-                  workspaceId: execution.workspaceId,
-                  frontierEpoch,
-                  modelRef: hooks.modelRef,
-                  contextWindowTokens: hooks.contextWindowTokens,
-                  maxOutputTokens: hooks.maxOutputTokens,
-                  permissionMode,
-                  networkEnabled: hooks.networkEnabled ?? false,
-                  systemInstructions: [
-                    {
-                      slotId: "semantic-executor-role",
-                      authorityRole: "A0",
-                      text: `You are Arbor Semantic Executor (${action.mode}). Complete the closed-loop micro-instruction accurately using your admitted tools and return a crisp factual summary.`,
-                      trust: "CanonicalInstruction",
-                      cacheClass: "Stable",
-                    },
-                  ],
-                  availableTools: hooks.availableTools,
-                  promptCacheKey: `arbor:warm:${execution.workspaceId}:f${frontierEpoch}:w${warmState.warmEpoch}`,
-                  invokeModel: hooks.invokeModel,
-                  invokeTool: hooks.invokeTool,
-                  ...(deps.assertionChecker !== undefined
-                    ? { assertionChecker: deps.assertionChecker }
-                    : {}),
-                  blobs: deps.blobs,
-                  ...(deps.blobPins !== undefined
-                    ? { blobPins: deps.blobPins }
-                    : {}),
-                  now: () => nowStr,
-                },
-              }),
-            )
-            .pipe(
-              Effect.mapError((cause) => ({
-                _tag: "AgentActionOperationalFailure" as const,
-                operation: "DispatchExecutor.runStep",
-                cause,
-              })),
-            );
+              ],
+              availableTools: hooks.availableTools,
+              promptCacheKey: `arbor:warm:${execution.workspaceId}:f${frontierEpoch}:w${warmState.warmEpoch}`,
+              invokeModel: hooks.invokeModel,
+              invokeTool: hooks.invokeTool,
+              ...(deps.assertionChecker !== undefined
+                ? { assertionChecker: deps.assertionChecker }
+                : {}),
+              blobs: deps.blobs,
+              ...(deps.blobPins !== undefined
+                ? { blobPins: deps.blobPins }
+                : {}),
+              tx: deps.tx,
+              now: () => nowStr,
+            },
+          }).pipe(
+            Effect.mapError((cause) => ({
+              _tag: "AgentActionOperationalFailure" as const,
+              operation: "DispatchExecutor.runStep",
+              cause,
+            })),
+          );
           registry.set(execution.workspaceId, stepResult.nextWarmState);
           return observation(stepResult.serializedReportJson);
         }

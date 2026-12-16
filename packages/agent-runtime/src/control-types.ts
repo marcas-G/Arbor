@@ -394,7 +394,12 @@ export type AgentActionOutcome =
       readonly _tag: "ApprovalRequired";
       readonly approvalId: string;
       readonly revision: number;
-    };
+    }
+  | {
+      readonly _tag: "SandboxProviderUnavailable";
+      readonly outcome: SandboxProviderUnavailableOutcome;
+    }
+  | { readonly _tag: "SandboxPolicyRequiredInterruption" };
 
 export interface AgentActionHandlerInput {
   readonly action: AgentAction;

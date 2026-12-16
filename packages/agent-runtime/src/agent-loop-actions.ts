@@ -577,12 +577,12 @@ export const executeAgentLoopActions = (
           settlement: handled.outcome.settlement,
         };
       }
-      if (handled.outcome._tag === "ApprovalRequired") {
-        return {
-          _tag: "ApprovalRequired",
-          approvalId: handled.outcome.approvalId,
-          revision: handled.outcome.revision,
-        };
+      if (
+        handled.outcome._tag === "ApprovalRequired" ||
+        handled.outcome._tag === "SandboxProviderUnavailable" ||
+        handled.outcome._tag === "SandboxPolicyRequiredInterruption"
+      ) {
+        return handled.outcome;
       }
       if (
         handled.outcome._tag === "Observation" &&

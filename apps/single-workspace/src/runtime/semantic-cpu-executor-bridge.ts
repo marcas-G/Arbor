@@ -8,16 +8,18 @@ import {
   type WarmExecutorToolCall,
   type WarmExecutorTurnOutput,
 } from "@arbor/agent-runtime";
+import { newUuid7 } from "@arbor/application";
 import {
   ContextEpochNumber,
   type ExecutorDispatchMode,
-  type ProviderTurnId,
+  ProviderTurnId,
   parse,
   responsibilityBound,
   type WorkspaceId,
 } from "@arbor/domain";
 import { SEMANTIC_CPU_EXECUTOR_KERNEL_TOOLS } from "@arbor/model-context";
 import {
+  AssertionCheckerPort,
   BlobStorePort,
   Clock,
   CpuBlobPinStore,
@@ -43,6 +45,7 @@ import {
 } from "../transport/conversation-progress-bridge.js";
 import { ExecutableToolHandler } from "./executable-tool-handler.js";
 import {
+  type SemanticCpuBridgeTerminalOutcome,
   SemanticCpuExecutorBridge,
   SemanticCpuRoleModelResolver,
   type SemanticCpuRoleModelTarget,
@@ -148,6 +151,8 @@ export const makeSemanticCpuExecutorBridgeLayer = (
       const works = yield* WorkRepository;
       const environmentRevisions = yield* EnvironmentRevisionStore;
       const blobPinsOpt = yield* Effect.serviceOption(CpuBlobPinStore);
+      const assertionCheckerOpt =
+        yield* Effect.serviceOption(AssertionCheckerPort);
       const approvalsOpt = yield* Effect.serviceOption(ExecutableApprovalStore);
       const roleResolverOpt = yield* Effect.serviceOption(
         SemanticCpuRoleModelResolver,
@@ -218,6 +223,14 @@ export const makeSemanticCpuExecutorBridgeLayer = (
                   readonly feedback?: string;
                 }
               | undefined;
+            let resumedApprovalBinding:
+              | {
+                  readonly pendingCallRef: string;
+                  readonly actionIndex: number;
+                  readonly logicalActionId: string;
+                  readonly callRef: string;
+                }
+              | undefined;
             if (
               input.warmState.pausedApproval !== undefined &&
               Option.isSome(approvalsOpt)
@@ -246,6 +259,13 @@ export const makeSemanticCpuExecutorBridgeLayer = (
                     approvalId: record.approvalId,
                     decision: "Approved",
                   };
+                  resumedApprovalBinding = {
+                    pendingCallRef:
+                      input.warmState.pausedApproval.pendingCall.callRef,
+                    actionIndex: record.actionIndex,
+                    logicalActionId: record.logicalActionId,
+                    callRef: record.callRef,
+                  };
                 } else {
                   resumeApprovedCall = {
                     approvalId: record.approvalId,
@@ -257,9 +277,16 @@ export const makeSemanticCpuExecutorBridgeLayer = (
             }
 
             const approvalRevisions = new Map<string, number>();
-            let innerToolCounter = 0;
+            let interceptedTerminalOutcome:
+              | SemanticCpuBridgeTerminalOutcome
+              | undefined;
+            let innerToolCounter =
+              input.warmState.pausedApproval !== undefined
+                ? input.warmState.pausedApproval.stepMetrics.toolCalls
+                : 0;
             const executionFence =
-              context._tag === "ExecutionOrigin" &&
+              input.loopStepFence ??
+              (context._tag === "ExecutionOrigin" &&
               context.workerId !== undefined &&
               context.workerIncarnationId !== undefined
                 ? {
@@ -268,14 +295,16 @@ export const makeSemanticCpuExecutorBridgeLayer = (
                     workerId: context.workerId,
                     workerIncarnationId: context.workerIncarnationId,
                   }
-                : undefined;
+                : undefined);
 
             const invokeModel = (
               request: PortableModelRequestV2,
             ): Effect.Effect<WarmExecutorTurnOutput, unknown> =>
               Effect.gen(function* () {
-                const turnId =
-                  yield* ids.generate<ProviderTurnId>("ProviderTurnId");
+                const turnSeed = yield* ids.generate<string>("ProviderTurnId");
+                const turnId = parse(ProviderTurnId)(
+                  `ptn_${newUuid7("semantic-cpu-executor", `${execution.executionId}:${turnSeed}`)}`,
+                );
                 const contextEpoch =
                   input.actionContext?.contextEpoch ??
                   parse(ContextEpochNumber)(0);
@@ -288,10 +317,16 @@ export const makeSemanticCpuExecutorBridgeLayer = (
                   outputContractRef: request.outputContractRef,
                   manifestJson: JSON.stringify({
                     kind: "semantic-cpu-executor-turn",
+                    providerTurnId: turnId,
+                    executionId: execution.executionId,
+                    sessionId: execution.sessionId,
+                    contextEpoch,
+                    modelRef: target.modelRef,
+                    outputContractRef: request.outputContractRef,
+                    compiledRequestHash: sha256Hex(JSON.stringify(request)),
                     mode: input.mode,
                     frontierEpoch: input.frontierEpoch,
                     warmEpoch: input.warmState.warmEpoch,
-                    modelRef: target.modelRef,
                   }),
                   request,
                   ...(target.secretRef === undefined
@@ -343,11 +378,30 @@ export const makeSemanticCpuExecutorBridgeLayer = (
               Effect.gen(function* () {
                 const idx = innerToolCounter++;
                 const startedAt = Date.now();
-                const childCallRef = `${invocation.callRef}:ex:${toolInput.callRef || idx}`;
+                const resumed =
+                  resumedApprovalBinding !== undefined &&
+                  toolInput.callRef === resumedApprovalBinding.pendingCallRef
+                    ? resumedApprovalBinding
+                    : undefined;
+                const childCallRef =
+                  resumed !== undefined
+                    ? resumed.callRef
+                    : `${invocation.callRef}:ex:${toolInput.callRef || idx}`;
                 const childLogicalActionId =
-                  input.logicalActionId !== undefined
-                    ? `${input.logicalActionId}:ex:${toolInput.callRef || idx}`
-                    : `${execution.executionId}:ex:${idx}`;
+                  resumed !== undefined
+                    ? resumed.logicalActionId
+                    : input.logicalActionId !== undefined
+                      ? `${input.logicalActionId}:ex:${toolInput.callRef || idx}`
+                      : `${execution.executionId}:ex:${idx}`;
+                const childActionIndex =
+                  resumed !== undefined
+                    ? resumed.actionIndex
+                    : input.actionContext !== undefined
+                      ? (input.actionContext.actionIndex + 1) * 1000 + idx
+                      : 1000 + idx;
+                if (resumed !== undefined) {
+                  resumedApprovalBinding = undefined;
+                }
 
                 const resolveBasis = makeControlBasisResolver(
                   {
@@ -367,6 +421,29 @@ export const makeSemanticCpuExecutorBridgeLayer = (
                   { execution, context },
                 );
                 const controlBasis = yield* resolveBasis();
+                const effectiveProviderTurnId =
+                  input.actionContext?.providerTurnId ??
+                  invocation.providerTurnId;
+                const recoveryBindingIdentity =
+                  input.actionContext !== undefined
+                    ? {
+                        executionId: execution.executionId,
+                        providerTurnId: parse(ProviderTurnId)(
+                          effectiveProviderTurnId,
+                        ),
+                        logicalStepNo:
+                          input.actionContext.identity.logicalStepNo,
+                        repairAttempt:
+                          input.actionContext.identity.repairAttempt,
+                        logicalActionId: childLogicalActionId,
+                        actionIndex: childActionIndex,
+                        callRef: childCallRef,
+                      }
+                    : undefined;
+                const recoveryBindingPolicyRevisions = {
+                  workspacePolicyRevision: controlBasis.workspacePolicyRevision,
+                  projectPolicyRevision: controlBasis.projectPolicyRevision,
+                };
                 const handled = yield* Effect.match(
                   executableToolHandler.handle({
                     invocation: {
@@ -379,6 +456,12 @@ export const makeSemanticCpuExecutorBridgeLayer = (
                     execution,
                     context,
                     controlBasis,
+                    providerTurnId: effectiveProviderTurnId,
+                    logicalActionId: childLogicalActionId,
+                    ...(recoveryBindingIdentity === undefined
+                      ? {}
+                      : { recoveryBindingIdentity }),
+                    recoveryBindingPolicyRevisions,
                     ...(input.actionContext !== undefined
                       ? {
                           action: {
@@ -386,8 +469,7 @@ export const makeSemanticCpuExecutorBridgeLayer = (
                               input.actionContext.identity.logicalStepNo,
                             repairAttempt:
                               input.actionContext.identity.repairAttempt,
-                            actionIndex:
-                              input.actionContext.actionIndex * 1000 + idx + 1,
+                            actionIndex: childActionIndex,
                             logicalActionId: childLogicalActionId,
                           },
                         }
@@ -482,60 +564,72 @@ export const makeSemanticCpuExecutorBridgeLayer = (
                   };
                 }
 
+                interceptedTerminalOutcome = outcome;
                 return {
-                  status: "Failed" as const,
-                  error: `Executor tool settled with ${outcome._tag}`,
+                  status: "RejectedByHuman" as const,
+                  feedback: `Executor tool triggered runtime boundary: ${outcome._tag}`,
                 };
               });
 
             const nowStr = yield* clock.now();
-            const stepOutcome = yield* tx.transact(
-              runSemanticExecutorStep({
-                request: {
-                  mode: input.mode,
-                  goal: input.goal,
-                  ...(input.scope !== undefined ? { scope: input.scope } : {}),
-                  ...(input.resetExecutor === true
-                    ? { resetExecutor: true }
-                    : {}),
-                  ...(input.responseSchemaJson !== undefined
-                    ? { responseSchemaJson: input.responseSchemaJson }
-                    : {}),
-                  ...(input.allowLarge === true ? { allowLarge: true } : {}),
-                  ...(resumeApprovedCall !== undefined
-                    ? { resumeApprovedCall }
-                    : {}),
-                },
-                warmState: input.warmState,
-                deps: {
-                  workspaceId: execution.workspaceId,
-                  frontierEpoch: input.frontierEpoch,
-                  modelRef: target.modelRef,
-                  contextWindowTokens: target.contextWindowTokens,
-                  maxOutputTokens: target.maxOutputTokens,
-                  permissionMode: input.permissionMode,
-                  networkEnabled,
-                  systemInstructions: [
-                    {
-                      slotId: "semantic-executor-role",
-                      authorityRole: "A0",
-                      text: buildExecutorSystemPrompt(input.mode, input.scope),
-                      trust: "CanonicalInstruction",
-                      cacheClass: "Stable",
-                    },
-                  ],
-                  availableTools,
-                  promptCacheKey: `arbor:warm:${execution.workspaceId}:f${input.frontierEpoch}:w${input.warmState.warmEpoch}`,
-                  invokeModel,
-                  invokeTool,
-                  blobs,
-                  ...(Option.isSome(blobPinsOpt)
-                    ? { blobPins: blobPinsOpt.value }
-                    : {}),
-                  now: () => nowStr,
-                },
-              }),
-            );
+            const stepOutcome = yield* runSemanticExecutorStep({
+              request: {
+                mode: input.mode,
+                goal: input.goal,
+                ...(input.scope !== undefined ? { scope: input.scope } : {}),
+                ...(input.resetExecutor === true
+                  ? { resetExecutor: true }
+                  : {}),
+                ...(input.responseSchemaJson !== undefined
+                  ? { responseSchemaJson: input.responseSchemaJson }
+                  : {}),
+                ...(input.allowLarge === true ? { allowLarge: true } : {}),
+                ...(resumeApprovedCall !== undefined
+                  ? { resumeApprovedCall }
+                  : {}),
+              },
+              warmState: input.warmState,
+              deps: {
+                workspaceId: execution.workspaceId,
+                frontierEpoch: input.frontierEpoch,
+                modelRef: target.modelRef,
+                contextWindowTokens: target.contextWindowTokens,
+                maxOutputTokens: target.maxOutputTokens,
+                permissionMode: input.permissionMode,
+                networkEnabled,
+                systemInstructions: [
+                  {
+                    slotId: "semantic-executor-role",
+                    authorityRole: "A0",
+                    text: buildExecutorSystemPrompt(input.mode, input.scope),
+                    trust: "CanonicalInstruction",
+                    cacheClass: "Stable",
+                  },
+                ],
+                availableTools,
+                promptCacheKey: `arbor:warm:${execution.workspaceId}:f${input.frontierEpoch}:w${input.warmState.warmEpoch}`,
+                ...(Option.isSome(assertionCheckerOpt)
+                  ? { assertionChecker: assertionCheckerOpt.value }
+                  : {}),
+                invokeModel,
+                invokeTool,
+                isCancelled: () => interceptedTerminalOutcome !== undefined,
+                blobs,
+                ...(Option.isSome(blobPinsOpt)
+                  ? { blobPins: blobPinsOpt.value }
+                  : {}),
+                tx,
+                now: () => nowStr,
+              },
+            });
+
+            if (interceptedTerminalOutcome !== undefined) {
+              return {
+                serializedReportJson: stepOutcome.serializedReportJson,
+                nextWarmState: input.warmState,
+                terminalOutcome: interceptedTerminalOutcome,
+              };
+            }
 
             const suspendedApprovalId = stepOutcome.suspendedApprovalId;
             const suspendedApprovalRevision =

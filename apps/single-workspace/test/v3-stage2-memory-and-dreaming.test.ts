@@ -40,7 +40,7 @@ import {
   TransactionPort,
 } from "@arbor/ports";
 import { ToolCatalogPortLive } from "@arbor/tool-runtime";
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Option } from "effect";
 import { afterEach, describe, expect, it } from "vitest";
 import { createCurrentSchemaTestDatabaseFactory } from "../../../tests/support/schema44-database.js";
 import {
@@ -154,9 +154,9 @@ describe("Arbor v3.0 Stage 2 — Long-Term Memory, Backup Closure, Dreaming Guar
 
   it("retires live memory_write from ToolCatalogPortLive.visibleRefs()", async () => {
     const emptyRegistry = Layer.succeed(ProjectToolRegistry, {
+      register: () => Effect.void,
+      lookup: () => Effect.succeed(Option.none()),
       listRegisteredToolDefinitions: () => Effect.succeed([]),
-      registerToolDefinition: () => Effect.void,
-      retireToolDefinition: () => Effect.void,
     });
     const refs = await Effect.runPromise(
       Effect.gen(function* () {
@@ -471,7 +471,12 @@ describe("Arbor v3.0 Stage 2 — Long-Term Memory, Backup Closure, Dreaming Guar
                 EXEC_ID,
                 {
                   _tag: "Completed",
-                  result: { _tag: "ConversationResponded", responseRef: "r1" },
+                  result: {
+                    _tag: "ConversationResponseProduced",
+                    messageId: parse(MessageId)(
+                      "msg_01960000-0000-7000-8000-00000000a009",
+                    ),
+                  },
                 },
                 currentIso,
               );
@@ -487,7 +492,7 @@ describe("Arbor v3.0 Stage 2 — Long-Term Memory, Backup Closure, Dreaming Guar
                 blobId: null,
                 previewText: "Always run pnpm lint",
                 charCount: 20,
-                trust: makeAuditProvenance("PLANNER_NOTE"),
+                trust: makeAuditProvenance("TOOL_FS_CONTENT"),
                 sourceRegRef: null,
                 invalidateReason: null,
                 materializedAtContextEpoch: 0,

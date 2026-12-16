@@ -62,6 +62,8 @@ import {
   ConversationAttemptStore,
   ConversationResponseJobStore,
   type ConversationResponseJobStoreService,
+  CpuIrqStore,
+  CpuRunStore,
   DeliverableRepository,
   DependencyRepository,
   type DependencyRepositoryService,
@@ -307,6 +309,12 @@ export const makeSingleWorkspaceCommandHandlerRegistryLive = (
       const warmRegistryOpt = yield* Effect.serviceOption(
         SemanticCpuWarmRegistry,
       );
+      const cpuRunsOpt = yield* Effect.serviceOption(CpuRunStore);
+      const cpuIrqsOpt = yield* Effect.serviceOption(CpuIrqStore);
+      const irqDeps = {
+        ...(Option.isSome(cpuRunsOpt) ? { cpuRuns: cpuRunsOpt.value } : {}),
+        ...(Option.isSome(cpuIrqsOpt) ? { cpuIrqs: cpuIrqsOpt.value } : {}),
+      };
       const advanceFrontier = yield* makeWorkspaceFrontierAdvancer(
         Option.isSome(warmRegistryOpt) ? warmRegistryOpt.value : undefined,
       );
@@ -483,6 +491,7 @@ export const makeSingleWorkspaceCommandHandlerRegistryLive = (
             InboxProjectionStoreService,
             "admitUpsert" | "admitUpsertSequenced"
           >,
+          ...irqDeps,
         }) as unknown as CommandHandler<unknown, unknown>,
         makeDeliverMessageHandler({
           deliverables,
@@ -496,6 +505,7 @@ export const makeSingleWorkspaceCommandHandlerRegistryLive = (
             InboxProjectionStoreService,
             "admitUpsert" | "admitUpsertSequenced"
           >,
+          ...irqDeps,
         }) as unknown as CommandHandler<unknown, unknown>,
         makeDeclareDependencyHandler({
           works,

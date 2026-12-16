@@ -255,6 +255,10 @@ export const makeControlToolRegistry = (
     "core.control.merge-child": "MergeChild",
     "core.control.escalate": "Escalate",
     "core.control.ask-question": "AskQuestion",
+    "core.control.dispatch-executor": "DispatchExecutor",
+    "core.control.mem": "WorkingNoteMem",
+    "core.control.workspace-memory-read": "WorkspaceMemoryRead",
+    "core.control.wait-external": "WaitExternal",
   };
   const registered = allDefinitions.filter((tool) => {
     const action = definitionAction[tool.stableId];

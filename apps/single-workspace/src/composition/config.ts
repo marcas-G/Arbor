@@ -34,6 +34,8 @@ import {
   type AgentLoopStepStore,
   type Clock,
   type CommandStore,
+  type CpuRunStore,
+  type CpuWorkingNotesStore,
   type CurrentSandboxAuthoritySnapshotPort,
   type DecisionRequestStore,
   type DeliverableRepository,
@@ -82,7 +84,9 @@ import {
   type WorkBlockerStore,
   type WorkReadmissionGateStore,
   type WorkRepository,
+  type WorkspaceDreamRunStore,
   type WorkspaceKnowledgePort,
+  type WorkspaceLongTermMemoryPort,
   type WorkspacePermissionStore,
   type WorkspacePlacementPort,
   type WorkspaceRepository,
@@ -121,6 +125,12 @@ import type {
   McpToolBridgeService,
 } from "../runtime/mcp-tool-bridge.js";
 import type { RuntimeIdentity } from "../runtime/runtime-info.js";
+import type {
+  SemanticCpuExecutorBridge,
+  SemanticCpuRoleModelResolver,
+  SemanticCpuWarmRegistry,
+} from "../runtime/semantic-cpu-bridge-port.js";
+import type { WorkspaceDreamingService } from "../runtime/workspace-dreaming-service.js";
 import type { WorkspacePermissionService } from "../runtime/workspace-permission-service.js";
 import type { SandboxPolicyDecisionPreparationQualificationProbe } from "../sandbox/sandbox-policy-decision-preparation.js";
 import { PROVIDER_REGISTRY_TABLE } from "../settings/provider-registry.table.js";
@@ -378,6 +388,14 @@ export type SingleWorkspaceServices =
   | WorkspacePermissionStore
   | OutcomeUnknownDispositionStore
   | WorkspacePlacementPort
+  | WorkspaceLongTermMemoryPort
+  | CpuRunStore
+  | CpuWorkingNotesStore
+  | WorkspaceDreamRunStore
+  | WorkspaceDreamingService
+  | SemanticCpuWarmRegistry
+  | SemanticCpuExecutorBridge
+  | SemanticCpuRoleModelResolver
   | McpToolBridgeService;
 
 export interface RuntimeLayerInjectionOptions {

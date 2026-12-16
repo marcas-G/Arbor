@@ -1,5 +1,6 @@
 import {
   type AgentActionHandlerInput,
+  type AgentActionOutcome,
   createFreshWarmExecutorState,
   type WarmExecutorSessionState,
 } from "@arbor/agent-runtime";
@@ -81,6 +82,7 @@ export interface SemanticCpuExecutorBridgeInput {
   readonly invocation: AgentActionHandlerInput["invocation"];
   readonly logicalActionId?: string;
   readonly actionContext?: AgentActionHandlerInput["actionContext"];
+  readonly loopStepFence?: AgentActionHandlerInput["loopStepFence"];
   readonly frontierEpoch: number;
   readonly permissionMode: WorkspacePermissionMode;
   readonly mode: ExecutorDispatchMode;
@@ -92,11 +94,22 @@ export interface SemanticCpuExecutorBridgeInput {
   readonly warmState: WarmExecutorSessionState;
 }
 
+export type SemanticCpuBridgeTerminalOutcome = Extract<
+  AgentActionOutcome,
+  {
+    readonly _tag:
+      | "Settle"
+      | "SandboxProviderUnavailable"
+      | "SandboxPolicyRequiredInterruption";
+  }
+>;
+
 export interface SemanticCpuExecutorBridgeResult {
   readonly serializedReportJson: string;
   readonly nextWarmState: WarmExecutorSessionState;
   readonly suspendedApprovalId?: string;
   readonly suspendedApprovalRevision?: number;
+  readonly terminalOutcome?: SemanticCpuBridgeTerminalOutcome;
 }
 
 export interface SemanticCpuExecutorBridgeService {

@@ -403,8 +403,8 @@ export const executePacketInstructionNode = <EProvider>(input: {
           });
           return { ok: false };
         }
-        const stepOutcome: SemanticStepOutcome = yield* deps.tx.transact(
-          runSemanticExecutorStep({
+        const stepOutcome: SemanticStepOutcome = yield* runSemanticExecutorStep(
+          {
             request: {
               mode: instruction.mode,
               goal: instruction.instruction,
@@ -421,8 +421,11 @@ export const executePacketInstructionNode = <EProvider>(input: {
               ...(instruction.allowLarge === true ? { allowLarge: true } : {}),
             },
             warmState: acc.warmState,
-            deps: deps.executorDeps,
-          }),
+            deps: {
+              ...deps.executorDeps,
+              tx: deps.executorDeps.tx ?? deps.tx,
+            },
+          },
         );
         acc.warmState = stepOutcome.nextWarmState;
         if (stepOutcome.suspendedApprovalId !== undefined) {

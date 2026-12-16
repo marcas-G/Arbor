@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { newUuid7 } from "@arbor/application";
 import {
   ContextEpochNumber,
   DEFAULT_DREAMING_GUARDRAIL_POLICY,
@@ -6,7 +7,7 @@ import {
   type DreamingIneligibilityReason,
   ExecutionId,
   evaluateDreamingEligibility,
-  type ProviderTurnId,
+  ProviderTurnId,
   parse,
   responsibilityBound,
   SessionId,
@@ -23,6 +24,7 @@ import {
   type PortableModelRequestV2,
   ProviderRuntime,
   type SecretRef,
+  sha256Hex,
   TransactionPort,
   type WorkspaceDreamRunRecord,
   WorkspaceDreamRunStore,
@@ -381,8 +383,10 @@ export const makeWorkspaceDreamingServiceLayer = (
             responseSchemaJson: DREAMING_OUTPUT_SCHEMA_JSON,
           };
 
-          const providerTurnId =
-            yield* ids.generate<ProviderTurnId>("ProviderTurnId");
+          const turnSeed = yield* ids.generate<string>("ProviderTurnId");
+          const providerTurnId = parse(ProviderTurnId)(
+            `ptn_${newUuid7("workspace-dreaming", `${input.workspaceId}:${turnSeed}`)}`,
+          );
           const anchor = Option.isSome(sqlOpt)
             ? yield* Effect.match(
                 sqlOpt.value.unsafe<{
@@ -418,16 +422,24 @@ export const makeWorkspaceDreamingServiceLayer = (
             return { executed: false, skippedReason: "NoNewActivity" as const };
           }
 
+          const dreamingEpoch = parse(ContextEpochNumber)(0);
           const turnOutcome = yield* Effect.match(
             providerRuntimeOpt.value.runTurn({
               providerTurnId,
               executionId: anchor.executionId,
               sessionId: anchor.sessionId,
-              contextEpoch: parse(ContextEpochNumber)(0),
+              contextEpoch: dreamingEpoch,
               modelRef: roleTarget.modelRef,
               outputContractRef: request.outputContractRef,
               manifestJson: JSON.stringify({
                 kind: "workspace-dreaming",
+                providerTurnId,
+                executionId: anchor.executionId,
+                sessionId: anchor.sessionId,
+                contextEpoch: dreamingEpoch,
+                modelRef: roleTarget.modelRef,
+                outputContractRef: request.outputContractRef,
+                compiledRequestHash: sha256Hex(JSON.stringify(request)),
                 dreamRunId,
                 workspaceId: input.workspaceId,
                 triggerKind: input.triggerKind,

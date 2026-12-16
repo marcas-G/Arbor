@@ -212,14 +212,28 @@ const makeLayer = () =>
               "immutable invocation arguments or regions are malformed",
             );
           }
+          const isWarmExecutorParent =
+            row.action_route_kind === "Control" &&
+            row.action_kind === "dispatch_executor" &&
+            binding.actionIndex >= 1000 &&
+            row.action_index === Math.floor(binding.actionIndex / 1000) - 1 &&
+            row.action_logical_id !== null &&
+            row.action_call_ref !== null &&
+            binding.logicalActionId.startsWith(
+              `${row.action_logical_id}:ex:`,
+            ) &&
+            binding.callRef.startsWith(`${row.action_call_ref}:ex:`);
+          const actionMatches =
+            isWarmExecutorParent ||
+            (row.action_kind === row.tool_name &&
+              row.action_input_hash === sha256Hex(row.arguments_json) &&
+              row.action_logical_id === binding.logicalActionId &&
+              row.action_index === binding.actionIndex &&
+              row.action_call_ref === binding.callRef);
           if (
             binding.canonicalArgumentsDigest !== argumentsDigest ||
             binding.targetResourceIdentityDigest !== targetDigest ||
-            row.action_kind !== row.tool_name ||
-            row.action_input_hash !== sha256Hex(row.arguments_json) ||
-            row.action_logical_id !== binding.logicalActionId ||
-            row.action_index !== binding.actionIndex ||
-            row.action_call_ref !== binding.callRef ||
+            !actionMatches ||
             row.action_logical_step_no !== binding.logicalStepNo ||
             row.action_repair_attempt !== binding.repairAttempt ||
             row.step_provider_turn_id !== binding.providerTurnId
@@ -276,15 +290,18 @@ const makeLayer = () =>
           }
 
           if (row.action_state !== "Pending") return Option.none();
-          if (row.action_route_kind !== "Executable") {
+          if (!isWarmExecutorParent && row.action_route_kind !== "Executable") {
             if (row.tool_name !== "shell") return Option.none();
             return yield* failCorrupt(
               "process-capable shell action is not on the Executable route",
             );
           }
+          const expectedCursor = isWarmExecutorParent
+            ? row.action_index
+            : binding.actionIndex;
           if (
             row.step_state !== "ActionsInProgress" ||
-            row.step_next_action_index !== binding.actionIndex
+            row.step_next_action_index !== expectedCursor
           ) {
             return yield* failCorrupt(
               "Pending P3 action is not at the current AgentLoopStep cursor",
@@ -352,21 +369,33 @@ const makeLayer = () =>
                      ON b.invocation_id = i.invocation_id
                    LEFT JOIN agent_loop_step_actions a
                      ON a.execution_id = i.execution_id
-                    AND a.logical_action_id = CASE
-                      WHEN b.canonical_binding_json IS NOT NULL
-                       AND json_valid(b.canonical_binding_json)
-                      THEN json_extract(b.canonical_binding_json, '$.logicalActionId')
-                      ELSE NULL END
-                    AND a.action_index = CASE
-                      WHEN b.canonical_binding_json IS NOT NULL
-                       AND json_valid(b.canonical_binding_json)
-                      THEN json_extract(b.canonical_binding_json, '$.actionIndex')
-                      ELSE NULL END
-                    AND a.call_ref = CASE
-                      WHEN b.canonical_binding_json IS NOT NULL
-                       AND json_valid(b.canonical_binding_json)
-                      THEN json_extract(b.canonical_binding_json, '$.callRef')
-                      ELSE NULL END
+                    AND b.canonical_binding_json IS NOT NULL
+                    AND json_valid(b.canonical_binding_json)
+                    AND (
+                      (
+                        a.logical_action_id = json_extract(b.canonical_binding_json, '$.logicalActionId')
+                        AND a.action_index = json_extract(b.canonical_binding_json, '$.actionIndex')
+                        AND a.call_ref = json_extract(b.canonical_binding_json, '$.callRef')
+                      )
+                      OR (
+                        CAST(json_extract(b.canonical_binding_json, '$.actionIndex') AS INTEGER) >= 1000
+                        AND a.route_kind = 'Control'
+                        AND a.action_kind = 'dispatch_executor'
+                        AND a.action_index = (CAST(json_extract(b.canonical_binding_json, '$.actionIndex') AS INTEGER) / 1000) - 1
+                        AND instr(json_extract(b.canonical_binding_json, '$.logicalActionId'), ':ex:') > 1
+                        AND a.logical_action_id = substr(
+                          json_extract(b.canonical_binding_json, '$.logicalActionId'),
+                          1,
+                          instr(json_extract(b.canonical_binding_json, '$.logicalActionId'), ':ex:') - 1
+                        )
+                        AND instr(json_extract(b.canonical_binding_json, '$.callRef'), ':ex:') > 1
+                        AND a.call_ref = substr(
+                          json_extract(b.canonical_binding_json, '$.callRef'),
+                          1,
+                          instr(json_extract(b.canonical_binding_json, '$.callRef'), ':ex:') - 1
+                        )
+                      )
+                    )
                    LEFT JOIN agent_loop_steps s
                      ON s.execution_id = a.execution_id
                     AND s.logical_step_no = a.logical_step_no

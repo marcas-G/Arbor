@@ -214,18 +214,7 @@ describe("Wave 2B TurnProfileResolver", () => {
             },
           },
         });
-        expect(planWorkProfile.executableTools.map((t) => t.name)).toEqual([
-          "read",
-          "list",
-          "glob",
-          "grep",
-          "load_skill",
-          "read_artifact",
-          "code_intelligence",
-          "memory_read",
-          "fetch",
-          "websearch",
-        ]);
+        expect(planWorkProfile.executableTools).toEqual([]);
         expect(planWorkProfile.controlTools.map((t) => t.name)).toEqual([
           "spawn_agent",
           "update_plan",

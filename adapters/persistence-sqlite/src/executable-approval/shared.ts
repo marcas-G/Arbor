@@ -383,6 +383,62 @@ export const createExecutableApprovalSqlContext = (deps: {
         ),
       );
       const action = actions[0];
+      if (action === undefined) {
+        // Arbor v3.0 Dual-LLM Semantic-CPU: an executable tool invoked inside a
+        // live Pending `dispatch_executor` Control action uses a scoped child
+        // action key (`actionIndex >= 1000`, `<parent>:ex:<inner>`). Verify the
+        // exact parent `dispatch_executor` step action is still Pending in
+        // `ActionsInProgress` before admitting or consuming the approval.
+        const exLogicalIdx = request.logicalActionId.indexOf(":ex:");
+        const exCallIdx = request.callRef.indexOf(":ex:");
+        if (request.actionIndex >= 1000 && exLogicalIdx > 0 && exCallIdx > 0) {
+          const parentActionIndex = Math.floor(request.actionIndex / 1000) - 1;
+          const parentLogicalActionId = request.logicalActionId.slice(
+            0,
+            exLogicalIdx,
+          );
+          const parentCallRef = request.callRef.slice(0, exCallIdx);
+          const parentRows = yield* run(
+            sql.unsafe<{
+              step_state: string;
+              action_state: string;
+              action_kind: string;
+              action_call_ref: string;
+              action_route_kind: string;
+            }>(
+              `SELECT s.state AS step_state, a.state AS action_state,
+                      a.action_kind, a.call_ref AS action_call_ref,
+                      a.route_kind AS action_route_kind
+                 FROM agent_loop_steps s
+                 JOIN agent_loop_step_actions a
+                   ON a.execution_id = s.execution_id
+                  AND a.logical_step_no = s.logical_step_no
+                  AND a.repair_attempt = s.repair_attempt
+                WHERE s.execution_id = ? AND s.logical_step_no = ?
+                  AND s.repair_attempt = ? AND a.action_index = ?
+                  AND a.logical_action_id = ?`,
+              [
+                request.executionId,
+                request.logicalStepNo,
+                request.repairAttempt,
+                parentActionIndex,
+                parentLogicalActionId,
+              ],
+            ),
+          );
+          const parentAction = parentRows[0];
+          if (
+            parentAction !== undefined &&
+            parentAction.step_state === "ActionsInProgress" &&
+            parentAction.action_state === "Pending" &&
+            parentAction.action_route_kind === "Control" &&
+            parentAction.action_kind === "dispatch_executor" &&
+            parentAction.action_call_ref === parentCallRef
+          ) {
+            return "Ready" as const;
+          }
+        }
+      }
       if (
         action === undefined ||
         action.step_state !== "ActionsInProgress" ||

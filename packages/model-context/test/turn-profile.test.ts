@@ -199,7 +199,7 @@ const resolver = makeTurnProfileResolver({
 
 describe("TurnProfileResolver", () => {
   it.effect(
-    "gives Root Conversation admitted executable tools and placement, authorization, work-initiation, and child-only escalate controls (BE-P1-10)",
+    "gives Root Conversation a pure Planner surface (no raw executable tools) and placement, authorization, work-initiation, and child-only escalate controls (V3-D1 / BE-P1-10)",
     () =>
       Effect.gen(function* () {
         const rootProfile = yield* resolver.resolve({
@@ -219,9 +219,7 @@ describe("TurnProfileResolver", () => {
           outputContractRef: "tool-invocation-v1",
           fingerprint: expect.stringMatching(/^tpf_/),
         });
-        expect(rootProfile.executableTools.map((tool) => tool.name)).toEqual([
-          "read",
-        ]);
+        expect(rootProfile.executableTools).toEqual([]);
         expect(rootProfile.controlTools.map((tool) => tool.name)).toEqual([
           "assign_work",
           "list_workspaces",
@@ -284,9 +282,7 @@ describe("TurnProfileResolver", () => {
           conversation: false,
         });
         expect(first).toEqual(second);
-        expect(first.executableTools.map((tool) => tool.name)).toEqual([
-          "read",
-        ]);
+        expect(first.executableTools).toEqual([]);
         expect(first.controlTools.map((tool) => tool.name)).toEqual([
           "claim_completion",
           "assign_work",
@@ -505,6 +501,7 @@ describe("TurnProfileResolver", () => {
         });
         const profile = yield* fullResolver.resolve({
           conversation: false,
+          networkEnabled: false,
           execution: {
             ...base,
             executionId: parse(ExecutionId)(
@@ -523,6 +520,28 @@ describe("TurnProfileResolver", () => {
           "list",
           "glob",
           "grep",
+          "shell",
+        ]);
+        const onlineProfile = yield* fullResolver.resolve({
+          conversation: false,
+          networkEnabled: true,
+          execution: {
+            ...base,
+            executionId: parse(ExecutionId)(
+              "exe_018f2b3c-4d5e-7abc-8def-0123456789a2",
+            ),
+            binding: {
+              _tag: "ExecutionBoundAgentBinding",
+              parentExecutionId: base.executionId,
+              mission: "verify the bound work",
+            },
+          },
+        });
+        expect(onlineProfile.executableTools.map((t) => t.name)).toEqual([
+          "read",
+          "list",
+          "glob",
+          "grep",
           "fetch",
           "websearch",
           "shell",
@@ -536,7 +555,7 @@ describe("TurnProfileResolver", () => {
   );
 
   it.effect(
-    "grants RootConversation unified workspace tools (filtered by networkEnabled and Plan mode) and keeps WorkspaceInput read/list only",
+    "keeps RootConversation strictly Planner-only (zero raw executable tools across Ask/Bypass/Plan) and keeps WorkspaceInput read/list only",
     () =>
       Effect.gen(function* () {
         const allTools = [
@@ -627,14 +646,7 @@ describe("TurnProfileResolver", () => {
             },
           },
         });
-        expect(convOffline.executableTools.map((t) => t.name)).toEqual([
-          "read",
-          "list",
-          "glob",
-          "grep",
-          "shell",
-          "write",
-        ]);
+        expect(convOffline.executableTools).toEqual([]);
         const convOnline = yield* fullResolver.resolve({
           conversation: true,
           networkEnabled: true,
@@ -648,16 +660,7 @@ describe("TurnProfileResolver", () => {
             },
           },
         });
-        expect(convOnline.executableTools.map((t) => t.name)).toEqual([
-          "read",
-          "list",
-          "glob",
-          "grep",
-          "fetch",
-          "websearch",
-          "shell",
-          "write",
-        ]);
+        expect(convOnline.executableTools).toEqual([]);
         const convPlan = yield* fullResolver.resolve({
           conversation: true,
           networkEnabled: false,
@@ -671,12 +674,7 @@ describe("TurnProfileResolver", () => {
             },
           },
         });
-        expect(convPlan.executableTools.map((t) => t.name)).toEqual([
-          "read",
-          "list",
-          "glob",
-          "grep",
-        ]);
+        expect(convPlan.executableTools).toEqual([]);
         const inbox = yield* fullResolver.resolve({
           conversation: false,
           networkEnabled: true,

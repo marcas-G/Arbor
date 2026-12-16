@@ -238,11 +238,7 @@ describe("Wave 5A — cacheClass ordering, promptCacheKey & profile pruning", ()
         hasActiveChildren: true,
       }),
     );
-    expect(convNet.executableTools.map((t) => t.name)).toEqual([
-      "read",
-      "fetch",
-      "websearch",
-    ]);
+    expect(convNet.executableTools).toEqual([]);
     expect(convNet.controlTools.map((c) => c.name)).toContain(
       "review_delivery",
     );

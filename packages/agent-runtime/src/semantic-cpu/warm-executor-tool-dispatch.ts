@@ -14,9 +14,11 @@ import {
   type PortableInputItem,
   type SemanticCpuStoreError,
   sha256Hex,
-  type TransactionScope,
+  type TransactionOperationalFailure,
+  type TransactionPortService,
+  TransactionScope,
 } from "@arbor/ports";
-import { Effect } from "effect";
+import { Effect, Option } from "effect";
 import { enforceExecutorReportGate } from "./register-and-blob.js";
 import { runDeterministicTransform } from "./transform-ops.js";
 import {
@@ -29,6 +31,27 @@ import {
 } from "./warm-executor-types.js";
 
 const encoder = new TextEncoder();
+
+const withPinTx = <A, E>(
+  tx: TransactionPortService | undefined,
+  effect: Effect.Effect<A, E, TransactionScope>,
+): Effect.Effect<A, E | TransactionOperationalFailure> =>
+  Effect.gen(function* () {
+    const ambient = yield* Effect.serviceOption(TransactionScope);
+    if (Option.isSome(ambient)) {
+      return yield* Effect.provideService(
+        effect,
+        TransactionScope,
+        ambient.value,
+      );
+    }
+    if (tx !== undefined) {
+      return yield* tx.transact(effect);
+    }
+    return yield* Effect.provideService(effect, TransactionScope, {
+      session: { id: "inline" },
+    });
+  });
 
 export interface WarmStepMutableTrackers {
   dCache: WarmDCacheState;
@@ -73,8 +96,7 @@ export const materializeToolResultItem = <EProvider>(input: {
   readonly invalidationMarkers: ReadonlyArray<string>;
 }): Effect.Effect<
   Extract<SingleToolDispatchOutcome, { readonly kind: "Result" }>,
-  BlobStoreError | SemanticCpuStoreError,
-  TransactionScope
+  BlobStoreError | SemanticCpuStoreError | TransactionOperationalFailure
 > =>
   Effect.gen(function* () {
     const rawText =
@@ -111,20 +133,24 @@ export const materializeToolResultItem = <EProvider>(input: {
 
     const blobId = yield* input.deps.blobs.put(bytes);
     if (input.deps.blobPins !== undefined) {
-      yield* input.deps.blobPins.pin({
-        blobId,
-        ownerKind: "REGISTER_SLOT",
-        ownerId: `executor:${input.deps.workspaceId}:${input.call.callRef}`,
-        workspaceId: input.deps.workspaceId,
-        frontierEpoch: input.deps.frontierEpoch,
-        trust: {
-          trustLevel: "UNTRUSTED_DATA",
-          externalTainted:
-            input.call.toolName === "fetch" ||
-            input.call.toolName === "websearch",
-        },
-        createdAt: input.deps.now(),
-      });
+      const pins = input.deps.blobPins;
+      yield* withPinTx(
+        input.deps.tx,
+        pins.pin({
+          blobId,
+          ownerKind: "REGISTER_SLOT",
+          ownerId: `executor:${input.deps.workspaceId}:${input.call.callRef}`,
+          workspaceId: input.deps.workspaceId,
+          frontierEpoch: input.deps.frontierEpoch,
+          trust: {
+            trustLevel: "UNTRUSTED_DATA",
+            externalTainted:
+              input.call.toolName === "fetch" ||
+              input.call.toolName === "websearch",
+          },
+          createdAt: input.deps.now(),
+        }),
+      );
     }
     input.blobRefs.push({
       blobId,
@@ -163,8 +189,7 @@ const handleExternalOutcome = <EProvider>(input: {
   readonly trackers: WarmStepMutableTrackers;
 }): Effect.Effect<
   SingleToolDispatchOutcome,
-  BlobStoreError | SemanticCpuStoreError,
-  TransactionScope
+  BlobStoreError | SemanticCpuStoreError | TransactionOperationalFailure
 > =>
   Effect.gen(function* () {
     const { call, parsedArgs, outcome, isAssertShell, deps, trackers } = input;
@@ -292,8 +317,10 @@ export const dispatchWarmToolCall = <EProvider>(input: {
   readonly trackers: WarmStepMutableTrackers;
 }): Effect.Effect<
   SingleToolDispatchOutcome,
-  EProvider | BlobStoreError | SemanticCpuStoreError,
-  TransactionScope
+  | EProvider
+  | BlobStoreError
+  | SemanticCpuStoreError
+  | TransactionOperationalFailure
 > =>
   Effect.gen(function* () {
     const { call, isBarrier, assertionChecker, deps, trackers } = input;
@@ -450,19 +477,22 @@ export const gateExecutorHandoffReport = <EProvider>(
     readonly serializedReportJson: string;
     readonly offloadedReportBlobId?: string;
   },
-  BlobStoreError | SemanticCpuStoreError,
-  TransactionScope
+  BlobStoreError | SemanticCpuStoreError | TransactionOperationalFailure
 > => {
   if (deps.blobPins !== undefined) {
-    return enforceExecutorReportGate({
-      report,
-      workspaceId: deps.workspaceId,
-      frontierEpoch: deps.frontierEpoch,
-      ownerId: `exec_report:${deps.workspaceId}:${ownerSuffix}`,
-      createdAt: deps.now(),
-      blobs: deps.blobs,
-      blobPins: deps.blobPins,
-    }).pipe(
+    const pins = deps.blobPins;
+    return withPinTx(
+      deps.tx,
+      enforceExecutorReportGate({
+        report,
+        workspaceId: deps.workspaceId,
+        frontierEpoch: deps.frontierEpoch,
+        ownerId: `exec_report:${deps.workspaceId}:${ownerSuffix}`,
+        createdAt: deps.now(),
+        blobs: deps.blobs,
+        blobPins: pins,
+      }),
+    ).pipe(
       Effect.map((gated) => ({
         report: gated.report,
         serializedReportJson: gated.serializedJson,
