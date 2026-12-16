@@ -4,8 +4,8 @@ import { describe, expect, it } from "vitest";
 import { DARK_TOKENS, statusTone, TOKENS } from "../src/tokens.js";
 
 /**
- * P13 `04` §5 / `06` EC-10 + TR-WPU-V1: token single source (light + deep
- * forest dark), CJK monospace fallback, WCAG 2.1 AA contrast floors, and zero
+ * P13 `04` §5 / `06` EC-10 + TR-WPU-V1: token single source (classic light +
+ * dark), CJK monospace fallback, WCAG 2.1 AA contrast floors, and zero
  * color/font-size literals in component sources.
  */
 
@@ -67,7 +67,7 @@ const tokenFiles = new Set([
   join(srcRoot, "tokens.ts"),
 ]);
 
-describe("EC-10 design token single source (light + deep forest dark)", () => {
+describe("EC-10 design token single source (classic light + dark)", () => {
   it("tokens.css :root and :root[data-theme='dark'] mirror TOKENS and DARK_TOKENS", () => {
     const css = readFileSync(join(srcRoot, "tokens.css"), {
       encoding: "utf8",

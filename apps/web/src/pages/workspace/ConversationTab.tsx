@@ -13,6 +13,7 @@ import {
   SubmitHumanMessageForm,
 } from "../../commands/forms/SubmitHumanMessageForm.js";
 import { useCommandSubmission } from "../../commands/useCommandSubmission.js";
+import { ArborLogo } from "../../components/ArborLogo.js";
 import { Button } from "../../components/Button.js";
 import { Icon } from "../../components/Icon.js";
 import { ClarificationCard } from "../../conversation/ClarificationCard.js";
@@ -453,9 +454,9 @@ export function ConversationTab({
             <div className="flex items-center gap-2.5">
               <span
                 aria-hidden="true"
-                className="inline-flex size-8 items-center justify-center rounded-lg bg-accent text-accent-foreground"
+                className="inline-flex size-8 items-center justify-center rounded-lg bg-foreground text-background shadow-card"
               >
-                <Icon name="leaf" size={15} />
+                <ArborLogo size={17} />
               </span>
               {activeWorkspaceNode !== undefined ? (
                 <strong className="font-sans text-title font-semibold tracking-tight text-foreground">

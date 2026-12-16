@@ -16,12 +16,12 @@
 }
 
 :root[data-theme="dark"] .arbor-scrim {
-  background: color-mix(in srgb, var(--arbor-rail-raised) 68%, transparent);
+  background: color-mix(in srgb, var(--arbor-paper) 74%, transparent);
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) .arbor-scrim {
-    background: color-mix(in srgb, var(--arbor-rail-raised) 68%, transparent);
+    background: color-mix(in srgb, var(--arbor-paper) 74%, transparent);
   }
 }
 
@@ -70,7 +70,7 @@
   }
 }
 
-/* React Flow surface & edge harmonization with Warm Alabaster / Warm Inkstone */
+/* React Flow surface & edge harmonization with Classic Light / Classic Dark */
 .arbor-studio-flow.react-flow {
   --xy-background-color-default: var(--arbor-paper);
   --xy-edge-stroke-default: color-mix(

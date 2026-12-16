@@ -6,6 +6,7 @@ import {
 } from "../../api/modelConfigurationEvents.js";
 import { FormFeedback } from "../../commands/forms/FormFeedback.js";
 import { useCommandSubmission } from "../../commands/useCommandSubmission.js";
+import { ArborLogo } from "../../components/ArborLogo.js";
 import { Icon } from "../../components/Icon.js";
 import { MarkdownContent } from "../../components/MarkdownContent.js";
 import { InlineToolActivityCard } from "../../conversation/InlineToolActivityCard.js";
@@ -107,10 +108,10 @@ export function MessageRow({
       <header className="flex flex-wrap items-center gap-2 font-sans text-small">
         <span className="inline-flex items-center gap-2 font-semibold text-muted-foreground">
           <span
-            className="inline-flex size-5 shrink-0 items-center justify-center rounded-md bg-accent text-accent-foreground"
+            className="inline-flex size-5 shrink-0 items-center justify-center rounded-md bg-foreground text-background"
             aria-hidden="true"
           >
-            <Icon name="leaf" size={11} />
+            <ArborLogo size={12} />
           </span>
           {t("views.transcript.arbor")}
         </span>

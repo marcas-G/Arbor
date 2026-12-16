@@ -5,7 +5,7 @@ const styles = {
   rail: "sticky top-0 hidden w-[236px] h-screen flex-none flex-col gap-3 px-3 py-3 border-r border-solid border-rail-line/70 bg-rail text-rail-ink max-[63.99rem]:w-[208px] min-[48rem]:flex",
   brandBlock: "flex h-[32px] items-center justify-between gap-2 px-1.5",
   brandMark:
-    "inline-flex w-[24px] h-[24px] flex-none items-center justify-center rounded-sm bg-accent text-accent-foreground border border-solid border-primary/20",
+    "inline-flex w-[24px] h-[24px] flex-none items-center justify-center rounded-sm bg-foreground text-background shadow-card",
   brandCopy: "flex min-w-0 items-baseline gap-ui-1",
   brand:
     "text-title leading-none font-semibold tracking-[-0.025em] text-rail-ink",

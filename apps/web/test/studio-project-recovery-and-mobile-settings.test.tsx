@@ -474,7 +474,7 @@ describe("Inline Project Fallbacks, Session Sync, Mobile Settings & Sticky Drawe
       within(settingsDialog).getByRole("button", { name: "通用" }),
     );
     fireEvent.click(
-      within(settingsDialog).getByRole("radio", { name: /深林暗调/u }),
+      within(settingsDialog).getByRole("radio", { name: /暗色/u }),
     );
     expect(document.documentElement.getAttribute("data-theme")).toBe("dark");
     fireEvent.keyDown(settingsDialog, { key: "Escape" });

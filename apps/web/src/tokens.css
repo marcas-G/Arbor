@@ -1,35 +1,35 @@
-/* TR-WPU-A / TR-WPU-V1 product design tokens — Warm Alabaster & Warm Inkstone.
+/* TR-WPU-A / TR-WPU-V1 product design tokens — Classic Light & Classic Dark.
  * Both blocks below are mirrored from src/tokens.ts — the EC-10 test
  * (test/tokens.test.ts) keeps both in lockstep; edit values only in tokens.ts. */
 
 :root {
   color-scheme: light;
-  --arbor-paper: #f8f8f7;
-  --arbor-paper-2: #f0f1ef;
+  --arbor-paper: #f7f8fa;
+  --arbor-paper-2: #eef0f5;
   --arbor-surface: #ffffff;
   --arbor-surface-raised: #ffffff;
-  --arbor-ink: #1a1a18;
-  --arbor-ink-soft: #52514c;
+  --arbor-ink: #111318;
+  --arbor-ink-soft: #4b5262;
   --arbor-on-primary: #ffffff;
-  --arbor-line: #e3e4e0;
-  --arbor-line-strong: #73716a;
-  --arbor-leaf: #1c5945;
-  --arbor-leaf-hover: #154636;
-  --arbor-leaf-bright: #1c5945;
-  --arbor-leaf-pale: #e9f2ee;
-  --arbor-branch: #446358;
-  --arbor-attention: #8a5007;
-  --arbor-danger: #b02a24;
-  --arbor-danger-hover: #8f201b;
-  --arbor-danger-ink: #9e231e;
-  --arbor-muted: #5f5e58;
-  --arbor-sky: #2c5a73;
-  --arbor-focus: #1c5945;
-  --arbor-rail: #f0f1ef;
-  --arbor-rail-raised: #e6e8e4;
-  --arbor-rail-line: #dfe1dc;
-  --arbor-rail-ink: #1a1a18;
-  --arbor-rail-muted: #5f5e58;
+  --arbor-line: #e2e5ed;
+  --arbor-line-strong: #6e7687;
+  --arbor-leaf: #1d4ed8;
+  --arbor-leaf-hover: #1e40af;
+  --arbor-leaf-bright: #1d4ed8;
+  --arbor-leaf-pale: #eaf0fd;
+  --arbor-branch: #3c5680;
+  --arbor-attention: #8f4f05;
+  --arbor-danger: #b91c1c;
+  --arbor-danger-hover: #991b1b;
+  --arbor-danger-ink: #a81d1d;
+  --arbor-muted: #586071;
+  --arbor-sky: #1e5a8a;
+  --arbor-focus: #1d4ed8;
+  --arbor-rail: #f1f3f7;
+  --arbor-rail-raised: #e6e9f0;
+  --arbor-rail-line: #dde1e9;
+  --arbor-rail-ink: #111318;
+  --arbor-rail-muted: #586071;
   --arbor-font-sans:
     "Noto Sans SC Variable", Inter, ui-sans-serif, system-ui, -apple-system,
     BlinkMacSystemFont, "Segoe UI", sans-serif;
@@ -58,40 +58,40 @@
   --arbor-radius-large: 14px;
   --arbor-row-height: 36px;
   --arbor-shadow:
-    0 1px 2px rgba(20, 20, 18, 0.04), 0 0 0 1px rgba(20, 20, 18, 0.04);
+    0 1px 2px rgba(15, 23, 42, 0.04), 0 0 0 1px rgba(15, 23, 42, 0.04);
   --arbor-shadow-float:
-    0 12px 36px -4px rgba(20, 20, 18, 0.12),
-    0 2px 8px -2px rgba(20, 20, 18, 0.06);
+    0 12px 36px -4px rgba(15, 23, 42, 0.12),
+    0 2px 8px -2px rgba(15, 23, 42, 0.06);
 }
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --arbor-paper: #111211;
-  --arbor-paper-2: #191c1b;
-  --arbor-surface: #1b1d1c;
-  --arbor-surface-raised: #242826;
-  --arbor-ink: #ecece8;
-  --arbor-ink-soft: #a8a8a0;
+  --arbor-paper: #0d0f13;
+  --arbor-paper-2: #141820;
+  --arbor-surface: #181c24;
+  --arbor-surface-raised: #202530;
+  --arbor-ink: #eef1f6;
+  --arbor-ink-soft: #a8b0bf;
   --arbor-on-primary: #ffffff;
-  --arbor-line: #262927;
-  --arbor-line-strong: #6e726e;
-  --arbor-leaf: #1d6b52;
-  --arbor-leaf-hover: #175642;
-  --arbor-leaf-bright: #74b89b;
-  --arbor-leaf-pale: #182620;
-  --arbor-branch: #84bfa5;
-  --arbor-attention: #dfa04b;
-  --arbor-danger: #b83b35;
-  --arbor-danger-hover: #992f2a;
-  --arbor-danger-ink: #e58b86;
-  --arbor-muted: #96968e;
-  --arbor-sky: #7cb7d4;
-  --arbor-focus: #74b89b;
-  --arbor-rail: #161817;
-  --arbor-rail-raised: #0e100f;
-  --arbor-rail-line: #232624;
-  --arbor-rail-ink: #ecece8;
-  --arbor-rail-muted: #96968e;
+  --arbor-line: #252b38;
+  --arbor-line-strong: #6e7789;
+  --arbor-leaf: #2563eb;
+  --arbor-leaf-hover: #1d4ed8;
+  --arbor-leaf-bright: #7cb4ff;
+  --arbor-leaf-pale: #172236;
+  --arbor-branch: #92b4dc;
+  --arbor-attention: #e3a94c;
+  --arbor-danger: #b93832;
+  --arbor-danger-hover: #9b2c27;
+  --arbor-danger-ink: #f0908b;
+  --arbor-muted: #949dad;
+  --arbor-sky: #7eb8ea;
+  --arbor-focus: #7cb4ff;
+  --arbor-rail: #11141a;
+  --arbor-rail-raised: #1c212c;
+  --arbor-rail-line: #222834;
+  --arbor-rail-ink: #eef1f6;
+  --arbor-rail-muted: #949dad;
   --arbor-font-sans:
     "Noto Sans SC Variable", Inter, ui-sans-serif, system-ui, -apple-system,
     BlinkMacSystemFont, "Segoe UI", sans-serif;
@@ -128,32 +128,32 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     color-scheme: dark;
-    --arbor-paper: #111211;
-    --arbor-paper-2: #191c1b;
-    --arbor-surface: #1b1d1c;
-    --arbor-surface-raised: #242826;
-    --arbor-ink: #ecece8;
-    --arbor-ink-soft: #a8a8a0;
+    --arbor-paper: #0d0f13;
+    --arbor-paper-2: #141820;
+    --arbor-surface: #181c24;
+    --arbor-surface-raised: #202530;
+    --arbor-ink: #eef1f6;
+    --arbor-ink-soft: #a8b0bf;
     --arbor-on-primary: #ffffff;
-    --arbor-line: #262927;
-    --arbor-line-strong: #6e726e;
-    --arbor-leaf: #1d6b52;
-    --arbor-leaf-hover: #175642;
-    --arbor-leaf-bright: #74b89b;
-    --arbor-leaf-pale: #182620;
-    --arbor-branch: #84bfa5;
-    --arbor-attention: #dfa04b;
-    --arbor-danger: #b83b35;
-    --arbor-danger-hover: #992f2a;
-    --arbor-danger-ink: #e58b86;
-    --arbor-muted: #96968e;
-    --arbor-sky: #7cb7d4;
-    --arbor-focus: #74b89b;
-    --arbor-rail: #161817;
-    --arbor-rail-raised: #0e100f;
-    --arbor-rail-line: #232624;
-    --arbor-rail-ink: #ecece8;
-    --arbor-rail-muted: #96968e;
+    --arbor-line: #252b38;
+    --arbor-line-strong: #6e7789;
+    --arbor-leaf: #2563eb;
+    --arbor-leaf-hover: #1d4ed8;
+    --arbor-leaf-bright: #7cb4ff;
+    --arbor-leaf-pale: #172236;
+    --arbor-branch: #92b4dc;
+    --arbor-attention: #e3a94c;
+    --arbor-danger: #b93832;
+    --arbor-danger-hover: #9b2c27;
+    --arbor-danger-ink: #f0908b;
+    --arbor-muted: #949dad;
+    --arbor-sky: #7eb8ea;
+    --arbor-focus: #7cb4ff;
+    --arbor-rail: #11141a;
+    --arbor-rail-raised: #1c212c;
+    --arbor-rail-line: #222834;
+    --arbor-rail-ink: #eef1f6;
+    --arbor-rail-muted: #949dad;
     --arbor-shadow:
       0 1px 2px rgba(0, 0, 0, 0.28), 0 0 0 1px rgba(255, 255, 255, 0.06);
     --arbor-shadow-float:

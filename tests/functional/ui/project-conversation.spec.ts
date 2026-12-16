@@ -231,7 +231,7 @@ test("a user creates a project, chats, and sees the answer after restart", async
   ).toBeVisible();
 
   await page.goto(`${projectUrl}/settings`);
-  await page.getByRole("radio", { name: /深林暗调/u }).click();
+  await page.getByRole("radio", { name: /^暗色/u }).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   for (const size of [
     { width: 1440, height: 900 },
@@ -254,7 +254,7 @@ test("a user creates a project, chats, and sees the answer after restart", async
   ).toBeVisible();
   await page.getByRole("radio", { name: /简体中文/u }).click();
   await expect(page.locator("html")).toHaveAttribute("lang", "zh-CN");
-  await page.getByRole("radio", { name: /纸感浅色/u }).click();
+  await page.getByRole("radio", { name: /^浅色/u }).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
 
   expect(fixture.daemonErrors).toEqual([]);
