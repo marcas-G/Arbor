@@ -10,6 +10,7 @@ import { Badge } from "../components/Badge.js";
 import { Button } from "../components/Button.js";
 import { Empty } from "../components/Empty.js";
 import { Icon } from "../components/Icon.js";
+import { MarkdownContent } from "../components/MarkdownContent.js";
 import { MonoText } from "../components/MonoText.js";
 import { SegmentedControl } from "../components/SegmentedControl.js";
 import {
@@ -346,9 +347,12 @@ export function WorkspaceVerifyPanel({
             </div>
           ) : null}
 
-          <p className="m-0 text-small leading-relaxed text-foreground">
-            {localizedSummary}
-          </p>
+          {localizedSummary !== null ? (
+            <MarkdownContent
+              content={localizedSummary}
+              className="text-small leading-relaxed [&_ol]:my-1 [&_p]:my-1 [&_ul]:my-1"
+            />
+          ) : null}
 
           {reportChangedPaths.length > 0 ? (
             <ul className="m-0 flex list-none flex-wrap gap-1 p-0">
