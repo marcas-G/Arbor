@@ -11,6 +11,7 @@ import {
   CpuPacketStoreLive,
   CpuRunStoreLive,
 } from "./run-packet-intent-stores.js";
+import { CpuWarmSessionStoreLive } from "./warm-session-store.js";
 
 export {
   CpuBlobPinStoreLive,
@@ -19,6 +20,7 @@ export {
   CpuPacketStoreLive,
   CpuRegisterStoreLive,
   CpuRunStoreLive,
+  CpuWarmSessionStoreLive,
   CpuWorkingNotesStoreLive,
   WorkspaceDreamRunStoreLive,
 };
@@ -31,5 +33,6 @@ export const SemanticCpuStoresLive = Layer.mergeAll(
   CpuWorkingNotesStoreLive,
   CpuBlobPinStoreLive,
   CpuIrqStoreLive,
+  CpuWarmSessionStoreLive,
   WorkspaceDreamRunStoreLive,
 );

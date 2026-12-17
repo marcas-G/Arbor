@@ -395,10 +395,7 @@ export const makeWorkspaceDreamingServiceLayer = (
             cpuRuns.getWorkspaceFrontierEpoch(input.workspaceId),
           );
           const recentNotes = yield* tx.transact(
-            workingNotes.listByFrontier(
-              wsOpt.value.primarySessionId,
-              frontierEpoch,
-            ),
+            workingNotes.listRecentBySession(wsOpt.value.primarySessionId, 64),
           );
 
           const lastActivityMs = recentNotes.reduce((acc, note) => {

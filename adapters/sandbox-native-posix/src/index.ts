@@ -232,6 +232,7 @@ export const runSystemdBwrap = (
   plan: Extract<PolicyPlan, { readonly _tag: "Ready" }>,
   requestedTimeoutMs: number,
   signal: AbortSignal,
+  onOutputChunk?: (stream: "stdout" | "stderr", chunk: string) => void,
 ): Promise<Extract<SandboxProcessOutcome, { readonly _tag: "Completed" }>> => {
   signal.throwIfAborted();
   const unit = `arbor-sandbox-${process.pid}-${Date.now()}-${Math.random()
@@ -397,6 +398,28 @@ export const runSystemdBwrap = (
         void finish().then(resolveResult, rejectResult);
       },
     );
+    if (onOutputChunk !== undefined) {
+      child.stdout?.on("data", (chunk: Buffer | string) => {
+        try {
+          onOutputChunk(
+            "stdout",
+            Buffer.isBuffer(chunk) ? chunk.toString("utf8") : chunk,
+          );
+        } catch {
+          // Live observer must never disrupt supervised execution.
+        }
+      });
+      child.stderr?.on("data", (chunk: Buffer | string) => {
+        try {
+          onOutputChunk(
+            "stderr",
+            Buffer.isBuffer(chunk) ? chunk.toString("utf8") : chunk,
+          );
+        } catch {
+          // Live observer must never disrupt supervised execution.
+        }
+      });
+    }
     // Close stdin immediately so non-interactive commands (e.g. `grep -` or prompts)
     // receive immediate EOF instead of hanging until RuntimeMaxSec timeout.
     child.stdin?.end();

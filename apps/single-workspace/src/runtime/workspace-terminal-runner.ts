@@ -466,6 +466,9 @@ export const makeWorkspaceTerminalRunnerFactory = (deps: {
           cwd: invocation.cwd,
           timeoutMs,
           ambientEnvironment: invocation.ambientEnvironment,
+          ...(invocation.onOutputChunk === undefined
+            ? {}
+            : { onOutputChunk: invocation.onOutputChunk }),
         };
 
         return yield* deps.sandboxProcessPort.run(request).pipe(

@@ -396,13 +396,34 @@ export const loadDecisionSessionContext = (
           compressibleHistoryIndexes.push(sessionInputOffset + index);
         }
       }
-    } else if (conversationMessages.length > 1) {
+    } else {
       // Keep the latest human message pinned while allowing earlier answered
-      // RootConversation turns to participate in C3 budget planning so
-      // pre-turn compaction triggers before overflowing the context window.
-      const checkpointOffset = conversationCheckpointItems.length;
-      for (let index = 0; index < conversationMessages.length - 1; index += 1) {
-        compressibleHistoryIndexes.push(checkpointOffset + index);
+      // RootConversation turns AND earlier in-run dispatch_executor tool turns
+      // to participate in C3 budget planning so pre-turn compaction triggers
+      // before long engineering Root turns overflow the context window.
+      if (conversationMessages.length > 1) {
+        const checkpointOffset = conversationCheckpointItems.length;
+        for (
+          let index = 0;
+          index < conversationMessages.length - 1;
+          index += 1
+        ) {
+          compressibleHistoryIndexes.push(checkpointOffset + index);
+        }
+      }
+      if (sessionProjection.inputItems.length > 2) {
+        const latestInputIndex = latestSessionInputIndex(
+          sessionProjection.inputItems,
+        );
+        const keepTailStart = Math.max(
+          0,
+          sessionProjection.inputItems.length - 2,
+        );
+        for (let index = 0; index < keepTailStart; index += 1) {
+          if (index !== latestInputIndex) {
+            compressibleHistoryIndexes.push(sessionInputOffset + index);
+          }
+        }
       }
     }
     const expanded = yield* expandMultimodalInputItems({

@@ -32,6 +32,17 @@ const MAX_OUTPUT_TAIL_CHARS = 16_000;
 const MAX_RETAINED_FINISHED_PER_WORKSPACE = 100;
 const MAX_ACTIVE_PROCESSES_PER_WORKSPACE = 16;
 export const DEFAULT_FOREGROUND_TERMINAL_TIMEOUT_MS = 120_000;
+export const DEFAULT_BACKGROUND_PROCESS_TIMEOUT_MS = 900_000;
+
+export interface BackgroundProcessExitEvent {
+  readonly processId: string;
+  readonly workspaceId: string;
+  readonly command: string;
+  readonly cwd: string;
+  readonly exitCode: number | null;
+  readonly outputTail: string;
+  readonly endedAt: string;
+}
 
 const appendTail = (current: string, chunk: string): string => {
   const combined = current + chunk;
@@ -51,6 +62,7 @@ export interface WorkspaceBackgroundProcessManager {
     readonly background?: boolean;
     readonly timeoutMs?: number;
     readonly runner?: SandboxProcessRunner;
+    readonly onProcessExited?: (event: BackgroundProcessExitEvent) => void;
   }) => Promise<{
     readonly processId: string;
     readonly exitCode: number | null;
@@ -148,14 +160,24 @@ export const makeWorkspaceBackgroundProcessManager =
           };
         }
 
+        let streamedChunks = 0;
+        const requestedTimeoutMs =
+          input.timeoutMs ??
+          (input.background === true
+            ? DEFAULT_BACKGROUND_PROCESS_TIMEOUT_MS
+            : DEFAULT_FOREGROUND_TERMINAL_TIMEOUT_MS);
         const fiber = Effect.runFork(
           input.runner({
             executable: "/bin/sh",
             args: ["-c", input.command],
             cwd: { mount: "workspace", path: cwd },
             ambientEnvironment: {},
-            requestedTimeoutMs:
-              input.timeoutMs ?? DEFAULT_FOREGROUND_TERMINAL_TIMEOUT_MS,
+            requestedTimeoutMs,
+            onOutputChunk: (_stream, chunk) => {
+              if (chunk.length === 0) return;
+              streamedChunks += 1;
+              entry.outputTail = appendTail(entry.outputTail, chunk);
+            },
           }),
         );
         const onAbort = () => {
@@ -185,10 +207,12 @@ export const makeWorkspaceBackgroundProcessManager =
               entry.endedAt = new Date().toISOString();
               if (outcome._tag === "Completed") {
                 entry.exitCode = outcome.exitCode;
-                entry.outputTail = appendTail(
-                  entry.outputTail,
-                  [outcome.stdout, outcome.stderr].filter(Boolean).join("\n"),
-                );
+                if (streamedChunks === 0) {
+                  entry.outputTail = appendTail(
+                    entry.outputTail,
+                    [outcome.stdout, outcome.stderr].filter(Boolean).join("\n"),
+                  );
+                }
               } else {
                 entry.exitCode = 126;
                 entry.outputTail = appendTail(
@@ -197,6 +221,19 @@ export const makeWorkspaceBackgroundProcessManager =
                 );
               }
               pruneFinishedForWorkspace(input.workspaceId);
+              try {
+                input.onProcessExited?.({
+                  processId: entry.processId,
+                  workspaceId: entry.workspaceId,
+                  command: entry.command,
+                  cwd: entry.cwd,
+                  exitCode: entry.exitCode,
+                  outputTail: entry.outputTail,
+                  endedAt: entry.endedAt,
+                });
+              } catch {
+                // Exit notification must never throw unhandled rejections.
+              }
             })
             .catch((error) => {
               if (entry.status === "stopped") return;
@@ -207,6 +244,19 @@ export const makeWorkspaceBackgroundProcessManager =
                 entry.outputTail,
                 error instanceof Error ? error.message : String(error),
               );
+              try {
+                input.onProcessExited?.({
+                  processId: entry.processId,
+                  workspaceId: entry.workspaceId,
+                  command: entry.command,
+                  cwd: entry.cwd,
+                  exitCode: entry.exitCode,
+                  outputTail: entry.outputTail,
+                  endedAt: entry.endedAt,
+                });
+              } catch {
+                // Exit notification must never throw unhandled rejections.
+              }
             });
 
           return {
@@ -237,10 +287,12 @@ export const makeWorkspaceBackgroundProcessManager =
         }
         if (outcome._tag === "Completed") {
           entry.exitCode = outcome.exitCode;
-          entry.outputTail = appendTail(
-            entry.outputTail,
-            [outcome.stdout, outcome.stderr].filter(Boolean).join("\n"),
-          );
+          if (streamedChunks === 0) {
+            entry.outputTail = appendTail(
+              entry.outputTail,
+              [outcome.stdout, outcome.stderr].filter(Boolean).join("\n"),
+            );
+          }
           return {
             processId,
             exitCode: outcome.exitCode,

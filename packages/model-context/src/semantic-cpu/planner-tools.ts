@@ -180,6 +180,32 @@ export const TRANSFORM_TOOL_SCHEMA = JSON.stringify({
   },
 });
 
+export const READ_BLOB_TOOL_SCHEMA = JSON.stringify({
+  type: "object",
+  additionalProperties: false,
+  required: ["blob_id"],
+  properties: {
+    blob_id: {
+      type: "string",
+      minLength: 1,
+      description:
+        "SHA-256 blob identifier (or 'blob:<sha256>') returned by an offloaded >4 KiB tool result or report.",
+    },
+    offset_bytes: {
+      type: "integer",
+      minimum: 0,
+      description: "Optional starting UTF-8 byte offset (default 0).",
+    },
+    max_bytes: {
+      type: "integer",
+      minimum: 1,
+      maximum: 65536,
+      description:
+        "Optional maximum bytes to return in one read (default 16384, max 65536).",
+    },
+  },
+});
+
 export const ASSERT_TOOL_SCHEMA = JSON.stringify({
   type: "object",
   additionalProperties: false,
@@ -274,6 +300,16 @@ export const SEMANTIC_CPU_EXECUTOR_KERNEL_TOOLS: ReadonlyArray<ModelFacingToolDe
       description:
         "Run a 0-AI streaming-safe deterministic transform (slice, grep, jq, diff, template, stats) over inline text or registered '$ref' blob inputs.",
       schemaJson: TRANSFORM_TOOL_SCHEMA,
+      sideEffectSemantics: "ReadOnly",
+      capabilityMetadata: ["fs:read"],
+    },
+    {
+      name: "read_blob",
+      version: "1",
+      hash: fnv(`core.kernel.read_blob@1:${READ_BLOB_TOOL_SCHEMA}`),
+      description:
+        "Read a bounded byte slice from an offloaded .blobs handle by blob_id (use with transform for large logs or diffs).",
+      schemaJson: READ_BLOB_TOOL_SCHEMA,
       sideEffectSemantics: "ReadOnly",
       capabilityMetadata: ["fs:read"],
     },

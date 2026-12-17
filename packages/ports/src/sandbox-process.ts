@@ -121,6 +121,9 @@ export interface SandboxProcessRequest {
   readonly cwd: { readonly mount: string; readonly path: string };
   readonly timeoutMs: number;
   readonly ambientEnvironment: NodeJS.ProcessEnv;
+  /** Optional incremental stdout/stderr stream callback for live tail readers
+   * (e.g., managed background processes). Must never throw. */
+  readonly onOutputChunk?: (stream: "stdout" | "stderr", chunk: string) => void;
 }
 
 export type SandboxProcessInvocation = Omit<

@@ -36,6 +36,7 @@ import {
   upgradeSchema58Suffix,
   upgradeSchema59Suffix,
   upgradeSchema60Suffix,
+  upgradeSchema61Suffix,
 } from "./schema44-database/upgrades.js";
 import {
   createV39PrivateTestFile,
@@ -95,7 +96,8 @@ export interface Schema42TestDatabaseOptions {
     | 57
     | 58
     | 59
-    | 60;
+    | 60
+    | 61;
 }
 
 export interface Schema42TestDatabaseFactory {
@@ -152,7 +154,8 @@ const defaultDirectoryPrefix = (
     targetSchemaVersion === 57 ||
     targetSchemaVersion === 58 ||
     targetSchemaVersion === 59 ||
-    targetSchemaVersion === 60
+    targetSchemaVersion === 60 ||
+    targetSchemaVersion === 61
   ) {
     return `arbor-schema${targetSchemaVersion}-${kind}-`;
   }
@@ -167,7 +170,7 @@ const runTargetSuffixes = async (
   options: Schema42TestDatabaseOptions,
 ): Promise<void> => {
   const target = options.targetSchemaVersion;
-  if (target !== undefined && target >= 45 && target <= 60) {
+  if (target !== undefined && target >= 45 && target <= 61) {
     await upgradeSchema44TestDatabase({
       databaseFilename,
       p39ReportFilename,
@@ -188,6 +191,7 @@ const runTargetSuffixes = async (
     if (target >= 58) await upgradeSchema58Suffix(databaseFilename);
     if (target >= 59) await upgradeSchema59Suffix(databaseFilename);
     if (target >= 60) await upgradeSchema60Suffix(databaseFilename);
+    if (target >= 61) await upgradeSchema61Suffix(databaseFilename);
     return;
   }
   if (target === 44) {

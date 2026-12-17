@@ -91,6 +91,7 @@ export interface SemanticCpuExecutorBridgeInput {
   readonly goal: string;
   readonly scope?: ReadonlyArray<string>;
   readonly resetExecutor?: boolean;
+  readonly boundInputs?: Readonly<Record<string, unknown>>;
   readonly responseSchemaJson?: string;
   readonly allowLarge?: boolean;
   readonly warmState: WarmExecutorSessionState;

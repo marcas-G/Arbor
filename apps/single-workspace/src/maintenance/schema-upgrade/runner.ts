@@ -47,7 +47,7 @@ import {
   validatePathSet,
 } from "./paths-and-source.js";
 import {
-  verifyFinalSchema60Invariants,
+  verifyFinalSchema61Invariants,
   verifyReadOnlyNoOpTarget,
 } from "./post-checks.js";
 import { resolvePreviewPlan } from "./preview.js";
@@ -78,8 +78,8 @@ const applySyncMigrationTransaction = (
   const database = new DatabaseSync(targetPath);
   try {
     database.exec(
-      version === 57
-        ? "PRAGMA foreign_keys = OFF; BEGIN IMMEDIATE"
+      version === 57 || version === 61
+        ? "PRAGMA foreign_keys = OFF; PRAGMA legacy_alter_table = ON; BEGIN IMMEDIATE"
         : "PRAGMA foreign_keys = ON; BEGIN IMMEDIATE",
     );
     const check = Number(
@@ -103,6 +103,11 @@ const applySyncMigrationTransaction = (
         `migration ${version} produced foreign-key violations`,
       );
     database.exec("COMMIT");
+    if (version === 57 || version === 61) {
+      database.exec(
+        "PRAGMA legacy_alter_table = OFF; PRAGMA foreign_keys = ON;",
+      );
+    }
   } catch (cause) {
     try {
       if (database.isTransaction) database.exec("ROLLBACK");
@@ -140,7 +145,7 @@ const applyPrimaryMigrationTransaction = (
         );
       }
       yield* primary.unsafe(`PRAGMA user_version = ${version}`);
-      if (version >= 49 && version <= 60) {
+      if (version >= 49 && version <= 61) {
         const violations = yield* primary.unsafe("PRAGMA foreign_key_check");
         if (violations.length > 0)
           throw new SchemaUpgradeRefusal(
@@ -166,9 +171,9 @@ const runPostMaintenanceMigrations = (
         "PRAGMA user_version",
       ))[0]?.user_version,
     );
-    if (startingVersion < 39 || startingVersion > 60)
+    if (startingVersion < 39 || startingVersion > 61)
       throw new SchemaUpgradeRefusal(
-        `schema suffix 40–60 expected version 39–60, found ${startingVersion}`,
+        `schema suffix 40–61 expected version 39–61, found ${startingVersion}`,
       );
     for (const version of POST_MAINTENANCE_VERSIONS) {
       const currentRows = yield* primary.unsafe<{ user_version: number }>(
@@ -207,7 +212,12 @@ const runPostMaintenanceMigrations = (
         version === 51 ? activationCapturedAt : undefined,
       );
       hooks.beforeDatabaseTransaction?.(version);
-      if (version === 45 || version === 46 || version === 57) {
+      if (
+        version === 45 ||
+        version === 46 ||
+        version === 57 ||
+        version === 61
+      ) {
         yield* Effect.sync(() =>
           applySyncMigrationTransaction(
             targetPath,
@@ -226,7 +236,7 @@ const runPostMaintenanceMigrations = (
         );
       }
       hooks.afterDatabaseCommit?.(version);
-      if (version >= 53 && version <= 60) {
+      if (version >= 53 && version <= 61) {
         const expectedSchemaSignature = PINNED_SCHEMA_SIGNATURES[version] ?? "";
         const actualSchemaSignature = sqliteSchemaSignature(targetPath);
         if (actualSchemaSignature !== expectedSchemaSignature) {
@@ -259,7 +269,7 @@ const runPostMaintenanceMigrations = (
         assertSourceUnchanged(source);
       }
     }
-    yield* verifyFinalSchema60Invariants(primary, manifest, targetPath, source);
+    yield* verifyFinalSchema61Invariants(primary, manifest, targetPath, source);
     return manifest;
   });
 
@@ -385,7 +395,7 @@ const runMaintenanceAndMigrations = async (
     validateDescriptorPin(id);
     return pinnedDescriptorHash(id);
   });
-  if (previewVersion > 60) {
+  if (previewVersion > 61) {
     throw new SchemaUpgradeRefusal(
       `offline schema version ${previewVersion} is unsupported`,
     );
@@ -457,7 +467,7 @@ const runMaintenanceAndMigrations = async (
           );
         },
         {
-          expectedLatestSchemaVersion: 60,
+          expectedLatestSchemaVersion: 61,
           reportMustAlreadyExist,
           onPhase: (phase) => {
             failurePhase = phase;

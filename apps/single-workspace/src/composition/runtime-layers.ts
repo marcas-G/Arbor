@@ -85,7 +85,10 @@ import {
   makeWorkspaceMediaBlobLoader,
 } from "../runtime/multimodal-blob-loader.js";
 import { ProjectionQueryPortLive } from "../runtime/projection-query.js";
-import { makeSemanticCpuPromptContextLoader } from "../runtime/semantic-cpu-role-routing.js";
+import {
+  makeSemanticCpuIrqConsumer,
+  makeSemanticCpuPromptContextLoader,
+} from "../runtime/semantic-cpu-role-routing.js";
 import { WorkspacePermissionServiceLive } from "../runtime/workspace-permission-service.js";
 import {
   SandboxAuthoritySnapshot,
@@ -415,6 +418,7 @@ export const assembleDaemonAndTransportLayers = (params: {
         );
         const loadSemanticCpuPromptContext =
           yield* makeSemanticCpuPromptContextLoader();
+        const markSemanticCpuIrqsConsumed = yield* makeSemanticCpuIrqConsumer();
         const reconciliationEscalationRecorder =
           makeReconciliationEscalationRecorder({
             tx,
@@ -467,6 +471,9 @@ export const assembleDaemonAndTransportLayers = (params: {
             ...(loadSemanticCpuPromptContext === undefined
               ? {}
               : { loadSemanticCpuPromptContext }),
+            ...(markSemanticCpuIrqsConsumed === undefined
+              ? {}
+              : { markSemanticCpuIrqsConsumed }),
           });
         };
         const driverOptions = makeAgentLoopDriverOptions(

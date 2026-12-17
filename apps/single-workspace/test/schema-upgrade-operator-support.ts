@@ -282,7 +282,7 @@ export const upgradeHistoricalCopy = async (
       descriptorHashesThrough(sourceVersion),
     );
     await runSchemaUpgrade(args);
-    expect(readUserVersion(args.database)).toBe(60);
+    expect(readUserVersion(args.database)).toBe(61);
     expect(readUserVersion(sourceFixture.databaseFilename)).toBe(sourceVersion);
     expect(logicalSqliteDigest(sourceFixture.databaseFilename)).toBe(
       sourceDigest,
@@ -299,9 +299,9 @@ export const upgradeHistoricalCopy = async (
     ).records.map(({ record }) => record);
     expect(lastManifestRecord(args)).toMatchObject({
       kind: "Committed",
-      step: "0060",
-      fromVersion: 59,
-      toVersion: 60,
+      step: "0061",
+      fromVersion: 60,
+      toVersion: 61,
     });
     await extraAssertions?.({
       args,

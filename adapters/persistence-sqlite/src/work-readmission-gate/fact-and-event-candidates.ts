@@ -144,7 +144,7 @@ export const findSandboxUnavailableBlockingSource = (
     return Option.none();
   });
 
-const MAX_TURN_BUDGET_HANDOFFS_PER_REVISION = 5;
+const MAX_TURN_BUDGET_HANDOFFS_PER_REVISION = 10;
 
 const collectSettlementCandidates = (
   input: WorkReadmissionGateInput,

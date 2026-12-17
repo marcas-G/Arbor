@@ -65,7 +65,7 @@ describe("Provider Runtime Phase 1 — real Runtime + controlled OpenAI Adapter"
         firstEventTimeoutMs: mode === "first-event" ? 35 : 400,
         streamIdleTimeoutMs: mode === "stream-idle" ? 35 : 400,
         turnTimeoutMs: mode === "turn-deadline" ? 180 : 800,
-        maxAttempts: 2,
+        maxAttempts: mode === "connect" || mode === "first-event" ? 1 : 2,
         retryBackoffMs: 0,
       };
       const timerExpectation =
@@ -287,4 +287,66 @@ describe("Provider Runtime Phase 1 — real Runtime + controlled OpenAI Adapter"
       rmSync(harness.root, { recursive: true, force: true });
     }
   });
+
+  it.each([
+    ["connect", "ConnectTimeout"],
+    ["first-event", "FirstEventTimeout"],
+  ] as const)(
+    "retries pre-effect %s timeout safely on attempt 1 and succeeds",
+    async (mode, _phase) => {
+      let calls = 0;
+      const harness = makeHarness(
+        client({
+          stream: async function* ({ context }) {
+            calls += 1;
+            if (calls === 1) {
+              if (mode === "first-event") {
+                yield { type: "response_started" };
+              }
+              await waitForSignal(context.cancellationSignal as AbortSignal);
+              return;
+            }
+            yield { type: "response_started" };
+            yield { type: "text", text: "recovered-after-timeout" };
+            yield { type: "completed", finishReason: "stop" };
+          },
+        }),
+        {
+          connectTimeoutMs: mode === "connect" ? 40 : 400,
+          firstEventTimeoutMs: mode === "first-event" ? 40 : 400,
+          streamIdleTimeoutMs: 400,
+          turnTimeoutMs: 3_000,
+          maxAttempts: 2,
+          retryBackoffMs: 10,
+        },
+      );
+      try {
+        await initialize(harness);
+        const result = (await Effect.runPromise(
+          Effect.provide(runtimeEffect(), harness.app) as never,
+        )) as {
+          readonly attemptNo: number;
+          readonly events: ReadonlyArray<{
+            readonly _tag: string;
+            readonly text?: string;
+          }>;
+        };
+        expect(calls).toBe(2);
+        expect(result.attemptNo).toBe(1);
+        expect(
+          result.events.some(
+            (e) =>
+              e._tag === "TextDelta" && e.text === "recovered-after-timeout",
+          ),
+        ).toBe(true);
+        expect(readAttempt(harness.databaseFile, 0)?.outcome).toBe("TimedOut");
+        expect(readAttempt(harness.databaseFile, 0)?.retry_decision).toBe(
+          "Retry",
+        );
+        expect(readAttempt(harness.databaseFile, 1)?.outcome).toBe("Success");
+      } finally {
+        rmSync(harness.root, { recursive: true, force: true });
+      }
+    },
+  );
 });

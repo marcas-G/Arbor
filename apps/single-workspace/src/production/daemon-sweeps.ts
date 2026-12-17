@@ -28,6 +28,8 @@ import type {
   CommandStoreService,
   ConversationAttemptStoreService,
   ConversationResponseJobStoreService,
+  CpuIrqStoreService,
+  CpuRunStoreService,
   DomainEventJournalService,
   EnvironmentResolverService,
   EnvironmentRevisionStoreService,
@@ -449,6 +451,8 @@ export const processConversationProjectsTick = <R = never>(deps: {
   readonly gateway: CommandGatewayService;
   readonly clock: ClockService;
   readonly inbox?: Pick<InboxProjectionStoreService, "markConsumed">;
+  readonly cpuIrqs?: CpuIrqStoreService;
+  readonly cpuRuns?: CpuRunStoreService;
   readonly responseBodyOf: ReturnType<
     typeof import("../runtime/response-body.js").makeResponseBodyOf
   >;
@@ -514,6 +518,9 @@ export const processConversationProjectsTick = <R = never>(deps: {
         gateway: deps.gateway,
         clock: deps.clock,
         principal: deps.config.principal,
+        tx: deps.tx,
+        ...(deps.cpuIrqs === undefined ? {} : { cpuIrqs: deps.cpuIrqs }),
+        ...(deps.cpuRuns === undefined ? {} : { cpuRuns: deps.cpuRuns }),
       });
       if (
         sweepTarget !== undefined &&

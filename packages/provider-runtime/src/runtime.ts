@@ -316,6 +316,20 @@ export const ProviderRuntimeLive = (
                 providerTurnId: input.providerTurnId,
                 attemptNo,
               });
+              const attemptController = new (
+                globalThis as unknown as {
+                  readonly AbortController: new () => {
+                    readonly signal: ProviderCancellationSignal;
+                    abort(): void;
+                  };
+                }
+              ).AbortController();
+              const relayTurnAbort = () => attemptController.abort();
+              if (controller.signal.aborted) attemptController.abort();
+              else
+                controller.signal.addEventListener("abort", relayTurnAbort, {
+                  once: true,
+                });
               const context: ProviderExecutionContext = {
                 providerTurnId: input.providerTurnId,
                 attemptNo,
@@ -323,7 +337,7 @@ export const ProviderRuntimeLive = (
                   ? {}
                   : { secretRef: input.secretRef }),
                 ...(secretMaterial === undefined ? {} : { secretMaterial }),
-                cancellationSignal: controller.signal,
+                cancellationSignal: attemptController.signal,
                 turnDeadlineAt,
                 ...(resumeFrom === null
                   ? {}
@@ -339,7 +353,7 @@ export const ProviderRuntimeLive = (
                   turnDeadlineAtMs,
                   config,
                   { store, tx, clock, runtimeClock },
-                  () => controller.abort(),
+                  () => attemptController.abort(),
                   (state) => {
                     activeObservation = state.observation;
                     activeEvents = state.events;
@@ -348,6 +362,15 @@ export const ProviderRuntimeLive = (
                       activeUsage = state.usage;
                     }
                   },
+                ).pipe(
+                  Effect.ensuring(
+                    Effect.sync(() => {
+                      controller.signal.removeEventListener(
+                        "abort",
+                        relayTurnAbort,
+                      );
+                    }),
+                  ),
                 ),
               );
               const settledAt = yield* clock.now();
@@ -440,7 +463,18 @@ export const ProviderRuntimeLive = (
               }
 
               if (attempt._tag === "Timeout") {
-                controller.abort();
+                attemptController.abort();
+                if (attempt.usage !== undefined) {
+                  activeUsage = attempt.usage;
+                }
+                accumulatedNonSuccessUsage = mergeCanonicalUsage(
+                  accumulatedNonSuccessUsage,
+                  activeUsage,
+                );
+                activeUsage = undefined;
+                const deadlineExpired =
+                  attempt.phase === "TurnDeadline" ||
+                  runtimeClock.epochMillis() >= turnDeadlineAtMs;
                 const decision = decideProviderRetry({
                   cause: { _tag: "Timeout", phase: attempt.phase },
                   observation: activeObservation,
@@ -448,7 +482,7 @@ export const ProviderRuntimeLive = (
                   attemptNo,
                   maxAttempts: policy.maxAttempts,
                   cancelled: false,
-                  deadlineExpired: attempt.phase === "TurnDeadline",
+                  deadlineExpired,
                 });
                 retryDecisions.push(decision);
                 yield* tx.transact(
@@ -470,11 +504,44 @@ export const ProviderRuntimeLive = (
                   ),
                 );
                 activeAttemptNo = null;
+                const willRetryTimeout =
+                  decision.decision === "Retry" &&
+                  attemptNo + 1 < policy.maxAttempts;
+                notifyProviderProgress(input, {
+                  _tag: "AttemptFailed",
+                  providerTurnId: input.providerTurnId,
+                  attemptNo,
+                  failureKind: "TransportFailed",
+                  retrying: willRetryTimeout,
+                });
+                if (willRetryTimeout) {
+                  resumeCheckpoint =
+                    decision.strategy === "Resume" ? activeCheckpoint : null;
+                  const retryDelayMs = computeRetryBackoffMs(policy, attemptNo);
+                  const backoffMs = Math.min(
+                    retryDelayMs,
+                    Math.max(0, turnDeadlineAtMs - runtimeClock.epochMillis()),
+                  );
+                  if (backoffMs > 0) {
+                    const waitResult = yield* Effect.timeoutOption(
+                      Effect.sleep(backoffMs),
+                      Math.max(
+                        1,
+                        turnDeadlineAtMs - runtimeClock.epochMillis(),
+                      ),
+                    );
+                    if (Option.isNone(waitResult)) {
+                      return yield* settleTurnDeadline();
+                    }
+                  }
+                  continue;
+                }
+                controller.abort();
                 yield* tx.transact(
                   store.settleTurn(
                     input.providerTurnId,
                     attempt.phase,
-                    settledTurnUsageJson(attempt.usage),
+                    settledTurnUsageJson(),
                     settledAt,
                   ),
                 );

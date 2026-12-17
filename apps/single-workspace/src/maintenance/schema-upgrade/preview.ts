@@ -195,6 +195,9 @@ const applyPreviewMigrationStep = (
     throw new SchemaUpgradeRefusal(
       `private preview ${version} descriptor precondition is invalid`,
     );
+  if (descriptor.foreignKeysOff === true) {
+    database.exec("PRAGMA foreign_keys = OFF; PRAGMA legacy_alter_table = ON;");
+  }
   database.exec("BEGIN IMMEDIATE");
   try {
     if (version === 46) preflightVerificationEvidenceSnapshot(database);
@@ -213,6 +216,12 @@ const applyPreviewMigrationStep = (
       /* connection close rolls back */
     }
     throw cause;
+  } finally {
+    if (descriptor.foreignKeysOff === true) {
+      database.exec(
+        "PRAGMA legacy_alter_table = OFF; PRAGMA foreign_keys = ON;",
+      );
+    }
   }
   const violations = database.prepare("PRAGMA foreign_key_check").all();
   if (violations.length > 0)
@@ -332,7 +341,7 @@ export const resolvePreviewPlan = async (
   try {
     const previews =
       hooks.previewTemplate ??
-      (previewVersion === 60
+      (previewVersion === 61
         ? {
             prefixes: new Map(),
             p39Blocked: false,

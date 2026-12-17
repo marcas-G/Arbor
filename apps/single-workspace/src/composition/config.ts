@@ -35,6 +35,7 @@ import {
   type Clock,
   type CommandStore,
   type CpuRunStore,
+  type CpuWarmSessionStore,
   type CpuWorkingNotesStore,
   type CurrentSandboxAuthoritySnapshotPort,
   type DecisionRequestStore,
@@ -390,6 +391,7 @@ export type SingleWorkspaceServices =
   | WorkspacePlacementPort
   | WorkspaceLongTermMemoryPort
   | CpuRunStore
+  | CpuWarmSessionStore
   | CpuWorkingNotesStore
   | WorkspaceDreamRunStore
   | WorkspaceDreamingService

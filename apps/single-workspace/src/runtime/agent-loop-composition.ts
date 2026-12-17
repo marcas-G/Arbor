@@ -20,6 +20,7 @@ interface ModelDecisionCompositionOptions {
   readonly loadAttachmentBlob?: ModelDecisionServiceOptions["loadAttachmentBlob"];
   readonly loadWorkspaceMediaBlob?: ModelDecisionServiceOptions["loadWorkspaceMediaBlob"];
   readonly loadSemanticCpuPromptContext?: ModelDecisionServiceOptions["loadSemanticCpuPromptContext"];
+  readonly markSemanticCpuIrqsConsumed?: ModelDecisionServiceOptions["markSemanticCpuIrqsConsumed"];
 }
 
 export const makeModelDecisionServiceOptions = (
@@ -73,6 +74,11 @@ export const makeModelDecisionServiceOptions = (
     ? {}
     : {
         loadSemanticCpuPromptContext: input.loadSemanticCpuPromptContext,
+      }),
+  ...(input.markSemanticCpuIrqsConsumed === undefined
+    ? {}
+    : {
+        markSemanticCpuIrqsConsumed: input.markSemanticCpuIrqsConsumed,
       }),
 });
 

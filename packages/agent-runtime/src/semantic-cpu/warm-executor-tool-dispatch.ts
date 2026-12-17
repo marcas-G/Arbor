@@ -31,6 +31,54 @@ import {
 } from "./warm-executor-types.js";
 
 const encoder = new TextEncoder();
+const decoder = new TextDecoder("utf-8", { fatal: false });
+const DEFAULT_READ_BLOB_MAX_BYTES = 16_384;
+const HARD_READ_BLOB_MAX_BYTES = 65_536;
+const MAX_TRANSFORM_BLOB_BYTES = 16 * 1024 * 1024;
+const SHA256_HEX_RE = /^[0-9a-f]{64}$/iu;
+
+const extractBlobIdCandidate = (value: unknown): string | null => {
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (trimmed.startsWith("blob:")) {
+      const hex = trimmed.slice(5).trim();
+      return hex.length > 0 ? hex : null;
+    }
+    if (SHA256_HEX_RE.test(trimmed)) return trimmed;
+    return null;
+  }
+  if (typeof value === "object" && value !== null && !Array.isArray(value)) {
+    const obj = value as {
+      readonly blobId?: unknown;
+      readonly blob_id?: unknown;
+    };
+    if (typeof obj.blobId === "string" && obj.blobId.trim().length > 0) {
+      return obj.blobId.trim().replace(/^blob:/u, "");
+    }
+    if (typeof obj.blob_id === "string" && obj.blob_id.trim().length > 0) {
+      return obj.blob_id.trim().replace(/^blob:/u, "");
+    }
+  }
+  return null;
+};
+
+const hydrateTransformOperand = (
+  value: unknown,
+  blobs: ExecuteSemanticStepDependencies<unknown>["blobs"],
+): Effect.Effect<unknown> =>
+  Effect.gen(function* () {
+    const blobId = extractBlobIdCandidate(value);
+    if (blobId === null) return value;
+    const bytes = yield* Effect.match(blobs.get(blobId), {
+      onSuccess: (data) => data,
+      onFailure: () => null,
+    });
+    if (bytes === null) return value;
+    if (bytes.byteLength > MAX_TRANSFORM_BLOB_BYTES) {
+      return decoder.decode(bytes.subarray(0, MAX_TRANSFORM_BLOB_BYTES));
+    }
+    return decoder.decode(bytes);
+  });
 
 const withPinTx = <A, E>(
   tx: TransactionPortService | undefined,
@@ -331,6 +379,92 @@ export const dispatchWarmToolCall = <EProvider>(input: {
     });
     const parsedArgs = parseJsonObject(call.argumentsJson);
 
+    if (call.toolName === "read_blob") {
+      const rawId =
+        typeof parsedArgs.blob_id === "string"
+          ? parsedArgs.blob_id
+          : typeof parsedArgs.blobId === "string"
+            ? parsedArgs.blobId
+            : "";
+      const blobId = rawId.trim().replace(/^blob:/u, "");
+      if (blobId.length === 0) {
+        return {
+          kind: "Result" as const,
+          item: {
+            _tag: "ToolResult" as const,
+            callRef: call.callRef,
+            toolName: "read_blob",
+            status: "Failed" as const,
+            outputText: JSON.stringify({
+              error: "INVALID_ARGUMENTS",
+              detail: "read_blob requires a non-empty blob_id",
+            }),
+            observationRef: `exec:${call.callRef}`,
+            artifactRefs: [],
+            truncated: false,
+          },
+        };
+      }
+      const allBytes = yield* Effect.match(deps.blobs.get(blobId), {
+        onSuccess: (data) => data,
+        onFailure: () => null,
+      });
+      if (allBytes === null) {
+        return {
+          kind: "Result" as const,
+          item: {
+            _tag: "ToolResult" as const,
+            callRef: call.callRef,
+            toolName: "read_blob",
+            status: "Failed" as const,
+            outputText: JSON.stringify({
+              error: "BLOB_NOT_FOUND",
+              detail: `Blob ${blobId} was not found in store`,
+            }),
+            observationRef: `exec:${call.callRef}`,
+            artifactRefs: [],
+            truncated: false,
+          },
+        };
+      }
+      const offsetBytes =
+        typeof parsedArgs.offset_bytes === "number" &&
+        Number.isFinite(parsedArgs.offset_bytes) &&
+        parsedArgs.offset_bytes >= 0
+          ? Math.floor(parsedArgs.offset_bytes)
+          : 0;
+      const requestedMax =
+        typeof parsedArgs.max_bytes === "number" &&
+        Number.isFinite(parsedArgs.max_bytes) &&
+        parsedArgs.max_bytes > 0
+          ? Math.floor(parsedArgs.max_bytes)
+          : DEFAULT_READ_BLOB_MAX_BYTES;
+      const maxBytes = Math.min(HARD_READ_BLOB_MAX_BYTES, requestedMax);
+      const start = Math.min(offsetBytes, allBytes.byteLength);
+      const end = Math.min(allBytes.byteLength, start + maxBytes);
+      const slice = allBytes.subarray(start, end);
+      return {
+        kind: "Result" as const,
+        item: {
+          _tag: "ToolResult" as const,
+          callRef: call.callRef,
+          toolName: "read_blob",
+          status: "Succeeded" as const,
+          outputText: JSON.stringify({
+            blobId,
+            totalBytes: allBytes.byteLength,
+            offsetBytes: start,
+            returnedBytes: slice.byteLength,
+            hasMore: end < allBytes.byteLength,
+            text: decoder.decode(slice),
+          }),
+          observationRef: `exec:${call.callRef}`,
+          artifactRefs: [blobId],
+          truncated: end < allBytes.byteLength,
+        },
+      };
+    }
+
     if (call.toolName === "transform") {
       const operator =
         typeof parsedArgs.operator === "string"
@@ -342,7 +476,25 @@ export const dispatchWarmToolCall = <EProvider>(input: {
               | "template"
               | "stats")
           : "stats";
-      const res = runDeterministicTransform({ operator, args: parsedArgs });
+      const hydratedInput = yield* hydrateTransformOperand(
+        parsedArgs.input,
+        deps.blobs,
+      );
+      const hydratedSecondary =
+        parsedArgs.secondary_input !== undefined
+          ? yield* hydrateTransformOperand(
+              parsedArgs.secondary_input,
+              deps.blobs,
+            )
+          : undefined;
+      const hydratedArgs: Record<string, unknown> = {
+        ...parsedArgs,
+        input: hydratedInput,
+        ...(hydratedSecondary !== undefined
+          ? { secondary_input: hydratedSecondary }
+          : {}),
+      };
+      const res = runDeterministicTransform({ operator, args: hydratedArgs });
       if (!res.ok) {
         trackers.failedRetryCount += 1;
         trackers.hasErrorChurn = true;
@@ -405,10 +557,16 @@ export const dispatchWarmToolCall = <EProvider>(input: {
         }
         const cmd =
           typeof parsedArgs.command === "string" ? parsedArgs.command : "";
+        const rawCwd =
+          typeof parsedArgs.cwd === "object" &&
+          parsedArgs.cwd !== null &&
+          !Array.isArray(parsedArgs.cwd)
+            ? parsedArgs.cwd
+            : { mount: "workspace", path: "." };
         const shellOutcome = yield* deps.invokeTool({
           callRef: call.callRef,
           toolName: "shell",
-          argumentsJson: JSON.stringify({ command: cmd }),
+          argumentsJson: JSON.stringify({ command: cmd, cwd: rawCwd }),
           isBarrier: true,
         });
         return yield* handleExternalOutcome({

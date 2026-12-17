@@ -1,3 +1,4 @@
+import { evaluateExternalWakeGuard } from "@arbor/agent-runtime";
 import {
   type CommandGatewayService,
   newUuid7,
@@ -13,7 +14,13 @@ import {
   type WorkspaceId,
 } from "@arbor/domain";
 import { withSerializedSqliteRead } from "@arbor/persistence-sqlite";
-import type { ClockService } from "@arbor/ports";
+import {
+  type ClockService,
+  type CpuIrqStoreService,
+  type CpuRunStoreService,
+  sha256Hex,
+  type TransactionPortService,
+} from "@arbor/ports";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/unstable/sql/SqlClient";
 
@@ -103,6 +110,9 @@ export const deliverChildConversationReports = (
     readonly gateway: CommandGatewayService;
     readonly clock: Pick<ClockService, "now">;
     readonly principal?: Principal;
+    readonly tx?: TransactionPortService;
+    readonly cpuIrqs?: CpuIrqStoreService;
+    readonly cpuRuns?: CpuRunStoreService;
   },
 ): Effect.Effect<ReadonlyArray<string>, never, never> =>
   Effect.gen(function* () {
@@ -168,16 +178,95 @@ export const deliverChildConversationReports = (
         `${WORKSPACE_PRINCIPAL_PREFIX}${childWorkspaceId}`,
       );
       const childActor = parse(Actor)(String(childPrincipal));
-      const payload = {
-        messageId: reportMessageId,
-        targetWorkspaceId: parentWorkspaceId,
-        bodyRef: formatReportBody(row),
-      };
       const nowResult = yield* deps.clock.now().pipe(Effect.result);
       const issuedAt =
         nowResult._tag === "Success"
           ? nowResult.success
           : new Date().toISOString();
+      const reportBody = formatReportBody(row);
+      const dedupKey = sha256Hex(
+        `settlement-report:${childWorkspaceId}:${row.message_id}`,
+      );
+      if (deps.tx !== undefined && deps.cpuIrqs !== undefined) {
+        const tx = deps.tx;
+        const cpuIrqs = deps.cpuIrqs;
+        const cpuRuns = deps.cpuRuns;
+        const guardOutcome = yield* tx
+          .transact(
+            Effect.gen(function* () {
+              const currentFrontierEpoch =
+                cpuRuns !== undefined
+                  ? yield* cpuRuns.getWorkspaceFrontierEpoch(parentWorkspaceId)
+                  : 0;
+              const existingIrqs = yield* cpuIrqs.listPending(
+                parentWorkspaceId,
+                currentFrontierEpoch,
+              );
+              const decision = evaluateExternalWakeGuard(
+                {
+                  eventId: dedupKey,
+                  kind: "SettlementReport",
+                  sourceWorkspaceId: String(childWorkspaceId),
+                  correlationId: row.message_id,
+                  occurredAtMs: Date.parse(issuedAt) || Date.now(),
+                  summary: reportBody.slice(0, 300),
+                },
+                {
+                  currentFrontierEpoch,
+                  waitCorrelationId: null,
+                  watchedWorkspaceRefs: [],
+                  existingIrqs,
+                  consecutiveEmptyWakes: 0,
+                  lastWakeAtMs: null,
+                },
+              );
+              if (decision.action === "WAKE_NOW") {
+                yield* cpuIrqs.enqueueIdempotent({
+                  irqId: `irq_rep_${newUuid7("child-report-irq", row.message_id)}`,
+                  workspaceId: parentWorkspaceId,
+                  executionId: null,
+                  originFrontierEpoch: currentFrontierEpoch,
+                  priority: decision.priority,
+                  sourceKind: "CHILD_DELIVER",
+                  trust: {
+                    trustLevel: "UNTRUSTED_DATA",
+                    externalTainted: false,
+                  },
+                  dedupKey,
+                  payloadMode: "INLINE",
+                  inlineJson: JSON.stringify({
+                    kind: "settlement_report",
+                    childWorkspaceId,
+                    childName: row.child_name,
+                    directiveMessageId: row.message_id,
+                    outcome: row.job_state,
+                  }),
+                  blobId: null,
+                  previewText: reportBody.slice(0, 300),
+                  payloadRegRef: null,
+                  status: "PENDING",
+                  createdAt: issuedAt,
+                  consumedAt: null,
+                });
+              }
+              return decision;
+            }),
+          )
+          .pipe(Effect.result);
+        if (
+          guardOutcome._tag === "Success" &&
+          (guardOutcome.success.action === "DROP_STALE_EPOCH" ||
+            guardOutcome.success.action === "DROP_DUPLICATE" ||
+            guardOutcome.success.action === "ESCALATE_PING_PONG_LIMIT")
+        ) {
+          continue;
+        }
+      }
+      const payload = {
+        messageId: reportMessageId,
+        targetWorkspaceId: parentWorkspaceId,
+        bodyRef: reportBody,
+      };
       const outcome = yield* deps.gateway
         .execute(
           {

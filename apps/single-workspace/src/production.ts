@@ -29,6 +29,7 @@ import {
   ConversationAttemptStore,
   ConversationResponseJobStore,
   CpuIntentStore,
+  CpuIrqStore,
   CpuPacketStore,
   CpuRunStore,
   DeliverableRepository,
@@ -58,6 +59,7 @@ import {
   VerificationRepository,
   VerificationSignalReconciliationStore,
   WorkRepository,
+  WorkspaceDreamRunStore,
   WorkspaceRepository,
   WorkspaceResourceActivationStore,
   WorkWaitStore,
@@ -185,8 +187,10 @@ export const ProductionDaemonServiceLive = (
       const snapshotRetentionOpt =
         yield* Effect.serviceOption(SnapshotRetention);
       const cpuRunsOpt = yield* Effect.serviceOption(CpuRunStore);
+      const cpuIrqsOpt = yield* Effect.serviceOption(CpuIrqStore);
       const cpuPacketsOpt = yield* Effect.serviceOption(CpuPacketStore);
       const cpuIntentsOpt = yield* Effect.serviceOption(CpuIntentStore);
+      const dreamRunsOpt = yield* Effect.serviceOption(WorkspaceDreamRunStore);
       const recoverySemaphore = Semaphore.makeUnsafe(1);
       const MAINTENANCE_SWEEP_INTERVAL_MS = 60_000;
       let lastMaintenanceSweepAtMs = 0;
@@ -353,6 +357,25 @@ export const ProductionDaemonServiceLive = (
                   Effect.ignore,
                 );
             }
+            if (Option.isSome(dreamRunsOpt)) {
+              const dreamNow = yield* clock.now();
+              yield* tx
+                .transact(
+                  dreamRunsOpt.value.reconcileStaleRunning(
+                    dreamNow,
+                    "Daemon restarted while Dreaming was RUNNING",
+                  ),
+                )
+                .pipe(
+                  Effect.tapError((cause) =>
+                    Effect.logWarning(
+                      "stale dreaming reconciliation skipped",
+                      cause,
+                    ),
+                  ),
+                  Effect.ignore,
+                );
+            }
             yield* reconcileVerificationSignals;
             yield* Effect.sync(() => {
               try {
@@ -395,6 +418,25 @@ export const ProductionDaemonServiceLive = (
           Effect.asVoid(
             Effect.gen(function* () {
               yield* expireExecutableApprovals;
+              if (Option.isSome(dreamRunsOpt)) {
+                const dreamNow = yield* clock.now();
+                yield* tx
+                  .transact(
+                    dreamRunsOpt.value.reconcileStaleRunning(
+                      dreamNow,
+                      "Daemon restarted while Dreaming was RUNNING",
+                    ),
+                  )
+                  .pipe(
+                    Effect.tapError((cause) =>
+                      Effect.logWarning(
+                        "stale dreaming reconciliation skipped",
+                        cause,
+                      ),
+                    ),
+                    Effect.ignore,
+                  );
+              }
               yield* reconcileVerificationSignals;
               yield* recoverConversationResponseAdmission({
                 gateway,
@@ -422,6 +464,7 @@ export const ProductionDaemonServiceLive = (
         WorkspaceDreamingService,
       );
       let lastDreamSweepAtMs = 0;
+      let dreamSweepInFlight = false;
       const DREAM_SWEEP_INTERVAL_MS = 60_000;
 
       const runConversationTick = (
@@ -539,6 +582,12 @@ export const ProductionDaemonServiceLive = (
               gateway,
               clock,
               inbox,
+              ...(Option.isSome(cpuIrqsOpt)
+                ? { cpuIrqs: cpuIrqsOpt.value }
+                : {}),
+              ...(Option.isSome(cpuRunsOpt)
+                ? { cpuRuns: cpuRunsOpt.value }
+                : {}),
               responseBodyOf,
               runIfDispatchable,
             });
@@ -608,12 +657,29 @@ export const ProductionDaemonServiceLive = (
             }
             if (
               Option.isSome(dreamingServiceOpt) &&
+              !dreamSweepInFlight &&
               Date.now() - lastDreamSweepAtMs >= DREAM_SWEEP_INTERVAL_MS
             ) {
               lastDreamSweepAtMs = Date.now();
-              yield* dreamingServiceOpt.value
-                .runScheduledSweep()
-                .pipe(Effect.ignore);
+              const dreamTask = Effect.sync(() => {
+                dreamSweepInFlight = true;
+              }).pipe(
+                Effect.flatMap(() =>
+                  dreamingServiceOpt.value
+                    .runScheduledSweep()
+                    .pipe(Effect.ignore),
+                ),
+                Effect.ensuring(
+                  Effect.sync(() => {
+                    dreamSweepInFlight = false;
+                  }),
+                ),
+              );
+              if (scope !== undefined) {
+                yield* Effect.forkIn(dreamTask, scope);
+              } else {
+                yield* dreamTask;
+              }
             }
           }),
         );

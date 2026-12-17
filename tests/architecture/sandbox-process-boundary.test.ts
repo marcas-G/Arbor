@@ -523,7 +523,7 @@ const scanSource = (source: string, path: string): ReadonlyArray<string> => {
     const normalizedSource = source.replace(/\r\n?/gu, "\n");
     if (
       createHash("sha256").update(normalizedSource, "utf8").digest("hex") !==
-        "be5768785224007f367a47f16c7fa4a315f89876e4ed81927f0b786404938221" ||
+        "265cb0e72394c71fce0476bdccf11f12529d4811fd3c591c6e5d071ac5fcc7c6" ||
       spawnCalls !== 1 ||
       !fixedImport ||
       !fixedSpawn

@@ -7,11 +7,7 @@ import {
   type WarmExecutorToolCall,
   type WarmExecutorTurnOutput,
 } from "@arbor/agent-runtime";
-import {
-  DEFAULT_WORKSPACE_PERMISSION_MODE,
-  executionEpisode,
-  type WorkspacePermissionMode,
-} from "@arbor/domain";
+import { executionEpisode, type WorkspacePermissionMode } from "@arbor/domain";
 import {
   AssertionCheckerPort,
   type AssertionCheckerPortService,
@@ -19,8 +15,12 @@ import {
   type ClockService,
   CpuBlobPinStore,
   type CpuBlobPinStoreService,
+  CpuRegisterStore,
+  type CpuRegisterStoreService,
   CpuRunStore,
   type CpuRunStoreService,
+  CpuWarmSessionStore,
+  type CpuWarmSessionStoreService,
   CpuWorkingNotesStore,
   type CpuWorkingNotesStoreService,
   InboxProjectionStore,
@@ -32,6 +32,8 @@ import {
   type WorkspaceLongTermMemoryPortService,
   WorkspacePermissionStore,
   type WorkspacePermissionStoreService,
+  WorkspaceRepository,
+  type WorkspaceRepositoryService,
 } from "@arbor/ports";
 import { Effect, Option } from "effect";
 import {
@@ -42,6 +44,13 @@ import {
   SemanticCpuWarmRegistry,
   type WarmExecutorStateRegistry,
 } from "../semantic-cpu-bridge-port.js";
+import {
+  hydrateDispatchInputs,
+  hydrateWarmSessionState,
+  persistDispatchDstRegister,
+  persistWarmSessionState,
+  resolveEffectiveWorkspacePermissionMode,
+} from "../semantic-cpu-helpers.js";
 
 export {
   makeWarmExecutorStateRegistry,
@@ -53,10 +62,13 @@ export interface SemanticCpuControlDependencies {
   readonly clock: ClockService;
   readonly blobs: BlobStorePortService;
   readonly cpuRuns?: CpuRunStoreService;
+  readonly cpuRegisters?: CpuRegisterStoreService;
+  readonly warmSessions?: CpuWarmSessionStoreService;
   readonly workingNotes?: CpuWorkingNotesStoreService;
   readonly blobPins?: CpuBlobPinStoreService;
   readonly longTermMemory?: WorkspaceLongTermMemoryPortService;
   readonly workspacePermissions?: WorkspacePermissionStoreService;
+  readonly workspaces?: WorkspaceRepositoryService;
   readonly assertionChecker?: AssertionCheckerPortService;
   readonly inbox?: Pick<InboxProjectionStoreService, "currentSequence">;
   readonly warmRegistry?: WarmExecutorStateRegistry;
@@ -377,29 +389,42 @@ export const makeSemanticCpuControlActionHandlers = (
                 )
             : 0;
         const permissionMode: WorkspacePermissionMode =
-          deps.workspacePermissions !== undefined
-            ? yield* deps.tx
-                .transact(
-                  deps.workspacePermissions.getMode(execution.workspaceId),
-                )
-                .pipe(
-                  Effect.map((opt) =>
-                    Option.isSome(opt)
-                      ? opt.value.mode
-                      : DEFAULT_WORKSPACE_PERMISSION_MODE,
-                  ),
-                  Effect.mapError((cause) => ({
-                    _tag: "AgentActionOperationalFailure" as const,
-                    operation: "DispatchExecutor.mode",
-                    cause,
-                  })),
-                )
-            : DEFAULT_WORKSPACE_PERMISSION_MODE;
+          yield* resolveEffectiveWorkspacePermissionMode({
+            workspaceId: execution.workspaceId,
+            tx: deps.tx,
+            ...(deps.workspacePermissions !== undefined
+              ? { workspacePermissions: deps.workspacePermissions }
+              : {}),
+            ...(deps.workspaces !== undefined
+              ? { workspaces: deps.workspaces }
+              : {}),
+          }).pipe(
+            Effect.mapError((cause) => ({
+              _tag: "AgentActionOperationalFailure" as const,
+              operation: "DispatchExecutor.mode",
+              cause,
+            })),
+          );
 
-        const warmState = registry.getOrCreate(
-          execution.workspaceId,
+        const warmState = yield* hydrateWarmSessionState({
+          workspaceId: execution.workspaceId,
           frontierEpoch,
-        );
+          registry,
+          tx: deps.tx,
+          ...(deps.warmSessions !== undefined
+            ? { warmSessions: deps.warmSessions }
+            : {}),
+        });
+        const boundInputs = yield* hydrateDispatchInputs({
+          inputRefs: action.inputs,
+          sessionId: execution.sessionId,
+          frontierEpoch,
+          tx: deps.tx,
+          blobs: deps.blobs,
+          ...(deps.cpuRegisters !== undefined
+            ? { cpuRegisters: deps.cpuRegisters }
+            : {}),
+        });
 
         if (deps.runExecutorBridge !== undefined) {
           const bridged = yield* deps
@@ -416,6 +441,7 @@ export const makeSemanticCpuControlActionHandlers = (
               goal: action.goal,
               ...(action.scope !== undefined ? { scope: action.scope } : {}),
               ...(action.resetExecutor === true ? { resetExecutor: true } : {}),
+              ...(boundInputs !== undefined ? { boundInputs } : {}),
               ...(action.responseSchemaJson !== undefined
                 ? { responseSchemaJson: action.responseSchemaJson }
                 : {}),
@@ -430,6 +456,16 @@ export const makeSemanticCpuControlActionHandlers = (
               })),
             );
           registry.set(execution.workspaceId, bridged.nextWarmState);
+          if (action.mode === "WarmMain") {
+            yield* persistWarmSessionState({
+              state: bridged.nextWarmState,
+              updatedAt: nowStr,
+              tx: deps.tx,
+              ...(deps.warmSessions !== undefined
+                ? { warmSessions: deps.warmSessions }
+                : {}),
+            });
+          }
           if (bridged.terminalOutcome !== undefined) {
             return bridged.terminalOutcome;
           }
@@ -440,6 +476,24 @@ export const makeSemanticCpuControlActionHandlers = (
               revision: bridged.suspendedApprovalRevision ?? 0,
             };
           }
+          yield* persistDispatchDstRegister({
+            dst: action.dst,
+            serializedReportJson: bridged.serializedReportJson,
+            sessionId: execution.sessionId,
+            workspaceId: execution.workspaceId,
+            executionId: execution.executionId,
+            frontierEpoch,
+            stepSeq: bridged.nextWarmState.stepCount,
+            sourceOp: `dispatch_executor:${action.mode}`,
+            now: nowStr,
+            tx: deps.tx,
+            blobs: deps.blobs,
+            ...(deps.cpuRuns !== undefined ? { cpuRuns: deps.cpuRuns } : {}),
+            ...(deps.cpuRegisters !== undefined
+              ? { cpuRegisters: deps.cpuRegisters }
+              : {}),
+            ...(deps.blobPins !== undefined ? { blobPins: deps.blobPins } : {}),
+          });
           if (bridged.terminalDenial !== undefined) {
             return {
               _tag: "Observation" as const,
@@ -470,6 +524,7 @@ export const makeSemanticCpuControlActionHandlers = (
               goal: action.goal,
               ...(action.scope !== undefined ? { scope: action.scope } : {}),
               ...(action.resetExecutor === true ? { resetExecutor: true } : {}),
+              ...(boundInputs !== undefined ? { boundInputs } : {}),
               ...(action.responseSchemaJson !== undefined
                 ? { responseSchemaJson: action.responseSchemaJson }
                 : {}),
@@ -515,6 +570,34 @@ export const makeSemanticCpuControlActionHandlers = (
             })),
           );
           registry.set(execution.workspaceId, stepResult.nextWarmState);
+          if (action.mode === "WarmMain") {
+            yield* persistWarmSessionState({
+              state: stepResult.nextWarmState,
+              updatedAt: nowStr,
+              tx: deps.tx,
+              ...(deps.warmSessions !== undefined
+                ? { warmSessions: deps.warmSessions }
+                : {}),
+            });
+          }
+          yield* persistDispatchDstRegister({
+            dst: action.dst,
+            serializedReportJson: stepResult.serializedReportJson,
+            sessionId: execution.sessionId,
+            workspaceId: execution.workspaceId,
+            executionId: execution.executionId,
+            frontierEpoch,
+            stepSeq: stepResult.nextWarmState.stepCount,
+            sourceOp: `dispatch_executor:${action.mode}`,
+            now: nowStr,
+            tx: deps.tx,
+            blobs: deps.blobs,
+            ...(deps.cpuRuns !== undefined ? { cpuRuns: deps.cpuRuns } : {}),
+            ...(deps.cpuRegisters !== undefined
+              ? { cpuRegisters: deps.cpuRegisters }
+              : {}),
+            ...(deps.blobPins !== undefined ? { blobPins: deps.blobPins } : {}),
+          });
           return observation(stepResult.serializedReportJson);
         }
 
@@ -540,6 +623,8 @@ export const makeSemanticCpuControlActionHandlers = (
 export const yieldOptionalSemanticCpuControlDeps = () =>
   Effect.gen(function* () {
     const cpuRuns = yield* Effect.serviceOption(CpuRunStore);
+    const cpuRegisters = yield* Effect.serviceOption(CpuRegisterStore);
+    const warmSessions = yield* Effect.serviceOption(CpuWarmSessionStore);
     const workingNotes = yield* Effect.serviceOption(CpuWorkingNotesStore);
     const blobPins = yield* Effect.serviceOption(CpuBlobPinStore);
     const longTermMemory = yield* Effect.serviceOption(
@@ -548,6 +633,7 @@ export const yieldOptionalSemanticCpuControlDeps = () =>
     const workspacePermissions = yield* Effect.serviceOption(
       WorkspacePermissionStore,
     );
+    const workspaces = yield* Effect.serviceOption(WorkspaceRepository);
     const assertionChecker = yield* Effect.serviceOption(AssertionCheckerPort);
     const inbox = yield* Effect.serviceOption(InboxProjectionStore);
     const warmRegistry = yield* Effect.serviceOption(SemanticCpuWarmRegistry);
@@ -556,6 +642,12 @@ export const yieldOptionalSemanticCpuControlDeps = () =>
     );
     return {
       ...(Option.isSome(cpuRuns) ? { cpuRuns: cpuRuns.value } : {}),
+      ...(Option.isSome(cpuRegisters)
+        ? { cpuRegisters: cpuRegisters.value }
+        : {}),
+      ...(Option.isSome(warmSessions)
+        ? { warmSessions: warmSessions.value }
+        : {}),
       ...(Option.isSome(workingNotes)
         ? { workingNotes: workingNotes.value }
         : {}),
@@ -566,6 +658,7 @@ export const yieldOptionalSemanticCpuControlDeps = () =>
       ...(Option.isSome(workspacePermissions)
         ? { workspacePermissions: workspacePermissions.value }
         : {}),
+      ...(Option.isSome(workspaces) ? { workspaces: workspaces.value } : {}),
       ...(Option.isSome(assertionChecker)
         ? { assertionChecker: assertionChecker.value }
         : {}),

@@ -312,11 +312,15 @@ export const handleSessionActionRoute = async (
           [nowIso, targetWsId],
         );
         yield* sqlClient.unsafe(
-          "UPDATE cpu_irq_queue SET status = 'CANCELLED', handled_at = ? WHERE workspace_id = ? AND status = 'PENDING'",
+          "UPDATE cpu_irq_queue SET status = 'CANCELLED', consumed_at = ? WHERE workspace_id = ? AND status = 'PENDING'",
           [nowIso, targetWsId],
         );
         yield* sqlClient.unsafe(
-          "DELETE FROM cpu_blob_pins WHERE workspace_id = ? AND owner_kind IN ('REGISTER', 'WORKING_NOTE', 'IRQ')",
+          "DELETE FROM cpu_blob_pins WHERE workspace_id = ? AND owner_kind IN ('REGISTER_SLOT', 'WORKING_NOTE', 'IRQ_PAYLOAD')",
+          [targetWsId],
+        );
+        yield* sqlClient.unsafe(
+          "DELETE FROM cpu_warm_sessions WHERE workspace_id = ?",
           [targetWsId],
         );
       }).pipe(Effect.ignore),

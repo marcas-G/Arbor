@@ -11,6 +11,7 @@ import {
 import { newUuid7 } from "@arbor/application";
 import {
   ContextEpochNumber,
+  type Execution,
   type ExecutorDispatchMode,
   ProviderTurnId,
   parse,
@@ -23,6 +24,7 @@ import {
   BlobStorePort,
   Clock,
   CpuBlobPinStore,
+  CpuWarmSessionStore,
   EnvironmentRevisionStore,
   ExecutableApprovalStore,
   IdGenerator,
@@ -37,6 +39,7 @@ import {
   TransactionPort,
   WorkRepository,
   WorkspaceRepository,
+  WorkspaceSandboxAuthorizationStore,
 } from "@arbor/ports";
 import { Effect, Layer, Option } from "effect";
 import {
@@ -139,6 +142,10 @@ export const makeSemanticCpuExecutorBridgeLayer = (
       const works = yield* WorkRepository;
       const environmentRevisions = yield* EnvironmentRevisionStore;
       const blobPinsOpt = yield* Effect.serviceOption(CpuBlobPinStore);
+      const warmSessionsOpt = yield* Effect.serviceOption(CpuWarmSessionStore);
+      const sandboxAuthorizationsOpt = yield* Effect.serviceOption(
+        WorkspaceSandboxAuthorizationStore,
+      );
       const assertionCheckerOpt =
         yield* Effect.serviceOption(AssertionCheckerPort);
       const approvalsOpt = yield* Effect.serviceOption(ExecutableApprovalStore);
@@ -147,12 +154,26 @@ export const makeSemanticCpuExecutorBridgeLayer = (
       );
 
       const resolveNetworkEnabled = (
+        projectId: Execution["projectId"],
         workspaceId: WorkspaceId,
       ): Effect.Effect<boolean> => {
         if (config.isWorkspaceNetworkEnabled !== undefined) {
           return config.isWorkspaceNetworkEnabled(workspaceId);
         }
-        return Effect.succeed(false);
+        if (Option.isNone(sandboxAuthorizationsOpt)) {
+          return Effect.succeed(false);
+        }
+        const authorizations = sandboxAuthorizationsOpt.value;
+        return Effect.match(
+          tx.transact(authorizations.findCurrent(projectId, workspaceId)),
+          {
+            onFailure: () => false,
+            onSuccess: (found) =>
+              Option.isSome(found) &&
+              found.value.state === "Granted" &&
+              found.value.networkPolicy.mode !== "Disabled",
+          },
+        );
       };
 
       const loadCatalogTools = (): Effect.Effect<
@@ -199,6 +220,7 @@ export const makeSemanticCpuExecutorBridgeLayer = (
             const { execution, context, invocation } = input;
             const target = yield* resolveExecutorTarget(execution.workspaceId);
             const networkEnabled = yield* resolveNetworkEnabled(
+              execution.projectId,
               execution.workspaceId,
             );
             const availableTools = yield* loadCatalogTools();
@@ -356,7 +378,8 @@ export const makeSemanticCpuExecutorBridgeLayer = (
                     observedInputTokens =
                       (observedInputTokens ?? 0) +
                       event.inputTokens +
-                      (event.cacheReadTokens ?? 0);
+                      (event.cacheReadTokens ?? 0) +
+                      (event.cacheWriteTokens ?? 0);
                     observedOutputTokens =
                       (observedOutputTokens ?? 0) + event.outputTokens;
                   }
@@ -381,7 +404,21 @@ export const makeSemanticCpuExecutorBridgeLayer = (
               readonly isBarrier: boolean;
             }): Effect.Effect<ExecutorToolExecutionResult, unknown> =>
               Effect.gen(function* () {
-                const idx = innerToolCounter++;
+                const idx = Option.isSome(warmSessionsOpt)
+                  ? yield* Effect.match(
+                      tx.transact(
+                        warmSessionsOpt.value.reserveInnerToolSeq(
+                          execution.workspaceId,
+                          input.frontierEpoch,
+                          nowStr,
+                        ),
+                      ),
+                      {
+                        onFailure: () => innerToolCounter++,
+                        onSuccess: (seq) => seq,
+                      },
+                    )
+                  : innerToolCounter++;
                 const startedAt = Date.now();
                 const resumed =
                   resumedApprovalBinding !== undefined &&
@@ -613,6 +650,9 @@ export const makeSemanticCpuExecutorBridgeLayer = (
                 ...(input.scope !== undefined ? { scope: input.scope } : {}),
                 ...(input.resetExecutor === true
                   ? { resetExecutor: true }
+                  : {}),
+                ...(input.boundInputs !== undefined
+                  ? { boundInputs: input.boundInputs }
                   : {}),
                 ...(input.responseSchemaJson !== undefined
                   ? { responseSchemaJson: input.responseSchemaJson }

@@ -404,6 +404,36 @@ export const prepareTurnForDecision = (
       options.loadProjectInstructions !== undefined
         ? yield* options.loadProjectInstructions(input.execution.workspaceId)
         : [];
+    const cpuPromptCtx =
+      (turnProfile.purpose === "RootConversation" ||
+        turnProfile.purpose === "WorkspaceWork") &&
+      options.loadSemanticCpuPromptContext !== undefined
+        ? yield* options.loadSemanticCpuPromptContext({
+            workspaceId: input.execution.workspaceId,
+            sessionId: input.execution.sessionId,
+          })
+        : undefined;
+    const semanticCpuReserveTokens =
+      cpuPromptCtx === undefined
+        ? 0
+        : Math.ceil(
+            (cpuPromptCtx.memoryIndexMarkdown.length +
+              cpuPromptCtx.workingNotesSnapshot.reduce(
+                (acc, note) =>
+                  acc + note.key.length + note.valuePreview.length + 32,
+                0,
+              ) +
+              cpuPromptCtx.pendingIrqs.reduce(
+                (acc, irq) =>
+                  acc +
+                  irq.sourceKind.length +
+                  irq.summary.length +
+                  (irq.payloadRegRef?.length ?? 0) +
+                  48,
+                0,
+              )) /
+              4,
+          );
     const baseReasoningEffort =
       phase.conversation.reasoningEffort ??
       (yield* resolveExecutionReasoningEffort({
@@ -446,7 +476,7 @@ export const prepareTurnForDecision = (
         budget: {
           modelWindow: capability.contextWindow,
           outputReserve: capability.outputCeiling,
-          protocolReserve: 100,
+          protocolReserve: 100 + semanticCpuReserveTokens,
           toolReserve: 100,
         },
         controlBasis,
@@ -638,37 +668,34 @@ export const prepareTurnForDecision = (
 
     const baseRequest = preparation.turn.request;
     let compiledRequest = baseRequest;
-    if (
-      baseRequest.requestVersion === 2 &&
-      (turnProfile.purpose === "RootConversation" ||
-        turnProfile.purpose === "WorkspaceWork") &&
-      options.loadSemanticCpuPromptContext !== undefined
-    ) {
-      const cpuPromptCtx = yield* options.loadSemanticCpuPromptContext({
-        workspaceId: input.execution.workspaceId,
-        sessionId: input.execution.sessionId,
+    if (baseRequest.requestVersion === 2 && cpuPromptCtx !== undefined) {
+      const fourSeg = compilePlannerFourSegments({
+        seg1CanonicalInstructions: baseRequest.instructions,
+        ...(cpuPromptCtx.memoryIndexMarkdown.trim().length > 0
+          ? {
+              seg2LongTermMemoryIndexMarkdown: cpuPromptCtx.memoryIndexMarkdown,
+            }
+          : {}),
+        seg2WorkingNotesSnapshot: cpuPromptCtx.workingNotesSnapshot,
+        contextEpochNumber: Number(stepContext.contextEpoch),
+        seg3FrontierItems: baseRequest.inputItems,
+        ...(cpuPromptCtx.pendingIrqs.length > 0
+          ? { seg4PendingIrqs: cpuPromptCtx.pendingIrqs }
+          : {}),
       });
-      if (cpuPromptCtx !== undefined) {
-        const fourSeg = compilePlannerFourSegments({
-          seg1CanonicalInstructions: baseRequest.instructions,
-          ...(cpuPromptCtx.memoryIndexMarkdown.trim().length > 0
-            ? {
-                seg2LongTermMemoryIndexMarkdown:
-                  cpuPromptCtx.memoryIndexMarkdown,
-              }
-            : {}),
-          seg2WorkingNotesSnapshot: cpuPromptCtx.workingNotesSnapshot,
-          contextEpochNumber: Number(stepContext.contextEpoch),
-          seg3FrontierItems: baseRequest.inputItems,
-          ...(cpuPromptCtx.pendingIrqs.length > 0
-            ? { seg4PendingIrqs: cpuPromptCtx.pendingIrqs }
-            : {}),
+      compiledRequest = {
+        ...baseRequest,
+        instructions: fourSeg.instructions,
+        inputItems: fourSeg.inputItems,
+      };
+      if (
+        cpuPromptCtx.pendingIrqs.length > 0 &&
+        options.markSemanticCpuIrqsConsumed !== undefined
+      ) {
+        yield* options.markSemanticCpuIrqsConsumed({
+          workspaceId: input.execution.workspaceId,
+          irqIds: cpuPromptCtx.pendingIrqs.map((irq) => irq.irqId),
         });
-        compiledRequest = {
-          ...baseRequest,
-          instructions: fourSeg.instructions,
-          inputItems: fourSeg.inputItems,
-        };
       }
     }
 
