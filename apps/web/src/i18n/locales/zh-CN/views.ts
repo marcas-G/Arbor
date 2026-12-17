@@ -355,6 +355,36 @@ export const viewsZhCN: ViewsMessages = {
       verification: "关联验证",
       targetWorkRevision: "目标工作修订版本",
     },
+    summaries: {
+      reconciliationEscalated:
+        "上次外部操作在收到确认前中断，请核对实际状态后再继续。",
+      verifierOrphan: "独立验证在得出结论前中断，可重新触发验证。",
+      runtimeSafetyEnvelope:
+        "本次运行因触发安全边界保护而中断，请检查工作区状态。",
+      dependencyUnfulfillable: "前置依赖已被标记为无法满足，请调整当前计划。",
+      deadlock: "检测到任务依赖循环等待，需撤回依赖或调整方向。",
+      vacantProducerBound: "前置依赖等待的目标工作区当前没有进行中的任务。",
+      vacantProducerAny: "前置依赖当前没有可接手的目标工作区。",
+      assignWorkBindingFailure:
+        "委派任务的目标绑定校验未通过，自动恢复已暂停。",
+      submittedDecisionBindingFailure:
+        "调度决策状态无法自动恢复，请检查当前工作区状态。",
+      legacyAdoptionEvidenceInsufficient:
+        "历史动作缺少完整执行凭据，已暂停自动恢复并保持只读。",
+      processExecutionDisabled: "当前服务已禁用命令执行，操作未启动。",
+      nativeOsTupleUnavailable: "本机 Linux 隔离沙箱环境未就绪，操作未启动。",
+      sandboxPolicyDecisionRequired: "继续执行前需先确认工作区沙箱策略。",
+      sandboxProviderUnavailable: "本机沙箱环境不可用，执行未启动。",
+      sandboxRecoveryBindingFailure: "沙箱恢复凭据缺失或失效，执行已暂停。",
+      terminalProviderFailure:
+        "模型服务未能完成本次运行，请检查模型配置或网络连接后恢复。",
+      terminalProviderFailureIntegrity:
+        "模型失败恢复记录校验异常，任务已暂停，请检查诊断信息后再试。",
+      conversationNeedsAttentionReason:
+        "对话回复已暂停（{reason}），可继续重试或取消回复。",
+      conversationNeedsAttentionGeneric:
+        "对话回复已暂停，请查看诊断信息后继续或取消回复。",
+    },
   },
   usagePage: { title: "用量", detailTitle: "用量明细" },
 };

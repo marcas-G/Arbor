@@ -45,7 +45,7 @@ export function ClarificationCard({
   readonly onAnswered: (updated: ClarificationRequestDto) => void;
   readonly onFollowUpSent?: (() => void) | undefined;
 }) {
-  const { locale, t } = useI18n();
+  const { t } = useI18n();
   const session = useContext(SessionContext);
   const queryClient = useContext(QueryClientContext);
   const [internalCollapsed, setInternalCollapsed] = useState(
@@ -118,11 +118,7 @@ export function ClarificationCard({
       answers[question.id] = chosen;
     }
     if (hasMissingAnswer) {
-      setSubmitError(
-        locale === "en"
-          ? "Please provide an answer for each question before submitting."
-          : "请先为每道问题选择或填写答案后再提交。",
-      );
+      setSubmitError(t("studio.clarificationMissingAnswer"));
       return;
     }
     setSubmitError(null);
@@ -137,18 +133,10 @@ export function ClarificationCard({
       if (updated !== null) {
         onAnswered(updated);
       } else {
-        setSubmitError(
-          locale === "en"
-            ? "Failed to submit clarification; please retry."
-            : "提交澄清答复失败，请重试。",
-        );
+        setSubmitError(t("studio.clarificationSubmitFailed"));
       }
     } catch {
-      setSubmitError(
-        locale === "en"
-          ? "Failed to submit clarification; please retry."
-          : "提交澄清答复失败，请重试。",
-      );
+      setSubmitError(t("studio.clarificationSubmitFailed"));
     } finally {
       setSubmitting(false);
     }
@@ -228,7 +216,11 @@ export function ClarificationCard({
     <>
       <div
         className={
-          canCollapse ? "flex flex-col gap-2.5" : "flex flex-col gap-3"
+          embedded
+            ? "flex flex-col divide-y divide-border/55"
+            : canCollapse
+              ? "flex flex-col gap-2.5"
+              : "flex flex-col gap-3"
         }
       >
         {request.questions.map((question, idx) => {
@@ -237,9 +229,11 @@ export function ClarificationCard({
             <div
               key={question.id}
               className={
-                canCollapse
-                  ? "flex flex-col gap-2 rounded-lg border border-solid border-border/70 bg-surface-subtle/50 p-2.5"
-                  : "flex flex-col gap-2 rounded-lg border border-solid border-border/70 bg-surface-subtle/50 p-3"
+                embedded
+                  ? "flex flex-col gap-2 py-2.5 first:pt-0 last:pb-0"
+                  : canCollapse
+                    ? "flex flex-col gap-2 rounded-lg border border-solid border-border/70 bg-surface-subtle/50 p-2.5"
+                    : "flex flex-col gap-2 rounded-lg border border-solid border-border/70 bg-surface-subtle/50 p-3"
               }
             >
               <p className="m-0 text-small font-medium text-foreground">
@@ -311,6 +305,7 @@ export function ClarificationCard({
           <Field
             control="textarea"
             rows={2}
+            hideLabel
             label={t("studio.clarificationFollowUpLabel")}
             placeholder={t("studio.clarificationFollowUpPlaceholder")}
             disabled={sendingFollowUp}
@@ -415,7 +410,7 @@ export function ClarificationCard({
     <section
       className={
         embedded
-          ? "flex flex-col gap-3 p-2.5 text-body"
+          ? "flex flex-col gap-3 text-body"
           : canCollapse
             ? "my-1 overflow-clip rounded-xl border border-solid border-primary/40 bg-card text-body shadow-card"
             : "my-2 flex flex-col gap-3 rounded-xl border border-solid border-primary/40 bg-card p-4 text-body shadow-card"

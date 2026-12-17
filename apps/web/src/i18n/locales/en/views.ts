@@ -370,6 +370,46 @@ export const viewsEn: ViewsMessages = {
       verification: "Verification",
       targetWorkRevision: "Target work revision",
     },
+    summaries: {
+      reconciliationEscalated:
+        "An external action stopped before confirmation. Verify its outcome before continuing.",
+      verifierOrphan:
+        "Independent verification stopped before concluding. Retry verification when ready.",
+      runtimeSafetyEnvelope:
+        "Execution stopped by runtime safety guardrails. Review workspace status before continuing.",
+      dependencyUnfulfillable:
+        "A prerequisite dependency was marked unfulfillable. Adjust the plan to proceed.",
+      deadlock:
+        "Circular task dependency detected. Withdraw a dependency or steer work to break the cycle.",
+      vacantProducerBound:
+        "Waiting on a workspace that currently has no active work.",
+      vacantProducerAny:
+        "Waiting on a dependency with no eligible producer workspace.",
+      assignWorkBindingFailure:
+        "Delegated work target could not be verified; automatic recovery is paused.",
+      submittedDecisionBindingFailure:
+        "A scheduler decision could not be recovered automatically. Review workspace status.",
+      legacyAdoptionEvidenceInsufficient:
+        "Historical action outcome cannot be verified; automatic recovery is paused.",
+      processExecutionDisabled:
+        "Process execution is disabled on this daemon; the action did not start.",
+      nativeOsTupleUnavailable:
+        "Qualified Linux sandbox environment is unavailable; the action did not start.",
+      sandboxPolicyDecisionRequired:
+        "Confirm the workspace sandbox policy before execution can continue.",
+      sandboxProviderUnavailable:
+        "Host sandbox capabilities are unavailable; execution did not start.",
+      sandboxRecoveryBindingFailure:
+        "Sandbox recovery binding is missing or invalid; execution is paused.",
+      terminalProviderFailure:
+        "Model provider could not complete this run. Check provider settings, then steer to retry.",
+      terminalProviderFailureIntegrity:
+        "Could not verify the provider failure recovery record. Inspect diagnostics before retrying.",
+      conversationNeedsAttentionReason:
+        "Conversation reply paused ({reason}). Resume or cancel when ready.",
+      conversationNeedsAttentionGeneric:
+        "Conversation reply paused. Inspect diagnostics, then resume or cancel.",
+    },
   },
   usagePage: { title: "Usage", detailTitle: "Usage Details" },
 };

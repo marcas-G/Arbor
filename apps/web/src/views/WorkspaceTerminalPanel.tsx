@@ -20,7 +20,7 @@ export function WorkspaceTerminalPanel({
   readonly token?: string | null;
   readonly compact?: boolean | undefined;
 }) {
-  const { locale, t } = useI18n();
+  const { t } = useI18n();
   const queryClient = useContext(QueryClientContext);
   const [activeTab, setActiveTab] = useState<"terminal" | "processes">(
     "terminal",
@@ -117,10 +117,7 @@ export function WorkspaceTerminalPanel({
           void refreshProcesses();
         }
       } else {
-        const failedMsg =
-          locale === "en"
-            ? "[error: command execution failed]"
-            : "[错误：命令执行失败]";
+        const failedMsg = t("studio.termExecFailedNotice");
         setOutputLog((prev) => `${prev}$ ${cmd}\n${failedMsg}\n`);
       }
     } finally {

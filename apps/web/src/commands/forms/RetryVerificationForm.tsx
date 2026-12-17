@@ -20,6 +20,8 @@ export function RetryVerificationForm({
   verificationId,
   expectedWorkRevision,
   token,
+  embedded = false,
+  defaultSummary,
   onSubmitted,
   onAbandonRefetch,
 }: {
@@ -29,6 +31,8 @@ export function RetryVerificationForm({
   readonly verificationId: string;
   readonly expectedWorkRevision: number;
   readonly token?: string | undefined;
+  readonly embedded?: boolean | undefined;
+  readonly defaultSummary?: string | undefined;
   readonly onSubmitted: (receipt: CommandReceiptView) => void;
   readonly onAbandonRefetch?: (() => void) | undefined;
 }) {
@@ -54,6 +58,11 @@ export function RetryVerificationForm({
       },
     });
 
+  const effectiveSummary =
+    summaryContent.trim().length > 0
+      ? summaryContent
+      : (defaultSummary?.trim() ?? "");
+
   const doSubmit = (event?: FormEvent): void => {
     event?.preventDefault();
     const nextVerificationId =
@@ -63,7 +72,7 @@ export function RetryVerificationForm({
       workId,
       verificationId,
       expectedWorkRevision,
-      summaryContent,
+      summaryContent: effectiveSummary,
       successorVerificationId: nextVerificationId,
       verifierExecutionId: nextExecutionId,
     };
@@ -80,69 +89,82 @@ export function RetryVerificationForm({
     void submit("RetryVerification", projectId, parsed.data);
   };
 
-  return (
-    <Card title={t("governance.forms.retryVerTitle")}>
-      <form
-        className={cn("arbor-command-form", "flex flex-col gap-ui-3")}
-        onSubmit={doSubmit}
-        aria-label={t("governance.forms.retryVerTitle")}
-      >
-        <div className="flex flex-wrap items-center gap-2">
-          <TechnicalIdChip
-            id={workId}
-            label={t("views.technicalId.work")}
-            details={[
-              {
-                label: t("views.technicalId.verification"),
-                value: verificationId,
-              },
-              {
-                label: t("views.attentionPage.fields.workRevision"),
-                value: expectedWorkRevision,
-              },
-            ]}
-          />
-          <span className={cn("arbor-command-static", "text-subtle")}>
-            {t("views.revisionLabel", { revision: expectedWorkRevision })}
-          </span>
-        </div>
-        <Field
-          control="textarea"
-          label={t("governance.forms.retryVerReason")}
-          disabled={isLocked}
-          rows={3}
-          placeholder={t("governance.forms.retryVerPlaceholder")}
-          error={validationError ?? undefined}
-          value={summaryContent}
-          onChange={(value) => {
-            setSummaryContent(value);
-            setValidationError(null);
-          }}
-          onKeyDown={(event) => {
-            if (
-              (event.ctrlKey || event.metaKey) &&
-              event.key === "Enter" &&
-              !event.nativeEvent.isComposing &&
-              !isLocked
-            ) {
-              event.preventDefault();
-              doSubmit();
-            }
-          }}
+  const formNode = (
+    <form
+      className={cn(
+        "arbor-command-form",
+        embedded ? "flex flex-col gap-2.5" : "flex flex-col gap-ui-3",
+      )}
+      onSubmit={doSubmit}
+      aria-label={t("governance.forms.retryVerTitle")}
+    >
+      <div className="flex flex-wrap items-center gap-2">
+        <TechnicalIdChip
+          id={workId}
+          label={t("views.technicalId.work")}
+          details={[
+            {
+              label: t("views.technicalId.verification"),
+              value: verificationId,
+            },
+            {
+              label: t("views.attentionPage.fields.workRevision"),
+              value: expectedWorkRevision,
+            },
+          ]}
         />
-        <FormFeedback
-          state={state}
-          onRetry={() => void retryPending()}
-          onAbandon={() => abandonAndUnlock(onAbandonRefetch)}
-        />
+        <span className={cn("arbor-command-static", "text-subtle")}>
+          {t("views.revisionLabel", { revision: expectedWorkRevision })}
+        </span>
+      </div>
+      <Field
+        control={embedded ? "input" : "textarea"}
+        label={
+          defaultSummary !== undefined
+            ? t("governance.common.optionalReason")
+            : t("governance.forms.retryVerReason")
+        }
+        disabled={isLocked}
+        rows={embedded ? undefined : 3}
+        placeholder={t("governance.forms.retryVerPlaceholder")}
+        error={validationError ?? undefined}
+        value={summaryContent}
+        onChange={(value) => {
+          setSummaryContent(value);
+          setValidationError(null);
+        }}
+        onKeyDown={(event) => {
+          if (
+            (event.ctrlKey || event.metaKey) &&
+            event.key === "Enter" &&
+            !event.nativeEvent.isComposing &&
+            !isLocked
+          ) {
+            event.preventDefault();
+            doSubmit();
+          }
+        }}
+      />
+      <FormFeedback
+        state={state}
+        onRetry={() => void retryPending()}
+        onAbandon={() => abandonAndUnlock(onAbandonRefetch)}
+      />
+      <div>
         <Button
           variant="primary"
           type="submit"
-          disabled={isLocked || summaryContent.trim() === ""}
+          disabled={isLocked || effectiveSummary === ""}
         >
           {t("governance.forms.retryVerSubmit")}
         </Button>
-      </form>
-    </Card>
+      </div>
+    </form>
   );
+
+  if (embedded) {
+    return formNode;
+  }
+
+  return <Card title={t("governance.forms.retryVerTitle")}>{formNode}</Card>;
 }

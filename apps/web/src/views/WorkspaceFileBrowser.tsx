@@ -52,7 +52,7 @@ function WorkspaceFileBrowserInner({
   disabled = false,
   isChildWorkspace = false,
 }: WorkspaceFileBrowserProps) {
-  const { locale, t } = useI18n();
+  const { t } = useI18n();
   const queryClient = useQueryClient();
   const [subTab, setSubTab] = useState<"browse" | "symbols">("browse");
   const [currentPath, setCurrentPath] = useState("");
@@ -130,16 +130,10 @@ function WorkspaceFileBrowserInner({
         setSelectedFile(file);
         setDraft(file.encoding === "utf8" ? file.content : "");
       } else {
-        setStatusMessage(
-          locale === "en"
-            ? "Unable to open file (too large, unsupported, or inaccessible)."
-            : "无法读取该文件（可能体积过大、暂不支持预览或无权限）。",
-        );
+        setStatusMessage(t("studio.filesOpenBlocked"));
       }
     } catch {
-      setStatusMessage(
-        locale === "en" ? "Failed to read file." : "读取文件失败，请重试。",
-      );
+      setStatusMessage(t("studio.filesReadFailed"));
     }
   };
 
@@ -187,14 +181,10 @@ function WorkspaceFileBrowserInner({
     try {
       const ok = await downloadWorkspaceBinary(url, filename, token);
       if (!ok) {
-        setStatusMessage(
-          locale === "en" ? "Download failed." : "下载失败，请重试。",
-        );
+        setStatusMessage(t("studio.filesDownloadFailed"));
       }
     } catch {
-      setStatusMessage(
-        locale === "en" ? "Download failed." : "下载失败，请重试。",
-      );
+      setStatusMessage(t("studio.filesDownloadFailed"));
     }
   };
 
@@ -209,9 +199,7 @@ function WorkspaceFileBrowserInner({
         headers: token ? { Authorization: `Bearer ${token}` } : {},
       });
       if (!response.ok) {
-        setStatusMessage(
-          locale === "en" ? "Download failed." : "下载失败，请重试。",
-        );
+        setStatusMessage(t("studio.filesDownloadFailed"));
         return;
       }
       const truncatedHeader = response.headers.get("x-arbor-archive-truncated");
@@ -239,9 +227,7 @@ function WorkspaceFileBrowserInner({
         );
       }
     } catch {
-      setStatusMessage(
-        locale === "en" ? "Download failed." : "下载失败，请重试。",
-      );
+      setStatusMessage(t("studio.filesDownloadFailed"));
     }
   };
 
@@ -729,9 +715,9 @@ function WorkspaceFileBrowserInner({
                   />
                 ) : selectedFile.encoding === "base64" ? (
                   <p className="m-0 rounded-lg bg-card p-3 text-caption text-muted-foreground">
-                    {locale === "en"
-                      ? `Binary file (${selectedFile.mediaType}). Use Download to view this file.`
-                      : `二进制文件（${selectedFile.mediaType}），不支持直接文本预览，请点击右上角“下载”。`}
+                    {t("studio.filesBinaryNotice", {
+                      mediaType: selectedFile.mediaType,
+                    })}
                   </p>
                 ) : editing ? (
                   <textarea

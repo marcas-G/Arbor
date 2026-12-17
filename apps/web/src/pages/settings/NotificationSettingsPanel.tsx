@@ -18,8 +18,7 @@ export function NotificationSettingsPanel({
 }: {
   readonly token?: string | null;
 }) {
-  const { locale } = useI18n();
-  const isEn = locale === "en";
+  const { t } = useI18n();
   const webhookId = useId();
   const initialPrefs = readNotificationPreferences();
   const [settings, setSettings] = useState<NotificationSettingsDto | null>(
@@ -83,16 +82,12 @@ export function NotificationSettingsPanel({
         setSoundEnabled(saved.soundEnabled);
         setWebhookUrl(saved.webhookUrl ?? "");
         publishNotificationPreferences(saved);
-        setFeedback(isEn ? "Saved" : "已保存");
+        setFeedback(t("settings.notifications.savedNotice"));
       } else {
-        setFeedback(
-          isEn
-            ? "Check Webhook URL (https:// or localhost)."
-            : "请检查 Webhook 地址（需 https:// 或 localhost）。",
-        );
+        setFeedback(t("settings.notifications.invalidWebhookNotice"));
       }
     } catch {
-      setFeedback(isEn ? "Save failed" : "保存失败");
+      setFeedback(t("settings.notifications.saveFailedNotice"));
     } finally {
       setSaving(false);
     }
@@ -126,7 +121,7 @@ export function NotificationSettingsPanel({
     <div className="flex flex-col gap-2">
       <div className="flex items-center justify-between px-0.5">
         <h3 className="m-0 font-sans text-caption font-semibold text-muted-foreground">
-          {isEn ? "Notifications & Alerts" : "通知与提醒"}
+          {t("settings.notifications.title")}
         </h3>
         {feedback !== null ? (
           <span role="status" className="text-caption text-muted-foreground">
@@ -147,18 +142,14 @@ export function NotificationSettingsPanel({
                 webhookUrl,
               });
             }}
-            label={isEn ? "Tab title unread badge" : "标签页标题未读角标"}
+            label={t("settings.notifications.tabBadgeLabel")}
           />
           <Checkbox
             checked={browserEnabled}
             onCheckedChange={(checked) =>
               void requestPermissionAndToggle(checked)
             }
-            label={
-              isEn
-                ? "Browser desktop notifications (on approvals & verification)"
-                : "浏览器桌面通知（审批阻塞或验证完成时提醒）"
-            }
+            label={t("settings.notifications.browserLabel")}
           />
           <Checkbox
             checked={soundEnabled}
@@ -171,7 +162,7 @@ export function NotificationSettingsPanel({
                 webhookUrl,
               });
             }}
-            label={isEn ? "Sound alert" : "提示音"}
+            label={t("settings.notifications.soundLabel")}
           />
         </div>
 
@@ -180,7 +171,7 @@ export function NotificationSettingsPanel({
             htmlFor={webhookId}
             className="font-sans text-caption font-medium text-muted-foreground"
           >
-            {isEn ? "Optional Webhook URL" : "外部 Webhook 地址（选填）"}
+            {t("settings.notifications.webhookLabel")}
           </label>
           <div className="flex items-center gap-2">
             <Input
@@ -204,7 +195,7 @@ export function NotificationSettingsPanel({
                 })
               }
             >
-              {isEn ? "Save" : "保存"}
+              {t("settings.notifications.saveAction")}
             </Button>
           </div>
         </div>

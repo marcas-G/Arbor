@@ -510,6 +510,7 @@ export function ProposalFollowUpThread({
       <form className="flex flex-col gap-2" onSubmit={handleSubmit}>
         <Field
           control="textarea"
+          hideLabel
           label={t("studio.proposalFollowUpLabel")}
           rows={2}
           disabled={submitting}

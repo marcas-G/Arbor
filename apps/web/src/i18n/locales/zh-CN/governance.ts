@@ -118,9 +118,8 @@ export const governanceZhCN: GovernanceMessages = {
     approvalDirectReject: "直接拒绝",
     approvalCorrectionLabel: "修改要求（退回给 Agent 重做）",
     approvalCorrectionPlaceholder:
-      "说明修改要求（例如：只跑 packages/domain 单测，不要跑全量），提交后将退回本次操作并把你的意见传给 Agent 重新生成待办",
-    approvalCorrectionHint:
-      "说明修改要求（例如：只跑 packages/domain 单测，不要跑全量），提交后将退回本次操作并把你的意见传给 Agent 重新生成待办",
+      "例如：只运行 packages/domain 单测，不要跑全量…",
+    approvalCorrectionHint: "退回本次操作，并将修改要求发给 Agent 重新规划。",
     approvalCorrectionRequired: "请先填写修改要求后再提交",
     approvalRedoSubmit: "退回并让 Agent 重做",
     execTitle: "工具动作审批",

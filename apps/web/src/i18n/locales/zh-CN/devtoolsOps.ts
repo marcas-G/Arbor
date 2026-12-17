@@ -2,33 +2,30 @@ import type { DevtoolsOpsMessages } from "../../devtoolsOpsTypes.js";
 
 export const devtoolsOpsZhCN: DevtoolsOpsMessages = {
   preview: {
-    cardTitle: "沙箱 Web 服务本机预览",
+    cardTitle: "本机服务预览",
     workspaceBadgePrefix: "归属工作区",
     syncButton: "刷新预览状态",
     syncingButton: "正在读取预览状态…",
     emptyPorts:
-      "当前工作区尚未登记沙箱内部 Web 服务端口。服务启动并登记后，可在此一键开启受控本机隔离预览。",
-    endpointUnavailableNote:
-      "当前守护进程未开放本机预览控制接口，暂仅显示工作区投影端口信息。",
-    internalPortLabel: "沙箱内部端口",
-    statusActive: "隔离预览已开启",
+      "当前工作区暂未登记 Web 服务端口；服务启动后可在此开启本机预览。",
+    endpointUnavailableNote: "当前服务暂未启用预览控制接口，仅展示端口信息。",
+    internalPortLabel: "服务端口",
+    statusActive: "预览已开启",
     statusInactive: "未开启映射",
     stoppedWithExecution: "预览已随运行停止关闭",
-    stoppedWithExecutionDetail:
-      "当前工作区无活跃执行，本机 127.0.0.1 预览转发通道已自动回收关闭。",
+    stoppedWithExecutionDetail: "工作区运行结束后，本机预览转发已自动关闭。",
     enableButton: "开启本机隔离预览",
     disableButton: "关闭本机隔离预览",
     togglingButton: "正在切换…",
     openIsolatedLink: "在新标签页打开隔离预览",
     hmrSupportedNote:
-      "已单向映射至宿主机 127.0.0.1 独立 Origin（支持 HTTP 与 HMR WebSocket 热更新，不暴露局域网）。",
-    loopbackOnlyNote:
-      "仅限宿主机 127.0.0.1 回环独立 Origin 访问，与控制面严格隔离。",
-    unsafeOriginBlocked: "已拦截非本机回环预览地址，禁止渲染外部链接。",
+      "仅限本机 127.0.0.1 访问，支持 HMR 热更新，不对外网暴露。",
+    loopbackOnlyNote: "仅限本机 127.0.0.1 访问，与主界面隔离。",
+    unsafeOriginBlocked: "已拦截非本机预览地址。",
     toggleError: "无法切换本机预览映射，请稍后重试。",
   },
   diffReview: {
-    sectionTitle: "代码变更与独立验证审阅",
+    sectionTitle: "代码改动与验证",
     changedFilesNavAria: "改动文件树",
     changedFilesHeading: "改动文件",
     filesSummary: "共 {count} 个文件（+{added} / -{removed}）",
@@ -50,7 +47,7 @@ export const devtoolsOpsZhCN: DevtoolsOpsMessages = {
     verifierCardTitle: "独立验证",
     verifierNoData: "暂无独立验证记录。",
     executedCommandsLabel: "实际执行测试命令",
-    noExecutedCommands: "当前验证视图未附带命令级执行明细。",
+    noExecutedCommands: "暂无命令执行明细。",
     exitCodeBadge: "退出码 {code}",
     exitCodeUnknown: "退出码未记录",
     durationMs: "{ms} ms",
@@ -63,7 +60,7 @@ export const devtoolsOpsZhCN: DevtoolsOpsMessages = {
     sectionTitle: "数据备份与恢复",
     cardTitle: "数据备份与恢复",
     retentionNote:
-      "升级或迁移前会自动备份数据库与 .blobs 文件（自动备份保留最近 5 份 / 30 天内，手动备份长期保留）。",
+      "升级前会自动备份数据（自动备份保留最近 5 份 / 30 天内，手动备份长期保留）。",
     createNowButton: "立即创建备份",
     creatingButton: "正在创建备份…",
     createdBanner: "备份已创建：{path}",
@@ -83,7 +80,7 @@ export const devtoolsOpsZhCN: DevtoolsOpsMessages = {
     copyFailed: "复制失败",
     missingBlobsTitle: "检测到缺失的 Blob 内容块",
     missingBlobsIntro:
-      "存储中存在缺失的 .blobs 引用，可从备份中定向补齐，无需回滚整个数据库。",
+      "检测到缺失的附件数据块，可从备份中定向补齐，无需回滚整个数据库。",
     missingBlobRefLabel: "关联对象：{ref}",
     wizardSelectBackupLabel: "选择来源备份",
     wizardNoBackupOption: "暂无可用在线备份（请使用离线命令指定归档）",
@@ -96,7 +93,7 @@ export const devtoolsOpsZhCN: DevtoolsOpsMessages = {
   versionCheck: {
     sectionAriaLabel: "版本与更新",
     cardTitle: "版本与更新",
-    zeroPollingNote: "无后台静默轮询，仅在你点击检查更新时查询一次最新版本。",
+    zeroPollingNote: "仅在手动点击“检查更新”时联网查询版本。",
     currentVersionLabel: "当前版本",
     commitShaLabel: "构建提交",
     sandboxQualificationLabel: "沙箱环境状态",
@@ -107,6 +104,7 @@ export const devtoolsOpsZhCN: DevtoolsOpsMessages = {
     upToDateBadge: "已是最新",
     upToDateNote: "当前已是最新版本（{version}）。",
     latestVersionLabel: "最新版本",
+    viewReleaseNotes: "查看发行说明",
     releaseSummaryLabel: "更新内容",
     packageSha256Label: "安装包校验（SHA-256）",
     upgradeCommandLabel: "终端升级命令",

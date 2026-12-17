@@ -289,6 +289,7 @@ export function BatchProposalActionBar({
           <Field
             control="textarea"
             rows={2}
+            hideLabel
             label={t("studio.batchProposalReviseLabel")}
             placeholder={t("studio.batchProposalRevisePlaceholder")}
             disabled={busy}

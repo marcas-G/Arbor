@@ -10,8 +10,10 @@ import { runWorkspaceSessionAction } from "../../api/workspaceInteractions.js";
 import { switchWorkspacePermissionMode } from "../../api/workspacePermissionMode.js";
 import { Button } from "../../components/Button.js";
 import { Icon } from "../../components/Icon.js";
-import { useI18n } from "../../i18n/I18nProvider.js";
-import type { TranslateFn } from "../../i18n/types.js";
+import { formatMessage, useI18n } from "../../i18n/I18nProvider.js";
+import { enMessages } from "../../i18n/locales/en/index.js";
+import { zhCNMessages } from "../../i18n/locales/zh-CN/index.js";
+import type { Messages, TranslateFn } from "../../i18n/types.js";
 import { cn } from "../../lib/utils.js";
 import type { useCommandSubmission } from "../useCommandSubmission.js";
 import { FormFeedback } from "./FormFeedback.js";
@@ -45,6 +47,7 @@ export async function resolveSlashCommandDispatch(input: {
     input.customizations?.skills ?? [],
     input.customizations?.customCommands ?? [],
   );
+  const dict: Messages = input.locale === "en" ? enMessages : zhCNMessages;
   if (intent.kind === "session-action") {
     const res = await runWorkspaceSessionAction(
       input.targetWorkspaceId,
@@ -55,18 +58,19 @@ export async function resolveSlashCommandDispatch(input: {
     if (res !== null) {
       const hintText =
         typeof res.focusHint === "string" && res.focusHint.trim().length > 0
-          ? input.locale === "en"
-            ? ` (focus: ${res.focusHint.trim()})`
-            : `（焦点：${res.focusHint.trim()}）`
+          ? formatMessage(dict, "studio.sessionFocusSuffix", {
+              focus: res.focusHint.trim(),
+            })
           : "";
       const localized =
         res.action === "clear"
-          ? input.locale === "en"
-            ? `Started fresh conversation epoch #${res.newEpoch} (durable audit history preserved).`
-            : `已开启第 #${res.newEpoch} 轮新对话上下文（历史审计记录已保留）。`
-          : input.locale === "en"
-            ? `Compacted conversation to epoch #${res.newEpoch}${hintText}.`
-            : `已将对话压缩至第 #${res.newEpoch} 轮${hintText}。`;
+          ? formatMessage(dict, "studio.sessionClearedBanner", {
+              epoch: res.newEpoch,
+            })
+          : formatMessage(dict, "studio.sessionCompactedBanner", {
+              epoch: res.newEpoch,
+              focus: hintText,
+            });
       return {
         kind: "banner",
         invalidate: true,
@@ -76,14 +80,12 @@ export async function resolveSlashCommandDispatch(input: {
     return {
       kind: "banner",
       invalidate: true,
-      message:
+      message: formatMessage(
+        dict,
         intent.action === "compact"
-          ? input.locale === "en"
-            ? "Context compaction failed."
-            : "上下文压缩请求失败。"
-          : input.locale === "en"
-            ? "Session reset failed."
-            : "会话重置请求失败。",
+          ? "studio.sessionCompactFailed"
+          : "studio.sessionClearFailed",
+      ),
     };
   }
   if (intent.kind === "permission-mode") {
@@ -95,17 +97,15 @@ export async function resolveSlashCommandDispatch(input: {
     return {
       kind: "banner",
       invalidate: true,
-      message: ok
-        ? input.locale === "en"
-          ? `Switched workspace permission mode to ${intent.mode}.`
-          : `已切换工作区权限模式为 ${intent.mode}。`
-        : input.locale === "en"
-          ? `Could not switch to ${intent.mode}. Check the workspace permission ceiling.`
-          : `切换为 ${intent.mode} 未生效，请检查权限上限。`,
+      message: formatMessage(
+        dict,
+        ok ? "studio.sessionModeSwitched" : "studio.sessionModeSwitchFailed",
+        { mode: intent.mode },
+      ),
     };
   }
   if (intent.kind === "inspect") {
-    const noneWord = input.locale === "en" ? "none" : "无";
+    const noneWord = formatMessage(dict, "governance.common.none");
     const inst =
       input.customizations?.projectInstructions
         .map((i) => i.relativePath)
@@ -120,10 +120,12 @@ export async function resolveSlashCommandDispatch(input: {
     return {
       kind: "banner",
       invalidate: false,
-      message:
-        input.locale === "en"
-          ? `[${intent.topic}] Rules: ${inst} · Skills: ${sk} · Commands: ${cmds}`
-          : `[${intent.topic}] 项目规则: ${inst} · 可用技能: ${sk} · 自定义命令: ${cmds}`,
+      message: formatMessage(dict, "studio.sessionInspectBanner", {
+        topic: intent.topic,
+        rules: inst,
+        skills: sk,
+        commands: cmds,
+      }),
     };
   }
   if (intent.kind === "expanded") {
@@ -289,7 +291,7 @@ export function ComposerActionButtons({
     ? t("studio.composerQueueSubmit")
     : t("governance.forms.messageSubmit");
   return (
-    <div className="ml-auto flex shrink-0 items-center gap-2">
+    <div className="ml-auto flex shrink-0 items-center gap-2 max-sm:gap-1">
       {trailingToolbar}
       {stopAction !== undefined ? (
         <button
@@ -298,7 +300,10 @@ export function ComposerActionButtons({
           aria-busy={stopAction.busy || undefined}
           title={stopAction.title ?? stopAction.label}
           onClick={stopAction.onStop}
-          className="arbor-ui-ease inline-flex h-8 min-h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-solid border-transparent bg-foreground px-3 py-0 font-sans text-small font-medium text-background shadow-card hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50"
+          className={cn(
+            "arbor-ui-ease inline-flex h-8 min-h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-solid border-transparent bg-foreground px-3 py-0 font-sans text-small font-medium text-background shadow-card hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50",
+            canSendNow && "max-sm:size-8 max-sm:justify-center max-sm:px-0",
+          )}
         >
           <Icon
             name="square"
@@ -306,7 +311,9 @@ export function ComposerActionButtons({
             className="shrink-0 fill-current"
             aria-hidden="true"
           />
-          <span>{stopAction.label}</span>
+          <span className={canSendNow ? "max-sm:sr-only" : undefined}>
+            {stopAction.label}
+          </span>
           {stopAction.srLabel !== undefined ? (
             <span className="sr-only">{stopAction.srLabel}</span>
           ) : null}

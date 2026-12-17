@@ -273,7 +273,7 @@ export function PermissionModeSwitch({
                 disabled={submissionLocked}
                 title={modeDescription(activeMode, t)}
                 className={cn(
-                  "arbor-ui-ease inline-flex h-[30px] min-h-[30px] cursor-pointer items-center gap-1.5 rounded-lg border-0 px-2.5 py-0 font-sans text-small font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50",
+                  "arbor-ui-ease inline-flex h-[30px] min-h-[30px] cursor-pointer items-center gap-1.5 rounded-lg border-0 px-2.5 py-0 font-sans text-small font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50 max-sm:gap-1 max-sm:px-2",
                   activeMode === "Bypass"
                     ? "bg-[color-mix(in_srgb,var(--arbor-attention)_14%,transparent)] text-attention"
                     : "bg-surface-subtle text-foreground hover:bg-accent",
@@ -283,7 +283,7 @@ export function PermissionModeSwitch({
                   name="shield"
                   size={13}
                   className={cn(
-                    "shrink-0",
+                    "shrink-0 max-sm:hidden",
                     activeMode === "Bypass"
                       ? "text-attention"
                       : "text-muted-foreground",
@@ -371,7 +371,7 @@ export function PermissionModeSwitch({
                 onClick={() => requestModeSelect(mode)}
                 onKeyDown={(event) => handleKeyDown(event, mode)}
                 className={cn(
-                  "arbor-ui-ease inline-flex min-h-6 min-w-12 cursor-pointer items-center justify-center gap-1 rounded-md border border-solid px-2.5 py-0.5 font-sans text-caption transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-40",
+                  "arbor-ui-ease inline-flex min-h-6 min-w-12 cursor-pointer items-center justify-center gap-1 rounded-md border border-solid px-2.5 py-0.5 font-sans text-caption transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-40",
                   checked
                     ? mode === "Bypass"
                       ? "border-attention/35 bg-[color-mix(in_srgb,var(--arbor-attention)_14%,var(--arbor-surface))] font-medium text-attention shadow-card"

@@ -202,7 +202,7 @@ export function SemanticCpuToolCard({
     return (
       <div
         data-testid="semantic-cpu-executor-card"
-        className="mt-1 mb-0.5 flex flex-col gap-2 rounded-md border border-solid border-border/70 bg-card p-2.5 font-sans text-caption text-foreground"
+        className="mt-1 mb-0.5 flex flex-col gap-2 rounded-md border border-solid border-border/55 bg-surface-subtle/35 p-2.5 font-sans text-caption text-foreground"
       >
         <div className="flex flex-wrap items-center gap-1.5">
           <Badge tone={mode === "ParallelReadOnly" ? "sky" : "branch"}>
@@ -317,7 +317,7 @@ export function SemanticCpuToolCard({
     return (
       <div
         data-testid="semantic-cpu-mem-card"
-        className="mt-1 mb-0.5 flex flex-col gap-1.5 rounded-md border border-solid border-border/70 bg-card p-2 font-sans text-caption"
+        className="mt-1 mb-0.5 flex flex-col gap-1.5 rounded-md border border-solid border-border/55 bg-surface-subtle/35 p-2 font-sans text-caption"
       >
         <div className="flex flex-wrap items-center gap-1.5">
           <Badge tone="muted">{actionLabel}</Badge>
@@ -364,7 +364,7 @@ export function SemanticCpuToolCard({
   return (
     <div
       data-testid="semantic-cpu-memory-read-card"
-      className="mt-1 mb-0.5 flex flex-col gap-1.5 rounded-md border border-solid border-border/70 bg-card p-2 font-sans text-caption"
+      className="mt-1 mb-0.5 flex flex-col gap-1.5 rounded-md border border-solid border-border/55 bg-surface-subtle/35 p-2 font-sans text-caption"
     >
       {slug !== undefined ? (
         <div className="flex items-center gap-1.5">

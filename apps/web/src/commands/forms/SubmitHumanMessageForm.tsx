@@ -327,33 +327,28 @@ export function SubmitHumanMessageForm({
       if (res !== null) {
         const hintText =
           typeof res.focusHint === "string" && res.focusHint.trim().length > 0
-            ? locale === "en"
-              ? ` (focus: ${res.focusHint.trim()})`
-              : `（焦点：${res.focusHint.trim()}）`
+            ? t("studio.sessionFocusSuffix", { focus: res.focusHint.trim() })
             : "";
         setCommandBanner(
           res.action === "clear"
-            ? locale === "en"
-              ? `Started fresh conversation epoch #${res.newEpoch} (durable audit history preserved).`
-              : `已开启第 #${res.newEpoch} 轮新对话上下文（历史审计记录已保留）。`
-            : locale === "en"
-              ? `Compacted conversation to epoch #${res.newEpoch}${hintText}.`
-              : `已将对话压缩至第 #${res.newEpoch} 轮${hintText}。`,
+            ? t("studio.sessionClearedBanner", { epoch: res.newEpoch })
+            : t("studio.sessionCompactedBanner", {
+                epoch: res.newEpoch,
+                focus: hintText,
+              }),
         );
       } else {
         setCommandBanner(
-          action === "compact"
-            ? locale === "en"
-              ? "Context compaction failed."
-              : "上下文压缩请求失败。"
-            : locale === "en"
-              ? "Session reset failed."
-              : "会话重置请求失败。",
+          t(
+            action === "compact"
+              ? "studio.sessionCompactFailed"
+              : "studio.sessionClearFailed",
+          ),
         );
       }
       void queryClient.invalidateQueries({ queryKey: ["view"] });
     },
-    [locale, queryClient, targetWorkspaceId, token],
+    [queryClient, t, targetWorkspaceId, token],
   );
 
   const submitFinalText = useCallback(
@@ -532,7 +527,7 @@ export function SubmitHumanMessageForm({
       ref={formElRef}
       className={cn(
         "arbor-command-form arbor-conversation-composer arbor-ui-ease relative",
-        "flex flex-col gap-2 rounded-2xl border border-solid bg-card px-4 pt-3.5 pb-2.5 shadow-card transition-[border-color,box-shadow,background-color] focus-within:border-primary/55 focus-within:shadow-float focus-within:ring-2 focus-within:ring-primary/10 [&_.arbor-field-label]:sr-only [&_textarea]:min-h-11 [&_textarea]:max-h-40 [&_textarea]:resize-none [&_textarea]:overflow-y-auto [&_textarea]:border-0 [&_textarea]:bg-transparent [&_textarea]:px-0.5 [&_textarea]:py-0.5 [&_textarea]:leading-[1.6] [&_textarea]:[field-sizing:content] [&_textarea:focus-visible]:outline-none",
+        "flex flex-col gap-2 rounded-2xl border border-solid bg-card px-4 pt-3.5 pb-2.5 shadow-card transition-[border-color,box-shadow,background-color] focus-within:border-primary/55 focus-within:shadow-float focus-within:ring-2 focus-within:ring-primary/10 max-sm:px-3 max-sm:pt-3 max-sm:pb-2 [&_.arbor-field-label]:sr-only [&_textarea]:min-h-11 [&_textarea]:max-h-40 [&_textarea]:resize-none [&_textarea]:overflow-y-auto [&_textarea]:border-0 [&_textarea]:bg-transparent [&_textarea]:px-0.5 [&_textarea]:py-0.5 [&_textarea]:leading-[1.6] [&_textarea]:[field-sizing:content] [&_textarea:focus-visible]:outline-none",
         isDragOver ? "border-primary bg-accent/35" : "border-border/80",
       )}
       onSubmit={doSubmit}
@@ -573,9 +568,7 @@ export function SubmitHumanMessageForm({
       />
       {uploadError !== null ? (
         <p role="alert" className="m-0 text-caption text-danger">
-          {locale === "en"
-            ? `Attachment upload failed: ${uploadError}`
-            : `附件上传失败：${uploadError}`}
+          {t("studio.composerUploadFailed", { reason: uploadError })}
         </p>
       ) : null}
 
@@ -636,7 +629,7 @@ export function SubmitHumanMessageForm({
       <div
         className={cn(
           "arbor-composer-footer",
-          "flex flex-wrap items-center justify-between gap-2 pt-1",
+          "flex flex-wrap items-center justify-between gap-2 pt-1 max-sm:gap-1",
         )}
       >
         <ComposerMediaToolbar

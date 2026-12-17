@@ -181,19 +181,18 @@ function formatDiagnosticModelName(modelRef: string): string {
 
 function formatTimeoutPhaseCode(
   timeoutPhase: string | undefined,
-  locale: string,
+  t: ReturnType<typeof useI18n>["t"],
 ): string | undefined {
   if (timeoutPhase === undefined) return undefined;
-  const isEn = locale === "en";
   switch (timeoutPhase) {
     case "ConnectTimeout":
-      return isEn ? "Connection timeout" : "连接超时";
+      return t("studio.timeoutConnect");
     case "FirstEventTimeout":
-      return isEn ? "First-byte timeout" : "首包超时";
+      return t("studio.timeoutFirstByte");
     case "StreamIdleTimeout":
-      return isEn ? "Stream idle timeout" : "流空闲超时";
+      return t("studio.timeoutStreamIdle");
     case "TurnDeadline":
-      return isEn ? "Turn deadline exceeded" : "单轮总时限超出";
+      return t("studio.timeoutTurnDeadline");
     default:
       return undefined;
   }
@@ -359,7 +358,7 @@ function deriveResponseFailurePresentation(
   const rawCauseCode =
     effectiveSafeDiag && !redundantHttpCode
       ? effectiveSafeDiag
-      : (formatTimeoutPhaseCode(timeoutPhase, locale) ??
+      : (formatTimeoutPhaseCode(timeoutPhase, t) ??
         (status.state === "RetryScheduled" &&
         status.safeReason.length > 0 &&
         !/^[A-Z][A-Za-z]+$/.test(status.safeReason)

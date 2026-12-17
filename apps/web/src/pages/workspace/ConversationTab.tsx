@@ -59,7 +59,7 @@ function ConversationListHeader({
 }
 
 function ConversationListFooter() {
-  return <div className="pb-3" aria-hidden="true" />;
+  return <div className="pb-6" aria-hidden="true" />;
 }
 
 export function ConversationTab({
@@ -69,6 +69,7 @@ export function ConversationTab({
   dockTrailingToolbar,
   onOpenTranscript,
   childExtraControls,
+  optimisticInteractive = false,
   flush = false,
 }: {
   readonly projectId: string;
@@ -77,9 +78,10 @@ export function ConversationTab({
   readonly dockTrailingToolbar?: ReactNode | undefined;
   readonly onOpenTranscript?: (() => void) | undefined;
   readonly childExtraControls?: ReactNode | undefined;
+  readonly optimisticInteractive?: boolean | undefined;
   readonly flush?: boolean | undefined;
 }) {
-  const { locale, t } = useI18n();
+  const { t } = useI18n();
   const { actor, token } = useSession();
   const queryClient = useQueryClient();
   const tree = useViewQuery("responsibility-tree", {
@@ -92,9 +94,15 @@ export function ConversationTab({
   const activeWorkspaceNode = Array.isArray(tree.data?.nodes)
     ? tree.data.nodes.find((node) => node.workspaceId === workspaceId)
     : undefined;
-  const isRoot = presented?.root.workspaceId === workspaceId;
+  const isRoot =
+    presented != null
+      ? presented.root.workspaceId === workspaceId
+      : optimisticInteractive;
   const isRetired = activeWorkspaceNode?.status === "retired";
-  const canInteract = activeWorkspaceNode !== undefined && !isRetired;
+  const canInteract =
+    (activeWorkspaceNode !== undefined ||
+      (optimisticInteractive && tree.isPending)) &&
+    !isRetired;
   const searchInputRef = useRef<HTMLInputElement>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
@@ -305,15 +313,14 @@ export function ConversationTab({
   });
 
   const exportConversationMarkdown = (): void => {
-    const humanHeading = locale === "en" ? "You" : "提问";
+    const humanHeading = t("studio.exportHumanHeading");
     const headingFor = (m: ConversationMessage): string => {
       if (m.role !== "human") return "Arbor";
       if (m.senderKind === "ParentWorkspace") {
         const label = m.senderLabel?.trim();
-        if (locale === "en") {
-          return label ? `Parent Workspace (${label})` : "Parent Workspace";
-        }
-        return label ? `父工作区 (${label})` : "父工作区";
+        return label
+          ? t("studio.exportParentHeadingNamed", { name: label })
+          : t("studio.exportParentHeading");
       }
       return humanHeading;
     };
@@ -617,7 +624,7 @@ export function ConversationTab({
         </div>
       )}
       {singleClarification !== undefined ? (
-        <div className="arbor-thin-scroll mx-auto max-h-[min(36vh,24rem)] w-full max-w-[64rem] shrink-0 overflow-y-auto px-ui-4 pt-1 pb-0.5 sm:px-6">
+        <div className="arbor-thin-scroll mx-auto max-h-[min(36vh,24rem)] w-full max-w-[64rem] shrink-0 overflow-y-auto border-0 border-t border-solid border-border/45 px-ui-4 pt-2 pb-1 sm:px-6">
           <ClarificationCard
             key={singleClarification.requestId}
             request={singleClarification}

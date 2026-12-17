@@ -58,6 +58,7 @@ export const resolveModelSetupFailure = (input: {
 }): {
   readonly unauthenticatedProblem?: Problem;
   readonly message: string;
+  readonly code?: string;
 } => {
   const body = input.body ?? {};
   const problem = body.problem;
@@ -79,29 +80,32 @@ export const resolveModelSetupFailure = (input: {
               retryDisposition: problem.retryDisposition ?? "non-retryable",
               safeDetails: problem.safeDetails ?? {},
             },
+            code: problem.code,
           }
         : {}),
       message: authMessage,
     };
   }
   const errorCode = body.code ?? problem?.code ?? "";
+  const codeField = errorCode.length > 0 ? { code: errorCode } : {};
   if (errorCode === "model-setup/invalid-provider-response") {
     return {
+      ...codeField,
       message: input.t("settings.modelServices.gate.invalidProtocolResponse"),
     };
   }
   const key = input.extraMessageKeys[errorCode];
   if (key !== undefined) {
-    return { message: input.t(key) };
+    return { ...codeField, message: input.t(key) };
   }
   if (typeof body.message === "string" && body.message.trim().length > 0) {
-    return { message: body.message };
+    return { ...codeField, message: body.message };
   }
   if (
     typeof problem?.message === "string" &&
     problem.message.trim().length > 0
   ) {
-    return { message: problem.message };
+    return { ...codeField, message: problem.message };
   }
-  return { message: input.t("shell.modelSetup.saveFailed") };
+  return { ...codeField, message: input.t("shell.modelSetup.saveFailed") };
 };

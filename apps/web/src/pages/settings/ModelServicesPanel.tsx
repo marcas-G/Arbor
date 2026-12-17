@@ -259,7 +259,7 @@ export function ModelServicesPanel({
       className={styles.section}
       aria-label={t("settings.modelServices.panel.ariaLabel")}
     >
-      <div className="flex items-start justify-between gap-3 border-0 border-b border-solid border-border/60 pr-11 pb-3.5">
+      <div className="flex items-start justify-between gap-4 border-0 border-b border-solid border-border/60 pr-12 pb-3.5">
         <div>
           <h2 className={styles.sectionTitle}>
             {t("settings.modelServices.panel.title")}

@@ -2,6 +2,9 @@ import type {
   WorkspaceCustomCommandDto,
   WorkspaceSkillSummaryDto,
 } from "@arbor/api-contracts";
+import { enMessages } from "../../i18n/locales/en/index.js";
+import { zhCNMessages } from "../../i18n/locales/zh-CN/index.js";
+import type { Locale, StudioMessages } from "../../i18n/types.js";
 
 export interface ComposerCommandItem {
   readonly name: string;
@@ -9,53 +12,32 @@ export interface ComposerCommandItem {
   readonly description: string;
 }
 
-export const COMPOSER_BUILTIN_COMMANDS: ReadonlyArray<ComposerCommandItem> = [
-  {
-    name: "compact",
-    kind: "builtin",
-    description: "压缩当前上下文并生成检查点（可附保留重点）",
-  },
-  {
-    name: "clear",
-    kind: "builtin",
-    description: "开启全新根对话纪元（保留历史审计记录）",
-  },
-  {
-    name: "plan",
-    kind: "builtin",
-    description: "切换当前工作区为 Plan（只读规划）模式",
-  },
-  {
-    name: "ask",
-    kind: "builtin",
-    description: "切换当前工作区为 Ask（默认安全审批）模式",
-  },
-  {
-    name: "bypass",
-    kind: "builtin",
-    description: "切换当前工作区为 Bypass（自动放行审批）模式",
-  },
-  {
-    name: "status",
-    kind: "builtin",
-    description: "查看当前工作区已加载的规则、技能与自定义命令",
-  },
-  {
-    name: "context",
-    kind: "builtin",
-    description: "查看当前上下文装载的 AGENTS.md、规则与技能列表",
-  },
-  {
-    name: "init",
-    kind: "builtin",
-    description: "扫描仓库结构并起草项目根目录 AGENTS.md",
-  },
-  {
-    name: "review",
-    kind: "builtin",
-    description: "对当前改动或指定范围执行只读代码审查",
-  },
+const BUILTIN_COMMAND_SPECS: ReadonlyArray<{
+  readonly name: string;
+  readonly descKey: keyof StudioMessages;
+}> = [
+  { name: "compact", descKey: "slashDescCompact" },
+  { name: "clear", descKey: "slashDescClear" },
+  { name: "plan", descKey: "slashDescPlan" },
+  { name: "ask", descKey: "slashDescAsk" },
+  { name: "bypass", descKey: "slashDescAuto" },
+  { name: "status", descKey: "slashDescSkills" },
+  { name: "context", descKey: "slashDescContext" },
+  { name: "init", descKey: "slashDescInit" },
+  { name: "review", descKey: "slashDescReview" },
 ];
+
+const buildBuiltinCommands = (
+  studio: StudioMessages,
+): ReadonlyArray<ComposerCommandItem> =>
+  BUILTIN_COMMAND_SPECS.map((spec) => ({
+    name: spec.name,
+    kind: "builtin" as const,
+    description: studio[spec.descKey],
+  }));
+
+export const COMPOSER_BUILTIN_COMMANDS: ReadonlyArray<ComposerCommandItem> =
+  buildBuiltinCommands(zhCNMessages.studio);
 
 export type ComposerCommandIntent =
   | { readonly kind: "plain"; readonly text: string }
@@ -72,62 +54,21 @@ export type ComposerCommandIntent =
   | { readonly kind: "expanded"; readonly text: string };
 
 export const COMPOSER_BUILTIN_COMMANDS_EN: ReadonlyArray<ComposerCommandItem> =
-  [
-    {
-      name: "compact",
-      kind: "builtin",
-      description: "Compact current context and create a checkpoint",
-    },
-    {
-      name: "clear",
-      kind: "builtin",
-      description: "Start a fresh root conversation epoch",
-    },
-    {
-      name: "plan",
-      kind: "builtin",
-      description: "Switch workspace permission mode to Plan (read-only)",
-    },
-    {
-      name: "ask",
-      kind: "builtin",
-      description: "Switch workspace permission mode to Ask (confirm writes)",
-    },
-    {
-      name: "bypass",
-      kind: "builtin",
-      description: "Switch workspace permission mode to Bypass (auto-approve)",
-    },
-    {
-      name: "status",
-      kind: "builtin",
-      description: "Show loaded workspace rules, skills, and commands",
-    },
-    {
-      name: "context",
-      kind: "builtin",
-      description: "Inspect active AGENTS.md, rules, and skills",
-    },
-    {
-      name: "init",
-      kind: "builtin",
-      description: "Scan repository structure and draft AGENTS.md",
-    },
-    {
-      name: "review",
-      kind: "builtin",
-      description: "Run a structured read-only code review on current changes",
-    },
-  ];
+  buildBuiltinCommands(enMessages.studio);
+
+const BUILTIN_COMMANDS_BY_LOCALE: Readonly<
+  Record<Locale, ReadonlyArray<ComposerCommandItem>>
+> = {
+  "zh-CN": COMPOSER_BUILTIN_COMMANDS,
+  en: COMPOSER_BUILTIN_COMMANDS_EN,
+};
 
 export const buildComposerCommandCatalog = (
   skills: ReadonlyArray<WorkspaceSkillSummaryDto>,
   customCommands: ReadonlyArray<WorkspaceCustomCommandDto>,
-  locale: "zh-CN" | "en" = "zh-CN",
+  locale: Locale = "zh-CN",
 ): ReadonlyArray<ComposerCommandItem> => [
-  ...(locale === "en"
-    ? COMPOSER_BUILTIN_COMMANDS_EN
-    : COMPOSER_BUILTIN_COMMANDS),
+  ...BUILTIN_COMMANDS_BY_LOCALE[locale],
   ...skills.map((skill) => ({
     name: skill.skillId,
     kind: "skill" as const,

@@ -98,6 +98,8 @@ export interface ModelServicesMessages {
     readonly apiKeyLabel: string;
     readonly apiKeyRotatePlaceholder: string;
     readonly apiKeyRequiredError: string;
+    readonly configureAction: string;
+    readonly editAction: string;
     readonly saveButton: string;
     readonly clearButton: string;
     readonly savedBanner: string;

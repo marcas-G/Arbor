@@ -77,7 +77,7 @@ function PreferencePillGroup<T extends string>({
           <label
             key={option.value}
             className={cn(
-              "arbor-ui-ease inline-flex min-h-7 cursor-pointer items-center justify-center gap-1.5 rounded-[calc(var(--arbor-radius-small)-1px)] px-3 py-1 font-sans text-caption whitespace-nowrap select-none has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-1 has-[:focus-visible]:outline-ring",
+              "arbor-ui-ease relative inline-flex min-h-7 cursor-pointer items-center justify-center gap-1.5 rounded-[calc(var(--arbor-radius-small)-1px)] px-3 py-1 font-sans text-caption whitespace-nowrap select-none has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-1 has-[:focus-visible]:outline-ring",
               active
                 ? "bg-popover font-medium text-foreground shadow-card"
                 : "bg-transparent font-normal text-muted-foreground hover:text-foreground",
@@ -91,7 +91,7 @@ function PreferencePillGroup<T extends string>({
               onChange={() => {
                 if (!active) onSelect(option.value);
               }}
-              className="sr-only"
+              className="absolute inset-0 m-0 cursor-pointer opacity-0"
             />
             {option.icon !== undefined ? (
               <Icon name={option.icon} size={13} className="shrink-0" />
@@ -365,12 +365,17 @@ export function StudioSettingsModal({
   const [section, setSection] = useState<SettingsSection>(initialSection);
 
   useEffect(() => {
+    if (open) {
+      setSection(initialSection);
+    }
+  }, [initialSection, open]);
+
+  useEffect(() => {
     if (!open) return;
-    setSection(initialSection);
     return subscribeConfigurationRequired(() => {
       onOpenChange(false);
     });
-  }, [initialSection, open, onOpenChange]);
+  }, [open, onOpenChange]);
 
   const canManagePermissions =
     projectId !== null && actor !== null && token !== null;
@@ -476,9 +481,9 @@ export function StudioSettingsModal({
               <button
                 type="button"
                 aria-label={t("shell.sheet.close")}
-                className="arbor-ui-ease absolute top-5 right-6 z-10 grid size-8 cursor-pointer place-items-center rounded-lg border border-solid border-border/75 bg-card text-subtle hover:border-border-strong hover:bg-surface-subtle hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
+                className="arbor-ui-ease absolute top-4 right-4 z-10 grid size-7.5 cursor-pointer place-items-center rounded-md border border-solid border-border/55 bg-card/85 text-subtle hover:border-border-strong hover:bg-surface-subtle hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
               >
-                <Icon name="close" size={14} />
+                <Icon name="close" size={13} />
               </button>
             </DialogClose>
 

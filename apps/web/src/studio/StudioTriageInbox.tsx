@@ -32,7 +32,7 @@ import { ClarificationCard } from "../conversation/ClarificationCard.js";
 import { extractProposalNameFromSummary } from "../conversation/ProposalDecisionItemCard.js";
 import {
   ATTENTION_SEVERITY_MAP,
-  ATTENTION_SOURCE_MAP,
+  ATTENTION_SOURCE_LABEL_MAP,
   resolveEnumLabel,
 } from "../i18n/enumMaps.js";
 import { useI18n } from "../i18n/I18nProvider.js";
@@ -421,7 +421,7 @@ export function StudioTriageInbox({
                         {t("studio.inboxJumpWorkspace")}
                       </Button>
                     </div>
-                    <div className="px-1.5 py-1">
+                    <div className="p-4">
                       <ClarificationCard
                         embedded
                         request={item.request}
@@ -549,7 +549,7 @@ export function StudioTriageInbox({
                 <div className="divide-y divide-border/60 overflow-hidden rounded-lg border border-solid border-border/65 bg-card">
                   {attentionRows.map((row) => {
                     const sourceResolved = resolveEnumLabel(
-                      ATTENTION_SOURCE_MAP,
+                      ATTENTION_SOURCE_LABEL_MAP,
                       row.source,
                       t,
                     );
@@ -559,6 +559,28 @@ export function StudioTriageInbox({
                       t,
                     );
                     const selfHeal = deriveAttentionSelfHealingScenario(row);
+                    const targetNode = workspaces.find(
+                      (n) => n.workspaceId === row.targetWorkspaceId,
+                    );
+                    const rootWsId = workspaces.find(
+                      (n) => n.parentWorkspaceId === null,
+                    )?.workspaceId;
+                    const rowWorkBinding =
+                      row.workId !== undefined &&
+                      row.targetWorkRevision !== undefined
+                        ? {
+                            workId: row.workId,
+                            expectedWorkRevision: row.targetWorkRevision,
+                            objective: targetNode?.currentWork?.objective ?? "",
+                          }
+                        : targetNode?.currentWork?.workId !== undefined
+                          ? {
+                              workId: targetNode.currentWork.workId,
+                              expectedWorkRevision:
+                                targetNode.currentWork.revision,
+                              objective: targetNode.currentWork.objective,
+                            }
+                          : undefined;
                     const wsName =
                       workspaceNames.get(row.targetWorkspaceId) ??
                       t("views.workspace.titleFallback");
@@ -608,14 +630,17 @@ export function StudioTriageInbox({
                             </Button>
                           </div>
                         </div>
-                        <p className="m-0 text-small leading-relaxed text-foreground">
-                          {formatAttentionRowSummary(row, t, {
-                            workspaceName: wsName,
-                            isChildWorkspace: childWorkspaceIds.has(
-                              row.targetWorkspaceId,
-                            ),
-                          })}
-                        </p>
+                        {selfHeal === null ? (
+                          <p className="m-0 text-small leading-relaxed text-foreground">
+                            {formatAttentionRowSummary(row, t, {
+                              workspaceName: wsName,
+                              isChildWorkspace: childWorkspaceIds.has(
+                                row.targetWorkspaceId,
+                              ),
+                              humanizeSandboxSummary: true,
+                            })}
+                          </p>
+                        ) : null}
                         {isWorkEpisodeBlockedRow(row) ? (
                           <div className="flex flex-col gap-2">
                             <AttentionDiagnosticDetails row={row} />
@@ -634,9 +659,12 @@ export function StudioTriageInbox({
                         ) : null}
                         {selfHeal === null ? null : (
                           <SelfHealingBlockCard
+                            embedded
                             scenario={selfHeal}
                             projectId={projectId}
                             workspaceId={row.targetWorkspaceId}
+                            rootWorkspaceId={rootWsId}
+                            workBinding={rowWorkBinding}
                             showFailureBadge={false}
                           />
                         )}
@@ -647,6 +675,10 @@ export function StudioTriageInbox({
                         row.verificationId !== undefined &&
                         row.targetWorkRevision !== undefined ? (
                           <RetryVerificationForm
+                            embedded
+                            defaultSummary={t(
+                              "views.work.retryVerificationDefaultSummary",
+                            )}
                             actor={actor ?? ""}
                             projectId={projectId}
                             workId={row.workId}

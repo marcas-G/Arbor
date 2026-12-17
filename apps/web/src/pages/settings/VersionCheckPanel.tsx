@@ -49,7 +49,7 @@ export function VersionCheckPanel({
 }: {
   readonly buildInfo?: HostBuildInfo | undefined;
 }) {
-  const { locale, t } = useI18n();
+  const { t } = useI18n();
   const session = useSession();
 
   const [checking, setChecking] = useState(false);
@@ -214,7 +214,7 @@ export function VersionCheckPanel({
                   rel="noopener noreferrer"
                   className="text-caption font-medium text-primary underline underline-offset-2"
                 >
-                  {locale === "en" ? "View release notes" : "查看发行说明"}
+                  {t("devtoolsOps.versionCheck.viewReleaseNotes")}
                 </a>
               )}
             </div>

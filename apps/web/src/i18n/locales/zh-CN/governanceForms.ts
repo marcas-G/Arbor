@@ -41,6 +41,13 @@ export type GovernanceExtraForms = Pick<
   | "folderFilterPlaceholder"
   | "folderEmpty"
   | "folderTruncated"
+  | "folderShowHidden"
+  | "folderHideHidden"
+  | "controlMergeChildTitle"
+  | "controlMergeChildTitleNamed"
+  | "controlMergeChildDescScoped"
+  | "controlMergeChildDescOutOfScope"
+  | "execReviewFallbackSummary"
   | "sandboxCardTitle"
   | "sandboxIntro"
   | "sandboxLegend"
@@ -145,8 +152,17 @@ export const governanceFormsZhCN: GovernanceExtraForms = {
   folderFilterPlaceholder: "筛选子目录…",
   folderEmpty: "当前目录无子文件夹，可直接选用",
   folderTruncated: "子目录较多，仅展示部分结果，可直接输入路径定位。",
+  folderShowHidden: "显示隐藏目录 ({count})",
+  folderHideHidden: "隐藏点目录 ({count})",
+  controlMergeChildTitle: "合并子工作区改动",
+  controlMergeChildTitleNamed: "合并子工作区改动 · {name}",
+  controlMergeChildDescScoped:
+    "将子工作区“{name}”的改动合并到当前工作区（校验写入范围）。",
+  controlMergeChildDescOutOfScope:
+    "将子工作区“{name}”的改动合并到当前工作区（包含范围外文件）。",
+  execReviewFallbackSummary: "请确认是否放行该工具操作，或退回并要求调整。",
   sandboxCardTitle: "选择执行沙箱策略",
-  sandboxIntro: "选择此工作区的沙箱策略（仅保存策略，不会立即启动执行）。",
+  sandboxIntro: "为此工作区保存沙箱策略（不会立即触发运行）。",
   sandboxLegend: "可用策略",
   sandboxProfileReadOnly: "只读隔离",
   sandboxProfileWorkspaceWrite: "工作区写入隔离",
@@ -159,7 +175,7 @@ export const governanceFormsZhCN: GovernanceExtraForms = {
     "我了解本机可信运行不提供 OS 隔离、按完全访问权限运行，并明确选择此高风险策略",
   sandboxDestinationsLabel: "受限网络目的地（每行一个 HTTPS 地址）",
   sandboxEnabledNotice: "此策略允许联网访问，仍受网络边界策略约束。",
-  sandboxExpiresLabel: "策略过期时间（ISO 8601，需包含时区）",
+  sandboxExpiresLabel: "过期时间（含时区的 ISO 时间）",
   sandboxStaleNotice: "可用策略已更新，请重新选择。",
   sandboxSubmit: "明确提交此策略",
   sandboxErrSelect: "请先选择一项沙箱策略",
@@ -172,10 +188,9 @@ export const governanceFormsZhCN: GovernanceExtraForms = {
   authUninitializedDesc:
     "当前工作区尚未就绪隔离执行环境，请先完成环境安装或修复。",
   authCardTitle: "工作区执行环境授权",
-  authScopeDesc:
-    "授权仅作用于当前工作区，并在后续任务与重启后持续生效；敏感命令仍会单独确认。",
-  authGrantedNote: "执行环境已授权，可随时撤销；撤销后仅可由你重新恢复。",
-  authRevokedNote: "已撤销执行环境授权，需由你重新授权方可恢复。",
+  authScopeDesc: "仅对当前工作区生效，重启后保留；敏感命令仍需确认。",
+  authGrantedNote: "环境已授权，可随时撤销。",
+  authRevokedNote: "已撤销授权，重新授权后恢复。",
   authNoneNote: "尚未授予执行环境权限。",
   authNoCandidates: "暂无可用的隔离环境，请先安装或修复。",
   authEnvLabel: "隔离环境",
@@ -193,18 +208,15 @@ export const governanceFormsZhCN: GovernanceExtraForms = {
   authErrHttps: "请填写有效的 HTTPS 地址（每行一个，不含路径或凭据）",
   filePermCommandTitle: "允许当前工作区执行项目命令",
   filePermWriteTitle: "允许当前工作区修改项目文件",
-  filePermCommandDesc:
-    "允许当前工作区在隔离环境中申请运行项目命令，敏感操作仍需逐次审批，不影响其他工作区或目录。",
-  filePermWriteDesc:
-    "允许当前工作区在项目目录范围内创建和修改文件，不影响其他目录、工作区或命令执行。",
-  filePermPersistNote:
-    "授权在重启后持续有效，可随时撤销；敏感操作仍会单独确认。",
+  filePermCommandDesc: "允许在当前工作区沙箱内运行项目命令，敏感操作仍需确认。",
+  filePermWriteDesc: "允许在当前项目目录内创建与修改文件。",
+  filePermPersistNote: "重启后持续有效，可随时撤销。",
   filePermCommandDuration: "命令执行权限有效期",
   filePermWriteDuration: "文件修改权限有效期",
   filePermCommandGranted: "命令权限已授予。",
   filePermWriteGranted: "文件权限已授予。",
   filePermPostGrantHint:
-    "点击“调整方向”继续推进任务；授权不会自动重试此前被拒的操作。",
+    "点击“调整方向”继续推进；新授权不会自动重试此前被拒的操作。",
   filePermCommandSubmit: "授权执行项目命令",
   filePermWriteSubmit: "授权修改项目文件",
   duration1h: "1 小时",

@@ -12,8 +12,7 @@ export function FinOpsBudgetCard({
 }: {
   readonly token?: string | null;
 }) {
-  const { locale } = useI18n();
-  const isEn = locale === "en";
+  const { t } = useI18n();
   const workCostId = useId();
   const dailyCostId = useId();
   const workTokensId = useId();
@@ -65,11 +64,7 @@ export function FinOpsBudgetCard({
     const dailyCost = parseCapInput(maxDailyCostUsd);
     const workTokens = parseCapInput(maxWorkTokens);
     if (!workCost.valid || !dailyCost.valid || !workTokens.valid) {
-      setFeedback(
-        isEn
-          ? "Budget caps must be positive numbers (or leave blank for unlimited)."
-          : "预算上限须为大于 0 的数字（留空表示不限）。",
-      );
+      setFeedback(t("settings.budget.invalidPositiveNotice"));
       return;
     }
     setSaving(true);
@@ -86,15 +81,11 @@ export function FinOpsBudgetCard({
       );
       setFeedback(
         saved !== null
-          ? isEn
-            ? "Budget caps saved."
-            : "预算上限已保存。"
-          : isEn
-            ? "Save failed."
-            : "保存失败，请重试。",
+          ? t("settings.budget.savedNotice")
+          : t("settings.budget.saveFailedNotice"),
       );
     } catch {
-      setFeedback(isEn ? "Save failed." : "保存失败，请重试。");
+      setFeedback(t("settings.budget.saveFailedNotice"));
     } finally {
       setSaving(false);
     }
@@ -105,12 +96,10 @@ export function FinOpsBudgetCard({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
           <h3 className="m-0 text-small font-semibold text-foreground">
-            {isEn ? "Budget Limits" : "费用与用量预算"}
+            {t("settings.budget.title")}
           </h3>
           <p className="m-0 mt-0.5 text-caption text-muted-foreground">
-            {isEn
-              ? "Set optional per-work and daily USD / token caps with warning thresholds."
-              : "配置单次任务与每日费用、Token 限额及预警阈值。"}
+            {t("settings.budget.desc")}
           </p>
         </div>
         <Button
@@ -120,12 +109,8 @@ export function FinOpsBudgetCard({
           onClick={() => setExpanded((prev) => !prev)}
         >
           {expanded
-            ? isEn
-              ? "Collapse"
-              : "收起"
-            : isEn
-              ? "Configure"
-              : "配置"}
+            ? t("settings.budget.collapseAction")
+            : t("settings.budget.configureAction")}
         </Button>
       </div>
       {expanded ? (
@@ -136,14 +121,14 @@ export function FinOpsBudgetCard({
               className="flex flex-col gap-1 text-foreground"
             >
               <span className="text-caption text-muted-foreground">
-                {isEn ? "Per-work cap (USD)" : "单次任务限额 (USD)"}
+                {t("settings.budget.perWorkUsdLabel")}
               </span>
               <Input
                 id={workCostId}
                 type="number"
                 step="0.5"
                 min="0"
-                placeholder={isEn ? "Unlimited" : "不限"}
+                placeholder={t("settings.budget.unlimitedPlaceholder")}
                 value={maxWorkCostUsd}
                 onChange={(e) => setMaxWorkCostUsd(e.target.value)}
                 className="h-8 min-h-8 text-small"
@@ -154,14 +139,14 @@ export function FinOpsBudgetCard({
               className="flex flex-col gap-1 text-foreground"
             >
               <span className="text-caption text-muted-foreground">
-                {isEn ? "Daily cap (USD)" : "每日总花费限额 (USD)"}
+                {t("settings.budget.dailyUsdLabel")}
               </span>
               <Input
                 id={dailyCostId}
                 type="number"
                 step="1"
                 min="0"
-                placeholder={isEn ? "Unlimited" : "不限"}
+                placeholder={t("settings.budget.unlimitedPlaceholder")}
                 value={maxDailyCostUsd}
                 onChange={(e) => setMaxDailyCostUsd(e.target.value)}
                 className="h-8 min-h-8 text-small"
@@ -172,14 +157,14 @@ export function FinOpsBudgetCard({
               className="flex flex-col gap-1 text-foreground"
             >
               <span className="text-caption text-muted-foreground">
-                {isEn ? "Per-work token cap" : "单次任务 Token 限额"}
+                {t("settings.budget.perWorkTokensLabel")}
               </span>
               <Input
                 id={workTokensId}
                 type="number"
                 step="10000"
                 min="0"
-                placeholder={isEn ? "Unlimited" : "不限"}
+                placeholder={t("settings.budget.unlimitedPlaceholder")}
                 value={maxWorkTokens}
                 onChange={(e) => setMaxWorkTokens(e.target.value)}
                 className="h-8 min-h-8 text-small"
@@ -195,12 +180,8 @@ export function FinOpsBudgetCard({
               onClick={() => void handleSave()}
             >
               {saving
-                ? isEn
-                  ? "Saving…"
-                  : "保存中…"
-                : isEn
-                  ? "Save Caps"
-                  : "保存预算"}
+                ? t("settings.budget.savingAction")
+                : t("settings.budget.saveAction")}
             </Button>
             {feedback !== null ? (
               <span role="status" className="text-muted-foreground">

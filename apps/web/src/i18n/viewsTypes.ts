@@ -542,6 +542,27 @@ export interface ViewsMessages {
       readonly verification: string;
       readonly targetWorkRevision: string;
     };
+    readonly summaries: {
+      readonly reconciliationEscalated: string;
+      readonly verifierOrphan: string;
+      readonly runtimeSafetyEnvelope: string;
+      readonly dependencyUnfulfillable: string;
+      readonly deadlock: string;
+      readonly vacantProducerBound: string;
+      readonly vacantProducerAny: string;
+      readonly assignWorkBindingFailure: string;
+      readonly submittedDecisionBindingFailure: string;
+      readonly legacyAdoptionEvidenceInsufficient: string;
+      readonly processExecutionDisabled: string;
+      readonly nativeOsTupleUnavailable: string;
+      readonly sandboxPolicyDecisionRequired: string;
+      readonly sandboxProviderUnavailable: string;
+      readonly sandboxRecoveryBindingFailure: string;
+      readonly terminalProviderFailure: string;
+      readonly terminalProviderFailureIntegrity: string;
+      readonly conversationNeedsAttentionReason: string;
+      readonly conversationNeedsAttentionGeneric: string;
+    };
   };
   readonly usagePage: { readonly title: string; readonly detailTitle: string };
   readonly queuePage: {

@@ -5,6 +5,7 @@ import { cn } from "../lib/utils.js";
 import { useSession } from "../session/SessionContext.js";
 import { useStudio } from "../studio/StudioContext.js";
 import styles from "./shell.styles.js";
+import { usePassiveProjectInboxCount } from "./usePassiveCachedView.js";
 
 export function MobileTabbar({
   route,
@@ -16,6 +17,7 @@ export function MobileTabbar({
   const { t } = useI18n();
   const session = useSession();
   const studio = useStudio();
+  const inboxCount = usePassiveProjectInboxCount(route?.projectId ?? null);
   if (session.token === null) {
     return null;
   }
@@ -81,7 +83,14 @@ export function MobileTabbar({
         onClick={() => openWorkbenchMode("inbox")}
       >
         <Icon name="inbox" size={18} />
-        <span>{t("studio.modeInbox")}</span>
+        <span className="inline-flex items-center gap-1">
+          <span>{t("studio.modeInbox")}</span>
+          {inboxCount > 0 ? (
+            <span className="rounded-xs bg-[color-mix(in_srgb,var(--arbor-attention)_14%,transparent)] px-1 font-mono text-caption leading-none font-medium text-attention tabular-nums">
+              {inboxCount}
+            </span>
+          ) : null}
+        </span>
       </button>
       <button
         type="button"

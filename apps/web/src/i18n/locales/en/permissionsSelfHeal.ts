@@ -19,7 +19,7 @@ export const permissionsSelfHealEn: PermissionsSelfHealMessages = {
       "Workspace sandbox authorization is not initialized yet; permission mode cannot be switched.",
     bypassDialogTitle: "Enable Full Auto in Sandbox?",
     bypassDialogBody:
-      "Routine tools and commands will be auto-approved inside this workspace's Linux OS sandbox; physical directory/network boundaries, independent verification, and final human acceptance remain enforced.",
+      "Auto-approves routine edits and commands inside this workspace's sandbox. Directory boundaries, network rules, and final acceptance remain enforced.",
     bypassConfirmButton: "Enable Full Auto",
     bypassCancelButton: "Cancel",
   },
@@ -78,12 +78,11 @@ export const permissionsSelfHealEn: PermissionsSelfHealMessages = {
     approveOnce: "Approve Once",
     alwaysAllowWorkspace: "Always Allow in Workspace",
     rejectWithFeedback: "Revise / Reject",
-    feedbackLabel:
-      "Correction feedback (optional — sent back to Agent to adjust and re-propose)",
+    feedbackLabel: "Correction feedback (optional)",
     feedbackPlaceholder:
-      "e.g. Run only packages/domain unit tests instead of full suite; leave blank to reject directly",
+      "e.g. Run packages/domain unit tests only; leave blank to reject directly…",
     feedbackShortcutHint:
-      "Submitting rejects this action and sends your feedback back to the Agent to adjust and re-propose (Ctrl/Cmd + Enter)",
+      "Rejects this action and sends feedback to Agent · Ctrl/Cmd + Enter",
     confirmReject: "Send Feedback & Reject",
     cancelReject: "Cancel",
   },
@@ -118,7 +117,7 @@ export const permissionsSelfHealEn: PermissionsSelfHealMessages = {
       title: "Linux OS Sandbox Environment Unavailable",
       badge: "Environment Blocked",
       description:
-        "Arbor requires a qualified Linux OS sandbox for file modifications and command execution, and never silently degrades to unconfined execution. Check the items below:",
+        "File edits and command execution require a qualified Linux sandbox. Check the items below:",
       checkBwrap:
         "Verify bubblewrap (bwrap) is installed and unprivileged User / Network / PID namespaces are enabled",
       checkUserns:
@@ -139,23 +138,20 @@ export const permissionsSelfHealEn: PermissionsSelfHealMessages = {
       title: "Unresolved External Side Effect",
       badge: "Reconciliation Required",
       description:
-        "An action with potential external side effects was interrupted before confirmation. Arbor never replays unconfirmed side effects in the background. Choose how to reconcile:",
+        "The previous external action stopped before confirmation. Verify what happened externally and choose how to proceed:",
       actionSummaryLabel: "Interrupted Action",
       choiceLegend: "Reconciliation Decision",
-      choiceConfirmedDone:
-        "Confirm Succeeded Externally (continue without re-running)",
+      choiceConfirmedDone: "Confirm Applied Externally",
       choiceConfirmedDoneDesc:
-        "You verified the external change succeeded; instruct Arbor not to repeat it.",
+        "External change succeeded; continue without repeating it.",
       choiceConfirmedDoneGuidance:
         "Human reconciliation: the interrupted external action already succeeded externally. Do not re-run it; proceed with subsequent steps.",
-      choiceAbandon: "Abandon Action & Adjust Plan",
-      choiceAbandonDesc:
-        "Skip the interrupted external action and switch to a safer alternative.",
+      choiceAbandon: "Abandon Action",
+      choiceAbandonDesc: "Skip this action and adjust the plan.",
       choiceAbandonGuidance:
         "Human reconciliation: abandon the interrupted unconfirmed action and do not retry it; adjust the plan safely.",
-      choiceRerun: "Confirm Not Applied & Re-run Safely",
-      choiceRerunDesc:
-        "You verified no external effect took place; authorize Arbor to re-run the step.",
+      choiceRerun: "Confirm Not Applied & Re-run",
+      choiceRerunDesc: "No external change occurred; safely retry this step.",
       choiceRerunGuidance:
         "Human reconciliation: verified that no external side effect occurred during the interrupted action; safe to re-run.",
       submitReconciliation: "Submit Reconciliation",
@@ -165,7 +161,7 @@ export const permissionsSelfHealEn: PermissionsSelfHealMessages = {
       title: "Model Provider Connection or Request Blocked",
       badge: "Provider Blocked",
       description:
-        "This work is paused due to authentication failure, quota exhaustion, protocol mismatch, or transport failure. It stays blocked until provider settings are updated and you explicitly resume.",
+        "Paused due to provider auth, quota, protocol, or network failure. Update settings and resume manually.",
       openModelSettings: "Open Model & Service Settings",
       steerResumeButton: "Steer & Resume Work",
       steerSheetTitle: "Steer & Resume Work",
@@ -176,9 +172,9 @@ export const permissionsSelfHealEn: PermissionsSelfHealMessages = {
       projectTitle: "Legacy Project Protected as Read-Only",
       badge: "Read-Only Sealed",
       workDescription:
-        "This historical work lacks complete provenance or recovery evidence and is permanently preserved as a read-only audit record. Start a fresh replacement task to continue the objective.",
+        "This historical work lacks complete recovery evidence and is preserved read-only. Start a replacement task to continue.",
       projectDescription:
-        "This legacy project lacks original directory provenance and stays read-only without restoring write access automatically. Select a local folder to create a newly bound project.",
+        "This legacy project lacks original folder provenance and stays read-only. Select a local folder to create a bound project.",
       originalObjectiveLabel: "Original Objective",
       startReplacementButton: "Start Replacement Task",
       replacementSheetTitle: "Start Replacement Task",

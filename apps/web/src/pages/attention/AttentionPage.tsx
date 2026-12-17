@@ -23,6 +23,7 @@ import {
   ATTENTION_SEVERITY_MAP,
   ATTENTION_SOURCE_MAP,
   ATTENTION_SOURCES_LIST,
+  CONVERSATION_ATTENTION_REASON_MAP,
   PROVIDER_FAILURE_CODE_MAP,
   resolveEnumLabel,
 } from "../../i18n/enumMaps.js";
@@ -114,7 +115,7 @@ function AttentionInspection({
     row.conversationAttention === undefined
       ? null
       : resolveEnumLabel(
-          PROVIDER_FAILURE_CODE_MAP,
+          CONVERSATION_ATTENTION_REASON_MAP,
           row.conversationAttention.attentionReason,
           t,
         );

@@ -46,9 +46,18 @@ export const governanceFormsEn: GovernanceExtraForms = {
   folderEmpty: "No subfolders here. You can use this folder directly.",
   folderTruncated:
     "Showing partial results. Type a more specific path to jump directly.",
+  folderShowHidden: "Show hidden ({count})",
+  folderHideHidden: "Hide dotfiles ({count})",
+  controlMergeChildTitle: "Merge Child Workspace",
+  controlMergeChildTitleNamed: "Merge Child Workspace · {name}",
+  controlMergeChildDescScoped:
+    'Merge changes from child workspace "{name}" into the parent workspace (within write scope).',
+  controlMergeChildDescOutOfScope:
+    'Merge changes from child workspace "{name}" into the parent workspace (including out-of-scope files).',
+  execReviewFallbackSummary: "Review and approve or reject this tool action.",
   sandboxCardTitle: "Choose Execution Sandbox Policy",
   sandboxIntro:
-    "Choose a sandbox policy for this workspace. This saves the policy without starting execution.",
+    "Save a sandbox policy for this workspace without starting execution.",
   sandboxLegend: "Available Policies",
   sandboxProfileReadOnly: "Read-only isolation",
   sandboxProfileWorkspaceWrite: "Workspace-write isolation",
@@ -77,10 +86,9 @@ export const governanceFormsEn: GovernanceExtraForms = {
     "No isolated execution environment is ready for this workspace. Install or repair the environment first.",
   authCardTitle: "Workspace Execution Environment Authorization",
   authScopeDesc:
-    "Applies only to this workspace and persists across tasks and restarts. Sensitive commands still require approval.",
-  authGrantedNote:
-    "Execution environment is authorized. You can revoke it anytime; only you can restore it.",
-  authRevokedNote: "Authorization revoked. Re-authorize to restore access.",
+    "Applies to this workspace across restarts; sensitive commands still require confirmation.",
+  authGrantedNote: "Authorized. You can revoke access anytime.",
+  authRevokedNote: "Authorization revoked. Re-authorize to restore.",
   authNoneNote: "Execution environment permission has not been granted yet.",
   authNoCandidates:
     "No qualified sandbox environments available. Install or repair first.",
@@ -101,17 +109,16 @@ export const governanceFormsEn: GovernanceExtraForms = {
   filePermCommandTitle: "Allow Current Workspace to Run Project Commands",
   filePermWriteTitle: "Allow Current Workspace to Modify Project Files",
   filePermCommandDesc:
-    "Allows this workspace to request running project commands inside its sandbox. Sensitive actions still require approval; other workspaces remain isolated.",
+    "Allows running project commands inside this workspace's sandbox; sensitive actions still require approval.",
   filePermWriteDesc:
-    "Allows this workspace to create and edit files within the project folder. Other directories, workspaces, and commands remain restricted.",
-  filePermPersistNote:
-    "Persists across tasks and restarts, and can be revoked anytime. Sensitive actions still require approval.",
+    "Allows creating and editing files within this project folder.",
+  filePermPersistNote: "Persists across restarts and can be revoked anytime.",
   filePermCommandDuration: "Command Permission Duration",
   filePermWriteDuration: "File Permission Duration",
   filePermCommandGranted: "Command permission granted.",
   filePermWriteGranted: "File permission granted.",
   filePermPostGrantHint:
-    'Use "Steer Work" to continue; granting permission doesn\'t auto-retry previously denied actions.',
+    'Click "Steer Work" to continue; prior denied actions are not retried automatically.',
   filePermCommandSubmit: "Grant Command Permission",
   filePermWriteSubmit: "Grant File Permission",
   duration1h: "1 hour",

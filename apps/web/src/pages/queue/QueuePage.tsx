@@ -19,7 +19,10 @@ import { Empty } from "../../components/Empty.js";
 import { Sheet } from "../../components/Sheet.js";
 import { TechnicalIdChip } from "../../components/TechnicalIdChip.js";
 import { useCompactLayout } from "../../components/useCompactLayout.js";
-import { ATTENTION_SOURCE_MAP, resolveEnumLabel } from "../../i18n/enumMaps.js";
+import {
+  ATTENTION_SOURCE_LABEL_MAP,
+  resolveEnumLabel,
+} from "../../i18n/enumMaps.js";
 import { useI18n } from "../../i18n/I18nProvider.js";
 import { cn } from "../../lib/utils.js";
 import { ProblemCard } from "../../problems/ProblemCard.js";
@@ -557,7 +560,7 @@ export function QueuePage({
                           : item.type === "control-approval"
                             ? approvalTitle(item.summary, t)
                             : item.type === "attention-action"
-                              ? `${resolveEnumLabel(ATTENTION_SOURCE_MAP, item.row.source, t).label} · ${formatAttentionRowSummary(item.row, t, { workspaceName: item.workspaceName })}`
+                              ? `${resolveEnumLabel(ATTENTION_SOURCE_LABEL_MAP, item.row.source, t).label} · ${formatAttentionRowSummary(item.row, t, { workspaceName: item.workspaceName })}`
                               : item.summary}
                     </span>
                     {item.type === "executable-approval" ? (

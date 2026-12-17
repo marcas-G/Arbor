@@ -28,8 +28,7 @@ export function MergeStagingPanel({
   readonly workspaceId: string | undefined;
 }) {
   const session = useContext(SessionContext);
-  const { locale } = useI18n();
-  const isZh = locale === "zh-CN";
+  const { t } = useI18n();
   const [state, setState] = useState<MergeStagingResponse | null>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -77,19 +76,10 @@ export function MergeStagingPanel({
         readonly reason?: string;
       };
       if (res.ok && body.promoted) {
-        setNotice(
-          isZh
-            ? "已将解决后的合并结果晋升到父工作区。"
-            : "Promoted resolved merge changes to the parent workspace.",
-        );
+        setNotice(t("studio.mergeStagingPromotedNotice"));
         await refresh();
       } else {
-        setNotice(
-          body.reason ??
-            (isZh
-              ? "仍存在未解决的冲突标记，已拒绝晋升。"
-              : "Unresolved conflict markers remain; promotion rejected."),
-        );
+        setNotice(body.reason ?? t("studio.mergeStagingPromoteRejected"));
       }
     } finally {
       setBusy(false);
@@ -122,16 +112,14 @@ export function MergeStagingPanel({
       <div className="flex flex-wrap items-center justify-between gap-ui-2">
         <div className="flex items-center gap-ui-2">
           <Badge tone={hasUnresolved ? "attention" : "leaf"}>
-            {isZh ? "隔离合并暂存区" : "Isolated Merge Staging"}
+            {t("studio.mergeStagingBadge")}
           </Badge>
           <span className="text-xs text-muted-foreground">
             {hasUnresolved
-              ? isZh
-                ? `尚有 ${state.unresolvedPaths.length} 个文件包含未解决冲突标记`
-                : `${state.unresolvedPaths.length} file(s) still contain conflict markers`
-              : isZh
-                ? "所有冲突标记已清除，可晋升至父工作区"
-                : "All conflict markers cleared; ready to promote"}
+              ? t("studio.mergeStagingUnresolvedCount", {
+                  count: state.unresolvedPaths.length,
+                })
+              : t("studio.mergeStagingAllResolved")}
           </span>
         </div>
         <div className="flex items-center gap-ui-2">
@@ -140,14 +128,14 @@ export function MergeStagingPanel({
             disabled={busy || hasUnresolved}
             onClick={() => void handlePromote()}
           >
-            {isZh ? "晋升至父工作区" : "Promote to Parent"}
+            {t("studio.mergeStagingPromote")}
           </Button>
           <Button
             variant="quiet"
             disabled={busy}
             onClick={() => void handleDiscard()}
           >
-            {isZh ? "丢弃暂存" : "Discard Staging"}
+            {t("studio.mergeStagingDiscard")}
           </Button>
         </div>
       </div>
@@ -161,12 +149,8 @@ export function MergeStagingPanel({
             <MonoText>{file.path}</MonoText>
             <Badge tone={file.hasConflictMarkers ? "danger" : "leaf"}>
               {file.hasConflictMarkers
-                ? isZh
-                  ? "未解决冲突"
-                  : "Unresolved"
-                : isZh
-                  ? "就绪"
-                  : "Ready"}
+                ? t("studio.mergeStagingFileUnresolved")
+                : t("studio.mergeStagingFileReady")}
             </Badge>
           </li>
         ))}

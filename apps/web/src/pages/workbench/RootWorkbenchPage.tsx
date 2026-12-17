@@ -88,11 +88,15 @@ export function RootWorkbenchPage({
   const cachedDirectory = queryClient.getQueryData<
     ViewOutcome<{ readonly projects: ReadonlyArray<ProjectDirectoryEntry> }>
   >(["project-directory"]);
-  const knownRootWorkspaceId =
+  const cachedProject =
     cachedDirectory?.ok === true
       ? cachedDirectory.dto.projects.find(
           (project) => project.projectId === route.projectId,
-        )?.rootWorkspaceId
+        )
+      : undefined;
+  const knownRootWorkspaceId =
+    cachedProject?.lifecycle === "Open"
+      ? cachedProject.rootWorkspaceId
       : undefined;
 
   const projectTree = useViewQuery("responsibility-tree", {
@@ -182,19 +186,13 @@ export function RootWorkbenchPage({
   };
 
   const openInspector = (): void => {
-    if (studio.hasProvider) {
-      studio.setInspectorOpen(true);
-    } else {
-      setLocalInspectorOpen(true);
-    }
+    if (studio.hasProvider) studio.setInspectorOpen(true);
+    else setLocalInspectorOpen(true);
   };
 
   const closeInspector = (): void => {
-    if (studio.hasProvider) {
-      studio.setInspectorOpen(false);
-    } else {
-      setLocalInspectorOpen(false);
-    }
+    if (studio.hasProvider) studio.setInspectorOpen(false);
+    else setLocalInspectorOpen(false);
   };
 
   const inspectedNode =
@@ -366,6 +364,7 @@ export function RootWorkbenchPage({
             projectId={route.projectId}
             hiddenOnMobile={isSplitMode ? mobilePane !== "conversation" : false}
             streamWorkspaceId={activeStreamWorkspaceId}
+            knownRootWorkspaceId={knownRootWorkspaceId}
             showSplitHeader={isSplitMode}
             onSelectWorkspace={(targetWsId) => {
               if (targetWsId === projectTreePresented?.root.workspaceId) {
@@ -376,11 +375,8 @@ export function RootWorkbenchPage({
               diveWorkspace(targetWsId);
             }}
             onExitChildStream={() => {
-              if (studio.hasProvider) {
-                studio.setStreamWorkspaceId(null);
-              } else {
-                setLocalStreamId(null);
-              }
+              if (studio.hasProvider) studio.setStreamWorkspaceId(null);
+              else setLocalStreamId(null);
             }}
             onOpenModelSettings={() => studio.setSettingsModalOpen(true)}
           />

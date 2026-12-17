@@ -8,6 +8,7 @@ import type {
 } from "../../api/hostConfig.js";
 import { mutateHostWebsearchConfig } from "../../api/hostConfig.js";
 import { Badge } from "../../components/Badge.js";
+import { Icon } from "../../components/Icon.js";
 import { MonoText } from "../../components/MonoText.js";
 import { Button } from "../../components/ui/button.js";
 import { Input } from "../../components/ui/input.js";
@@ -48,7 +49,7 @@ export function OutboundServicesSection({
   readonly requestOptions: HostConfigRequestOptions;
   readonly onMutated: () => void;
 }) {
-  const { locale, t } = useI18n();
+  const { t } = useI18n();
   const formId = useId();
   const [editing, setEditing] = useState(false);
   const [provider, setProvider] = useState<WebsearchProviderId>("tavily");
@@ -199,12 +200,8 @@ export function OutboundServicesSection({
                 }}
               >
                 {websearchConfigured
-                  ? locale === "en"
-                    ? "Edit"
-                    : "修改"
-                  : locale === "en"
-                    ? "Configure"
-                    : "配置"}
+                  ? t("settings.modelServices.websearch.editAction")
+                  : t("settings.modelServices.websearch.configureAction")}
               </Button>
               {websearchConfigured ? (
                 <Button
@@ -340,8 +337,13 @@ export function OutboundServicesSection({
       <details className="group rounded-md border border-solid border-border/70 bg-card">
         <summary className="arbor-ui-ease flex cursor-pointer list-none items-center justify-between gap-3 px-ui-4 py-3 font-sans text-small font-semibold text-foreground hover:bg-rail/30 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
           <span>{t("settings.modelServices.outbound.cardTitle")}</span>
-          <span className="text-caption font-normal text-muted-foreground">
-            {t("settings.modelServices.outbound.colScope")}
+          <span className="inline-flex items-center gap-1.5 text-caption font-normal text-muted-foreground">
+            <span>{t("settings.modelServices.outbound.colScope")}</span>
+            <Icon
+              name="chevron"
+              size={12}
+              className="shrink-0 text-subtle transition-transform duration-150 ease-out motion-reduce:transition-none group-open:rotate-90"
+            />
           </span>
         </summary>
         <div className="flex flex-col gap-ui-3 border-0 border-t border-solid border-border/60 p-ui-4">

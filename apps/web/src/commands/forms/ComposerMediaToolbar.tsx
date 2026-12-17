@@ -317,7 +317,7 @@ export function ComposerMediaToolbar({
       : 0;
 
   return (
-    <div className="flex flex-wrap items-center gap-1.5">
+    <div className="flex min-w-0 flex-wrap items-center gap-1.5 max-sm:flex-1 max-sm:flex-nowrap max-sm:gap-1">
       <input
         ref={inputRef}
         type="file"
@@ -454,10 +454,13 @@ export function ComposerMediaToolbar({
           <button
             type="button"
             aria-label="Reasoning effort"
-            className="arbor-ui-ease inline-flex h-7.5 min-h-7.5 cursor-pointer items-center gap-1.5 rounded-lg border-0 bg-transparent px-2.5 py-0 font-sans text-small text-muted-foreground hover:bg-surface-subtle hover:text-foreground data-[state=open]:bg-surface-subtle data-[state=open]:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            className="arbor-ui-ease inline-flex h-7.5 min-h-7.5 shrink-0 cursor-pointer items-center gap-1 rounded-lg border-0 bg-transparent px-2.5 py-0 font-sans text-small text-muted-foreground hover:bg-surface-subtle hover:text-foreground data-[state=open]:bg-surface-subtle data-[state=open]:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring max-sm:px-1.5"
           >
             <span>
-              {t("studio.composerThinking")} · {effortLabel(effort, t)}
+              <span className="max-sm:hidden">
+                {t("studio.composerThinking")} ·{" "}
+              </span>
+              {effortLabel(effort, t)}
             </span>
             <Icon
               name="chevron-down"
@@ -494,7 +497,7 @@ export function ComposerMediaToolbar({
       </DropdownMenu>
 
       {roundedContext >= 5 ? (
-        <span className="px-1 font-sans text-caption text-subtle tabular-nums">
+        <span className="px-1 font-sans text-caption text-subtle tabular-nums max-sm:hidden">
           {t("studio.composerContextUsed", { percent: roundedContext })}
         </span>
       ) : null}

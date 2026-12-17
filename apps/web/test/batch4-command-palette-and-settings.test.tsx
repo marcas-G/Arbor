@@ -117,7 +117,7 @@ describe("Batch 4 (Issues 217, 218) Web UI: Cmd+K Command Palette & Platform Ops
     render(<MemoryRoutingSchedulesPanel token="tok" workspaceId="ws_root_1" />);
     expect(fetchMock).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByText(/展开平台能力/));
+    fireEvent.click(screen.getByText(/展开管理/));
     await waitFor(() =>
       expect(screen.getByText(/扫描本地 Ollama 模型/)).toBeTruthy(),
     );
