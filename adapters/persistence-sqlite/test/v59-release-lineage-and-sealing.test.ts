@@ -174,7 +174,7 @@ const requireFactory = (): NonNullable<typeof currentFactory> => {
 
 describe("Schema 59 release lineage, work sealing, and project rebind persistence", () => {
   it("exposes Schema 59 descriptor and creates immutable tables and triggers", async () => {
-    expect(CURRENT_SCHEMA_VERSION).toBe(60);
+    expect(CURRENT_SCHEMA_VERSION).toBe(61);
     expect(V59_RELEASE_LINEAGE_AND_SEALING_MIGRATION).toMatchObject({
       id: 59,
       name: "v1_release_lineage_and_sealing",
@@ -187,7 +187,7 @@ describe("Schema 59 release lineage, work sealing, and project rebind persistenc
         expect(
           (db.prepare("PRAGMA user_version").get() as { user_version: number })
             .user_version,
-        ).toBe(60);
+        ).toBe(61);
         const tables = db
           .prepare(
             `SELECT name FROM sqlite_master WHERE type = 'table' AND name IN (

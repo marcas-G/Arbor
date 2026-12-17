@@ -4,6 +4,7 @@ import { expect } from "vitest";
 import {
   type AdmissionRows,
   type Probe,
+  parentStepKeyOf,
   readRows,
 } from "./effect-admission-takeover-helpers.js";
 import type { ProductionFixture } from "./production-fixture.js";
@@ -44,6 +45,8 @@ export const verifyEffectAdmissionTakeoverRecovery = async (input: {
     effectFile,
     effectMarker,
   } = input;
+  const stepCallRef = parentStepKeyOf(callRef);
+  const isDelegatedExecutor = stepCallRef !== callRef;
   if (scenario.admission === "NotAdmitted") {
     const recovered = await waitForPublic(
       async () =>
@@ -56,11 +59,20 @@ export const verifyEffectAdmissionTakeoverRecovery = async (input: {
           executableApprovalId,
         ),
       (rows) => {
-        const successorTurn = rows.providerTurns.find(
-          (turn) =>
-            turn.provider_turn_id !== beforeTakeover.step?.provider_turn_id &&
-            turn.settled_at !== null,
+        const successorStep = rows.steps.find(
+          (step) =>
+            step.logical_step_no ===
+              (beforeTakeover.step?.logical_step_no ?? -1) + 1 &&
+            step.repair_attempt === 0,
         );
+        const successorTurn =
+          successorStep === undefined
+            ? undefined
+            : rows.providerTurns.find(
+                (turn) =>
+                  turn.provider_turn_id === successorStep.provider_turn_id &&
+                  turn.settled_at !== null,
+              );
         return (
           rows.invocation?.settlement_kind === "Success" &&
           rows.action?.state === "Applied" &&
@@ -83,7 +95,7 @@ export const verifyEffectAdmissionTakeoverRecovery = async (input: {
     });
     expect(recovered.action).toMatchObject({
       logical_action_id: beforeTakeover.action?.logical_action_id,
-      call_ref: callRef,
+      call_ref: stepCallRef,
       state: "Applied",
     });
     expect(recovered.action?.observation_source_ref).toEqual(
@@ -103,8 +115,23 @@ export const verifyEffectAdmissionTakeoverRecovery = async (input: {
     expect(recovered.toolResults).toHaveLength(1);
     const result = JSON.parse(
       recovered.toolResults[0]?.payload_json ?? "{}",
-    ) as { callRef?: string; invocationId?: string };
-    expect(result).toMatchObject({ callRef, invocationId });
+    ) as {
+      _tag?: string;
+      callRef?: string;
+      actionKind?: string;
+      status?: string;
+      invocationId?: string;
+    };
+    if (isDelegatedExecutor) {
+      expect(result).toMatchObject({
+        _tag: "ControlResult",
+        callRef: stepCallRef,
+        actionKind: "dispatch_executor",
+        status: "Succeeded",
+      });
+    } else {
+      expect(result).toMatchObject({ callRef, invocationId });
+    }
     const originalProviderTurnId = beforeTakeover.step?.provider_turn_id ?? "";
     const originalModelOutput = beforeTakeover.modelOutputSources.filter(
       (source) => source.source_ref === `${originalProviderTurnId}:assistant`,
@@ -124,16 +151,19 @@ export const verifyEffectAdmissionTakeoverRecovery = async (input: {
         (attempt) => attempt.provider_turn_id === originalProviderTurnId,
       ),
     );
-    const successorTurn = recovered.providerTurns.find(
-      (turn) => turn.provider_turn_id !== originalProviderTurnId,
-    );
-    expect(successorTurn).toBeDefined();
     const successorStep = recovered.steps.find(
       (step) =>
         step.logical_step_no ===
           (beforeTakeover.step?.logical_step_no ?? -1) + 1 &&
         step.repair_attempt === 0,
     );
+    const successorTurn =
+      successorStep === undefined
+        ? undefined
+        : recovered.providerTurns.find(
+            (turn) => turn.provider_turn_id === successorStep.provider_turn_id,
+          );
+    expect(successorTurn).toBeDefined();
     expect(successorStep?.provider_turn_id).toBe(
       successorTurn?.provider_turn_id,
     );
@@ -191,7 +221,7 @@ export const verifyEffectAdmissionTakeoverRecovery = async (input: {
     });
     expect(recovered.action).toMatchObject({
       logical_action_id: beforeTakeover.action?.logical_action_id,
-      call_ref: callRef,
+      call_ref: stepCallRef,
       state: "ReconciliationPending",
     });
     expect(JSON.parse(recovered.action?.disposition_json ?? "null")).toEqual({
@@ -210,26 +240,37 @@ export const verifyEffectAdmissionTakeoverRecovery = async (input: {
       ...recovered.toolResults.map((result) => result.source_ref),
       ...actionObservations.map((observation) => observation.source_ref),
     ]);
-    // A typed unresolved ToolResult is also stored as the action's
+    // A typed unresolved ToolResult/ControlResult is also stored as the action's
     // Observation entry, so count the one canonical sourceRef once.
     expect(terminalProjectionRefs.size).toBe(1);
     const terminalResult = JSON.parse(
       recovered.toolResults[0]?.payload_json ?? "{}",
     ) as Record<string, unknown>;
-    expect(terminalResult).toMatchObject({
-      _tag: "ToolResult",
-      callRef,
-      status: "OutcomeUnknown",
-      outputText: "Control action settled the execution (OutcomeUnknown)",
-      artifactRefs: [],
-    });
+    if (isDelegatedExecutor) {
+      expect(terminalResult).toMatchObject({
+        _tag: "ControlResult",
+        callRef: stepCallRef,
+        actionKind: "dispatch_executor",
+        status: "OutcomeUnknown",
+        disposition: "ExecutionSettlement:OutcomeUnknown",
+        outputText: "Control action settled the execution (OutcomeUnknown)",
+      });
+    } else {
+      expect(terminalResult).toMatchObject({
+        _tag: "ToolResult",
+        callRef,
+        status: "OutcomeUnknown",
+        outputText: "Control action settled the execution (OutcomeUnknown)",
+        artifactRefs: [],
+      });
+      expect(terminalResult.canonicalRefs).toBeUndefined();
+    }
     expect(recovered.toolResults).toHaveLength(1);
     expect(recovered.toolResults[0]).toMatchObject({
       source_kind: "AgentLoopAction",
       source_ref: recovered.action?.observation_source_ref,
     });
     expect(terminalResult.invocationId).toBeUndefined();
-    expect(terminalResult.canonicalRefs).toBeUndefined();
     expect(existsSync(join(fixture.workspaceDirectory, effectFile))).toBe(
       false,
     );

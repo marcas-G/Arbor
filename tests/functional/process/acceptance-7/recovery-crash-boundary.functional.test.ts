@@ -5,9 +5,9 @@ import { expireExecutionLeaseAfterOwnerExitForQualification } from "../../suppor
 import { waitForPublic } from "../../support/public-client.js";
 import type { Ah7CrashContext } from "./start-fixture.js";
 import {
+  actionResultsForCall,
   readReconciliationFacts,
   readTestExternalEffects,
-  readToolResultForCall,
   readV4InvocationApprovalBinding,
   reconciliationChild,
 } from "./support.js";
@@ -15,7 +15,14 @@ import {
 const runAh7RecoveryCrashBoundary = async (
   ctx: Ah7CrashContext,
 ): Promise<void> => {
-  const { fixture, client, project, hit, targetExecutionId } = ctx;
+  const {
+    fixture,
+    client,
+    project,
+    hit,
+    targetExecutionId,
+    targetActionCallRef,
+  } = ctx;
   const {
     reconciliationMode,
     recoveryCrashBoundary,
@@ -92,13 +99,18 @@ const runAh7RecoveryCrashBoundary = async (
     },
   });
   if (recoveryCrashBoundary !== undefined) {
+    const expectedBoundaryCallRef = recoveryCrashBoundary.includes(
+      "ActionResult",
+    )
+      ? targetActionCallRef
+      : hit?.callRef;
     await waitForPublic(
       async () => ctx.hits,
       (value) =>
         value.some(
           (candidate) =>
             candidate.boundary === recoveryCrashBoundary &&
-            candidate.callRef === hit?.callRef,
+            candidate.callRef === expectedBoundaryCallRef,
         ),
       recoveryCrashBoundary.includes("ToolSettlement") ? 90_000 : 45_000,
     );
@@ -122,10 +134,11 @@ const runAh7RecoveryCrashBoundary = async (
         reconciliationMode === "StillUnknown" ? null : "Success",
       );
       const projectedAction = boundarySnapshot.actions.filter(
-        (action) => action.call_ref === recoveryCallRef,
+        (action) => action.call_ref === targetActionCallRef,
       );
-      const projectedResults = boundarySnapshot.toolResults.filter(
-        (row) => readToolResultForCall([row], recoveryCallRef) !== undefined,
+      const projectedResults = actionResultsForCall(
+        boundarySnapshot,
+        recoveryCallRef,
       );
       if (reconciliationMode === "StillUnknown") {
         const boundaryFacts = readReconciliationFacts(
@@ -232,9 +245,7 @@ const runAh7RecoveryCrashBoundary = async (
         !shouldBeCommitted,
       );
       expect(
-        boundarySnapshot.toolResults.filter(
-          (row) => readToolResultForCall([row], recoveryCallRef) !== undefined,
-        ),
+        actionResultsForCall(boundarySnapshot, recoveryCallRef),
       ).toHaveLength(0);
     }
     await fixture.crash();

@@ -96,18 +96,27 @@ export const recordProbe = (events: FenceProbe[], line: string) => {
   }
 };
 
+export const parentStepKeyOf = (value: string): string => {
+  const idx = value.indexOf(":ex:");
+  return idx > 0 ? value.slice(0, idx) : value;
+};
+
 export const toolResultsForCall = (
   rows: ReadonlyArray<ToolResultRow>,
   callRef: string,
-) =>
-  rows.flatMap((row) => {
+) => {
+  const parentRef = parentStepKeyOf(callRef);
+  return rows.flatMap((row) => {
     try {
       const payload = JSON.parse(row.payload_json) as Record<string, unknown>;
-      return payload.callRef === callRef ? [{ row, payload }] : [];
+      return payload.callRef === callRef || payload.callRef === parentRef
+        ? [{ row, payload }]
+        : [];
     } catch {
       return [];
     }
   });
+};
 
 export const rowsFor = (
   databaseFile: string,
@@ -156,7 +165,8 @@ export const rowsFor = (
           `SELECT se.payload_json, se.source_kind, se.source_ref
              FROM session_entries se
              JOIN executions e ON e.session_id = se.session_id
-            WHERE e.execution_id = ? AND se.item_type = 'ToolResult'
+            WHERE e.execution_id = ?
+              AND se.item_type IN ('ToolResult', 'ControlResult')
             ORDER BY se.sequence`,
         )
         .all(executionId) as unknown as Array<ToolResultRow>,
@@ -199,8 +209,24 @@ export const readExecutableApprovalBinding = (
              ON x.execution_id = a.execution_id
             AND x.logical_step_no = a.logical_step_no
             AND x.repair_attempt = a.repair_attempt
-            AND x.action_index = a.action_index
-            AND x.logical_action_id = a.logical_action_id
+            AND (
+              (
+                x.route_kind = 'Executable'
+                AND x.action_index = a.action_index
+                AND x.logical_action_id = a.logical_action_id
+                AND x.call_ref = a.call_ref
+              )
+              OR (
+                x.route_kind = 'Control'
+                AND x.action_kind = 'dispatch_executor'
+                AND a.action_index >= 1000
+                AND x.action_index = (a.action_index / 1000) - 1
+                AND instr(a.logical_action_id, ':ex:') > 1
+                AND x.logical_action_id = substr(a.logical_action_id, 1, instr(a.logical_action_id, ':ex:') - 1)
+                AND instr(a.call_ref, ':ex:') > 1
+                AND x.call_ref = substr(a.call_ref, 1, instr(a.call_ref, ':ex:') - 1)
+              )
+            )
            JOIN agent_loop_steps s
              ON s.execution_id = a.execution_id
             AND s.logical_step_no = a.logical_step_no

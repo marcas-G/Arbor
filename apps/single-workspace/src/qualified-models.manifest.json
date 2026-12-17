@@ -11,8 +11,8 @@
       "modelRef": "model-openai-responses",
       "wireModelName": "gpt-4.1",
       "endpoint": "https://api.openai.com/v1",
-      "bindingFingerprint": "p16fp_a8eb597f694a86d0e0780c11efbebb47b4468920fd1f65ae28b7c632110a7676",
-      "protocolBindingFingerprint": "p16fp_525675e70f776bf3f202d9bdfddf858b14c1599fd276c80574b10e6141173ea7",
+      "bindingFingerprint": "p16fp_e8fbecb8e82402ce49367e6f2423d6d26a7cc362ba183f0440a6aaeb94879f91",
+      "protocolBindingFingerprint": "p16fp_db73348a0fb8b5aef562e8a1e0b1c4139554427433efcbd8a1a9ae39c56ae0d8",
       "allowCustomDeploymentId": true,
       "l3Status": "NOT_RUN",
       "capabilities": ["text", "tools", "reasoning"]
@@ -25,8 +25,8 @@
       "modelRef": "model-anthropic",
       "wireModelName": "claude-sonnet-4-20250514",
       "endpoint": "https://api.anthropic.com",
-      "bindingFingerprint": "p16fp_7a19df55ebdf58c0a97e2c30c0ed7b0bb5b1b52a7923f8657be6c5dd2872fc37",
-      "protocolBindingFingerprint": "p16fp_32088ae7d8f3709c78a303ad04b2c5a4aabd484f2c1130b4c40685fbb0b40385",
+      "bindingFingerprint": "p16fp_860f694f48add8b10f5cff0ac37d806698520fc47e6dd8328d4b5f08926b8ef1",
+      "protocolBindingFingerprint": "p16fp_581da43ecd99de5767ea02a4301bad836066b6a293ea85720a7cef1a85aa7a87",
       "allowCustomDeploymentId": true,
       "l3Status": "NOT_RUN",
       "capabilities": ["text", "tools", "reasoning"]
@@ -39,8 +39,8 @@
       "modelRef": "model-gemini",
       "wireModelName": "gemini-2.5-pro",
       "endpoint": "https://generativelanguage.googleapis.com/v1beta",
-      "bindingFingerprint": "p16fp_ff451da2551ac36a793007c6e8518fd5b82db60c7abac5aa47c16c86867cfd6f",
-      "protocolBindingFingerprint": "p16fp_019dd939888a6e03b1418a4196c9228bfb9c95a2fb7a23426263185a47148247",
+      "bindingFingerprint": "p16fp_eeeaefca9f3f21098185cc085975741e07320ef3c5cb01b479b1b0dfb61d8e9f",
+      "protocolBindingFingerprint": "p16fp_ea70059ffaaaed2130d263d5476495b2958a2d9fcf7f9aced807e47894fd361e",
       "allowCustomDeploymentId": true,
       "l3Status": "NOT_RUN",
       "capabilities": ["text", "tools", "reasoning"]

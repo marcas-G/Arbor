@@ -138,6 +138,7 @@ describe("Semantic-CPU Previewers, Planner Tools & 4-Segment KV Cache Compiler",
     ]);
     expect(SEMANTIC_CPU_EXECUTOR_KERNEL_TOOLS.map((t) => t.name)).toEqual([
       "transform",
+      "read_blob",
       "assert",
     ]);
   });

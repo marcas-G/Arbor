@@ -192,6 +192,67 @@ export const ensureLoopStepAction = (
     return { _tag: "Ready", loopAction };
   });
 
+export const scanContiguousTools = (
+  dependencies: AgentLoopActionDependencies,
+  startIndex: number,
+  matches: (routeTag: string, toolName: string, argsJson: string) => boolean,
+): number => {
+  const invocations = dependencies.decodedOutput.toolInvocations;
+  const seenKeys = new Set<string>();
+  let end = startIndex;
+  while (end < invocations.length) {
+    const invocation = invocations[end];
+    if (invocation === undefined) break;
+    const classification = classifyToolRoute(
+      dependencies.preparedTurn.toolRoutes,
+      dependencies.controlRegistry,
+      invocation.toolName,
+    );
+    if (
+      !matches(
+        classification._tag,
+        invocation.toolName,
+        invocation.argumentsJson,
+      )
+    ) {
+      break;
+    }
+    const key = `${invocation.toolName}\0${invocation.argumentsJson}`;
+    if (classification._tag === "Executable") {
+      if (seenKeys.has(key)) break;
+      seenKeys.add(key);
+    }
+    end += 1;
+  }
+  return end;
+};
+
+export const isParallelReadOnlyDispatchInvocation = (
+  toolName: string,
+  argumentsJson: string,
+): boolean => {
+  if (toolName !== "dispatch_executor") return false;
+  try {
+    const parsed: unknown = JSON.parse(argumentsJson);
+    if (
+      typeof parsed !== "object" ||
+      parsed === null ||
+      Array.isArray(parsed)
+    ) {
+      return false;
+    }
+    const obj = parsed as {
+      readonly mode?: unknown;
+      readonly after?: unknown;
+    };
+    if (obj.mode !== "ParallelReadOnly") return false;
+    if (Array.isArray(obj.after) && obj.after.length > 0) return false;
+    return true;
+  } catch {
+    return false;
+  }
+};
+
 export const markDecisionStaleAndPrepareSuccessor = (
   dependencies: AgentLoopActionDependencies,
   currentLoopStep: AgentLoopStepRecord | undefined,

@@ -3,6 +3,7 @@ import { DatabaseSync } from "node:sqlite";
 import { expect } from "vitest";
 import type { Ah7RecoveredContext } from "./start-fixture.js";
 import {
+  actionResultsForCall,
   isToolResultFor,
   readEffectAttempts,
   readExecutableApprovalAfterRecovery,
@@ -11,7 +12,6 @@ import {
   readReconciliationFacts,
   readTestExternalEffects,
   readTestReconciliationCallCount,
-  readToolResultForCall,
   readV4InvocationApprovalBinding,
   readV39RecoveryBinding,
 } from "./support.js";
@@ -28,6 +28,7 @@ export const assertAh7Recovered = async (
     crashed,
     targetExecutionId,
     targetCallRef,
+    targetActionCallRef,
     executableApproval,
     crashedAction,
     crashedTarget,
@@ -361,7 +362,7 @@ export const assertAh7Recovered = async (
   const recoveredTargetActions = recovered.actions.filter(
     (action) =>
       action.execution_id === targetExecutionId &&
-      action.call_ref === hit.callRef,
+      action.call_ref === targetActionCallRef,
   );
   if (noEffectRetryDenied) {
     expect(recoveredTargetActions).toHaveLength(1);
@@ -431,25 +432,30 @@ export const assertAh7Recovered = async (
     }
   }
   if (semantics === "NonIdempotent" && !resumesUnadmittedIntent) {
-    const toolResultsForCall = recovered.toolResults.filter(
-      (row) => readToolResultForCall([row], targetCallRef) !== undefined,
-    );
-    expect(toolResultsForCall).toHaveLength(1);
-    const unresolvedToolResult = readToolResultForCall(
-      recovered.toolResults,
-      targetCallRef,
-    );
+    const actionResults = actionResultsForCall(recovered, targetCallRef);
+    expect(actionResults).toHaveLength(1);
+    const unresolvedToolResult = actionResults[0];
     expect(unresolvedToolResult).toBeDefined();
     expect(unresolvedToolResult?.row.source_kind).toBe("AgentLoopAction");
-    expect(unresolvedToolResult?.payload).toMatchObject({
-      _tag: "ToolResult",
-      callRef: targetCallRef,
-      toolName: "shell",
-      status: "OutcomeUnknown",
-      artifactRefs: [],
-      truncated: false,
-    });
-    expect(unresolvedToolResult?.payload).not.toHaveProperty("canonicalRefs");
+    if (unresolvedToolResult?.payload._tag === "ControlResult") {
+      expect(unresolvedToolResult.payload).toMatchObject({
+        _tag: "ControlResult",
+        callRef: targetActionCallRef,
+        actionKind: "dispatch_executor",
+        status: "OutcomeUnknown",
+        truncated: false,
+      });
+    } else {
+      expect(unresolvedToolResult?.payload).toMatchObject({
+        _tag: "ToolResult",
+        callRef: targetCallRef,
+        toolName: "shell",
+        status: "OutcomeUnknown",
+        artifactRefs: [],
+        truncated: false,
+      });
+      expect(unresolvedToolResult?.payload).not.toHaveProperty("canonicalRefs");
+    }
     expect(unresolvedToolResult?.payload).not.toHaveProperty("resultRef");
     expect(unresolvedToolResult?.payload).not.toHaveProperty("invocationId");
     expect(unresolvedToolResult?.row.source_ref).toBe(
@@ -536,11 +542,11 @@ export const assertAh7Recovered = async (
       recovered.actions.find(
         (action) =>
           action.execution_id === targetExecutionId &&
-          action.call_ref === hit?.callRef,
+          action.call_ref === targetActionCallRef,
       )?.observation_source_ref,
     ).toEqual(expect.any(String));
     expect(
-      recovered.toolResults.filter((row) =>
+      [...recovered.toolResults, ...recovered.controlResults].filter((row) =>
         isToolResultFor(row, hit?.invocationId ?? "", hit?.callRef ?? ""),
       ),
     ).toHaveLength(1);
@@ -572,7 +578,10 @@ export const assertAh7Recovered = async (
     // never re-execute; admitted variants record no denial at all (the
     // marker count below) and chatter stays bounded by MAX_TURNS. See
     // PR #12 for the full diagnosis.
-    const denials = recovered.toolResults.filter((row) =>
+    const denials = [
+      ...recovered.toolResults,
+      ...recovered.controlResults,
+    ].filter((row) =>
       String(row.payload_json).includes(
         "authoritative source confirmed that the effect attempt did not occur",
       ),

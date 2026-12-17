@@ -291,6 +291,21 @@ export const CpuWorkingNotesStoreLive: Layer.Layer<
             );
           return rows.map(toWorkingNote);
         }),
+      listRecentBySession: (sessionId, limit = 64) =>
+        Effect.gen(function* () {
+          yield* TransactionScope;
+          const rows = yield* sql
+            .unsafe<CpuWorkingNoteRow>(
+              "SELECT * FROM cpu_working_notes WHERE session_id = ? ORDER BY updated_at DESC, frontier_epoch DESC, note_key ASC LIMIT ?",
+              [sessionId, limit],
+            )
+            .pipe(
+              Effect.mapError(
+                storeError("cpu_working_notes.listRecentBySession"),
+              ),
+            );
+          return rows.map(toWorkingNote);
+        }),
       archiveUpToFrontier: (sessionId, maxFrontierEpoch, updatedAt) =>
         Effect.gen(function* () {
           yield* TransactionScope;
@@ -671,6 +686,24 @@ export const WorkspaceDreamRunStoreLive: Layer.Layer<
               Effect.mapError(storeError("workspace_dream_runs.listRecent")),
             );
           return rows.map(toDreamRun);
+        }),
+      reconcileStaleRunning: (
+        finishedAt,
+        errorDetail = "Interrupted by daemon restart",
+      ) =>
+        Effect.gen(function* () {
+          yield* TransactionScope;
+          const rows = yield* sql
+            .unsafe<{ readonly dream_run_id: string }>(
+              "UPDATE workspace_dream_runs SET status = 'FAILED', error_detail = COALESCE(error_detail, ?), finished_at = ? WHERE status = 'RUNNING' RETURNING dream_run_id",
+              [errorDetail, finishedAt],
+            )
+            .pipe(
+              Effect.mapError(
+                storeError("workspace_dream_runs.reconcileStaleRunning"),
+              ),
+            );
+          return rows.length;
         }),
     });
   }),

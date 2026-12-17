@@ -18,7 +18,7 @@ import type {
   SemanticCpuStoreError,
   TransactionOperationalFailure,
 } from "@arbor/ports";
-import { Effect } from "effect";
+import { Effect, Result } from "effect";
 import { makeBuiltinAssertionChecker } from "./assert-runner.js";
 import {
   dispatchWarmToolCall,
@@ -26,10 +26,14 @@ import {
   type WarmStepMutableTrackers,
 } from "./warm-executor-tool-dispatch.js";
 import {
+  classifyExecutorProviderError,
   createFreshWarmExecutorState,
   type ExecuteSemanticStepDependencies,
+  effectivePromptCacheKeyForEpoch,
   filterToolsForMode,
+  hasInvalidToolCallJson,
   isBarrierToolCall,
+  MAX_PARALLEL_READONLY_TURNS,
   type SemanticStepOutcome,
   type SemanticStepRequest,
   type WarmExecutorSessionState,
@@ -367,6 +371,24 @@ export const runSemanticExecutorStep = <EProvider>(input: {
         });
       }
 
+      if (
+        !isWarmMain &&
+        pendingResumeCalls.length === 0 &&
+        (executorTurns >= MAX_PARALLEL_READONLY_TURNS ||
+          shouldYieldMidStepWatermark({
+            estimatedUsedTokens: estimatedTokens,
+            contextWindowTokens: deps.contextWindowTokens,
+          }))
+      ) {
+        return yield* finalizeStep({
+          status: "YIELDED_WATERMARK",
+          summary: `ParallelReadOnly investigation reached turn/context bound (${executorTurns} turns, ${trackers.toolCallsCount} tool calls); returning partial findings to Planner.`,
+          remainingChecklist: [
+            `Refine scope or continue read-only investigation: ${request.goal}`,
+          ],
+        });
+      }
+
       let callsToExecute: ReadonlyArray<WarmExecutorToolCall>;
       if (pendingResumeCalls.length > 0) {
         callsToExecute = pendingResumeCalls;
@@ -377,17 +399,56 @@ export const runSemanticExecutorStep = <EProvider>(input: {
           phase: "turn",
           detail: `${request.mode} turn ${executorTurns}`,
         });
+        const activeCacheKey = effectivePromptCacheKeyForEpoch(
+          deps.promptCacheKey,
+          input.warmState.warmEpoch,
+          activeWarmState.warmEpoch,
+        );
         const portableRequest = buildWarmExecutorPortableRequest({
           modelRef: deps.modelRef,
           systemInstructions: deps.systemInstructions,
           appendOnlyItems: [...messages],
           tools: stepTools,
           maxOutputTokens: deps.maxOutputTokens,
-          ...(deps.promptCacheKey !== undefined
-            ? { promptCacheKey: deps.promptCacheKey }
+          ...(activeCacheKey !== undefined
+            ? { promptCacheKey: activeCacheKey }
             : {}),
         });
-        const turnOut = yield* deps.invokeModel(portableRequest);
+        const turnResult = yield* Effect.result(
+          deps.invokeModel(portableRequest),
+        );
+        if (Result.isFailure(turnResult)) {
+          const classified = classifyExecutorProviderError(turnResult.failure);
+          if (classified.category === "context_limit") {
+            trackers.failedNotes.push(
+              `ContextLimitExceeded during ${request.mode}: resetting warm context`,
+            );
+            return yield* finalizeStep({
+              status: "YIELDED_WATERMARK",
+              summary: `Executor hit provider context limit after ${trackers.toolCallsCount} tool calls (${trackers.effectiveChanges.length} file changes). Resetting warm window for clean continuation.`,
+              remainingChecklist: [
+                `Continue unfinished parts of goal on fresh warm window: ${request.goal}`,
+              ],
+              forceResetAfter: true,
+            });
+          }
+          if (classified.category === "transient") {
+            trackers.failedRetryCount += 1;
+            trackers.hasErrorChurn = true;
+            trackers.failedNotes.push(
+              `Transient provider failure: ${classified.detail.slice(0, 140)}`,
+            );
+            return yield* finalizeStep({
+              status: "FAILED",
+              summary: `[Retryable provider failure] ${classified.detail} (${trackers.toolCallsCount} tool calls, ${trackers.effectiveChanges.length} file changes). Retry this micro-instruction or narrow scope.`,
+              remainingChecklist: [
+                `Retry unfinished parts of goal after transient provider error: ${request.goal}`,
+              ],
+            });
+          }
+          return yield* Effect.fail(turnResult.failure);
+        }
+        const turnOut = turnResult.success;
         if (turnOut.observedInputTokens !== undefined) {
           estimatedTokens =
             turnOut.observedInputTokens + (turnOut.observedOutputTokens ?? 0);
@@ -400,6 +461,35 @@ export const runSemanticExecutorStep = <EProvider>(input: {
             _tag: "Message",
             role: "assistant",
             text: turnOut.text,
+          });
+        }
+        if (
+          turnOut.finishReason === "MaxOutputTokens" &&
+          turnOut.toolCalls.length > 0 &&
+          hasInvalidToolCallJson(turnOut.toolCalls)
+        ) {
+          if (maxOutputRetries < 1) {
+            maxOutputRetries += 1;
+            trackers.failedRetryCount += 1;
+            trackers.hasErrorChurn = true;
+            const retryPrompt: PortableInputItem = {
+              _tag: "Message",
+              role: "user",
+              text: "Your previous tool call arguments were truncated at maxOutputTokens and could not be parsed as valid JSON. Re-emit a smaller, complete tool call (e.g., edit one hunk or smaller file slice at a time).",
+            };
+            messages.push(retryPrompt);
+            estimatedTokens += estimateItemTokens(retryPrompt);
+            continue;
+          }
+          trackers.failedNotes.push(
+            "Truncated tool-call JSON at MaxOutputTokens; refused to execute malformed arguments.",
+          );
+          return yield* finalizeStep({
+            status: "FAILED",
+            summary: `Executor hit MaxOutputTokens mid-tool-call (${trackers.toolCallsCount} tool calls, ${trackers.effectiveChanges.length} file changes); refused to run truncated arguments. Split remaining writes into smaller batches.`,
+            remainingChecklist: [
+              `Continue unfinished parts of goal in smaller batches: ${request.goal}`,
+            ],
           });
         }
         if (turnOut.toolCalls.length === 0) {
@@ -612,7 +702,35 @@ const runPureExtractStep = <EProvider>(input: {
         ? { responseSchemaJson: request.responseSchemaJson }
         : {}),
     });
-    const output = yield* deps.invokeModel(req);
+    const extractResult = yield* Effect.result(deps.invokeModel(req));
+    if (Result.isFailure(extractResult)) {
+      const classified = classifyExecutorProviderError(extractResult.failure);
+      if (classified.category !== "terminal") {
+        const failReport: ExecutorHandoffReport = {
+          mode: "PureExtract",
+          status: "FAILED",
+          summary: `[Retryable provider failure] ${classified.detail}`,
+          effectiveChanges: [],
+          verifiedFacts: [],
+          avoidanceMemo:
+            classified.category === "context_limit"
+              ? "PureExtract exceeded context limit; slice operands with transform first."
+              : "Transient provider error during PureExtract; safe to retry.",
+          blobRefs: [],
+          flushedDirtyTrace: false,
+          resetAfterStep: false,
+          metrics: { toolCalls: 0, failedRetries: 1, executorTurns: 1 },
+        };
+        const gatedErr = yield* gateExecutorHandoffReport(
+          failReport,
+          deps,
+          "pure_extract_provider_err",
+        );
+        return { ...gatedErr, nextWarmState: input.warmState };
+      }
+      return yield* Effect.fail(extractResult.failure);
+    }
+    const output = extractResult.success;
     const truncated = output.finishReason === "MaxOutputTokens";
     const report: ExecutorHandoffReport = {
       mode: "PureExtract",

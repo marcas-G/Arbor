@@ -376,6 +376,7 @@ export type AgentActionOutcome =
       readonly disposition?: string;
       readonly resultRef?: string;
       readonly invocationId?: import("@arbor/domain").ToolInvocationId;
+      readonly reconciliationFactRef?: string;
       readonly terminalDenial?: TerminalActionDenial;
     }
   | {

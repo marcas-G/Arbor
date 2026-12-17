@@ -27,6 +27,7 @@ import {
   CpuPacketStoreLive,
   CpuRegisterStoreLive,
   CpuRunStoreLive,
+  CpuWarmSessionStoreLive,
   CpuWorkingNotesStoreLive,
   DecisionRequestStoreLive,
   DeliverableRepositoryLive,
@@ -353,6 +354,7 @@ export const buildBaseRepositoryLayers = (
       Layer.provide(CpuWorkingNotesStoreLive, infra),
       Layer.provide(CpuBlobPinStoreLive, infra),
       Layer.provide(CpuIrqStoreLive, infra),
+      Layer.provide(CpuWarmSessionStoreLive, infra),
       Layer.provide(WorkspaceDreamRunStoreLive, infra),
       makeWorkspaceLongTermMemoryLayer({
         ...(config.databaseFile === undefined

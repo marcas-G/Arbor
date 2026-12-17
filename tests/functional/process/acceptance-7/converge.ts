@@ -14,6 +14,7 @@ export const convergeAh7Recovery = async (
     fixture,
     hit,
     targetExecutionId,
+    targetActionCallRef,
     targetInvocationId,
     originalProviderTurnId,
     crashedSourceStep,
@@ -51,10 +52,10 @@ export const convergeAh7Recovery = async (
           value.actions.some(
             (action) =>
               action.execution_id === targetExecutionId &&
-              action.call_ref === hit?.callRef &&
+              action.call_ref === targetActionCallRef &&
               action.state === "TerminalRejected",
           ) &&
-          value.toolResults.some((row) =>
+          [...value.toolResults, ...value.controlResults].some((row) =>
             isToolResultFor(row, hit?.invocationId ?? "", hit?.callRef ?? ""),
           ) &&
           value.steps.some(
@@ -81,7 +82,7 @@ export const convergeAh7Recovery = async (
               value.actions.some(
                 (action) =>
                   action.execution_id === targetExecutionId &&
-                  action.call_ref === hit?.callRef &&
+                  action.call_ref === targetActionCallRef &&
                   action.state ===
                     (resourceChangeDuringReconcile
                       ? "TerminalRejected"
@@ -93,7 +94,7 @@ export const convergeAh7Recovery = async (
                   invocation.execution_id === targetExecutionId &&
                   invocation.settlement_kind === "Success",
               ) &&
-              value.toolResults.some((row) =>
+              [...value.toolResults, ...value.controlResults].some((row) =>
                 isToolResultFor(
                   row,
                   hit?.invocationId ?? "",
@@ -119,7 +120,7 @@ export const convergeAh7Recovery = async (
               value.actions.some(
                 (action) =>
                   action.execution_id === targetExecutionId &&
-                  action.call_ref === hit?.callRef &&
+                  action.call_ref === targetActionCallRef &&
                   action.state === "ReconciliationPending",
               ) &&
               value.executions.some(
@@ -133,7 +134,7 @@ export const convergeAh7Recovery = async (
             return value.actions.some(
               (action) =>
                 action.execution_id === targetExecutionId &&
-                action.call_ref === hit?.callRef &&
+                action.call_ref === targetActionCallRef &&
                 action.state === "ReconciliationPending",
             );
           }
@@ -151,10 +152,10 @@ export const convergeAh7Recovery = async (
                 value.actions.some(
                   (action) =>
                     action.execution_id === targetExecutionId &&
-                    action.call_ref === hit?.callRef &&
+                    action.call_ref === targetActionCallRef &&
                     action.state === "TerminalRejected",
                 ) &&
-                value.toolResults.some((row) =>
+                [...value.toolResults, ...value.controlResults].some((row) =>
                   isToolResultFor(
                     row,
                     hit?.invocationId ?? "",
@@ -174,7 +175,7 @@ export const convergeAh7Recovery = async (
               value.actions.some(
                 (action) =>
                   action.execution_id === targetExecutionId &&
-                  action.call_ref === hit?.callRef &&
+                  action.call_ref === targetActionCallRef &&
                   action.state === "Applied",
               ) &&
               value.toolInvocations.some(
@@ -183,7 +184,7 @@ export const convergeAh7Recovery = async (
                   invocation.settlement_kind ===
                     (noEffectRetryDenied ? "ReconciledNoEffect" : "Success"),
               ) &&
-              value.toolResults.some((row) =>
+              [...value.toolResults, ...value.controlResults].some((row) =>
                 isToolResultFor(
                   row,
                   hit?.invocationId ?? "",
@@ -196,7 +197,7 @@ export const convergeAh7Recovery = async (
             value.actions.some(
               (action) =>
                 action.execution_id === targetExecutionId &&
-                action.call_ref === hit?.callRef &&
+                action.call_ref === targetActionCallRef &&
                 action.state === "ReconciliationPending",
             ) &&
             value.executions.some(

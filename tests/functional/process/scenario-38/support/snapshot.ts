@@ -158,22 +158,42 @@ export const readApprovalSnapshot = (
                 .get(approval.execution_id) as { readonly count: number }
             ).count,
           );
-    const action =
-      approval === undefined
-        ? undefined
-        : (db
-            .prepare(
-              `SELECT state FROM agent_loop_step_actions
+    const action = (() => {
+      if (approval === undefined) return undefined;
+      const exLogicalIdx = approval.logical_action_id.indexOf(":ex:");
+      const exCallIdx = approval.call_ref.indexOf(":ex:");
+      const isDelegatedExecutor =
+        approval.action_index >= 1000 && exLogicalIdx > 0 && exCallIdx > 0;
+      const stepActionIndex = isDelegatedExecutor
+        ? Math.floor(approval.action_index / 1000) - 1
+        : approval.action_index;
+      const stepLogicalActionId = isDelegatedExecutor
+        ? approval.logical_action_id.slice(0, exLogicalIdx)
+        : approval.logical_action_id;
+      const stepCallRef = isDelegatedExecutor
+        ? approval.call_ref.slice(0, exCallIdx)
+        : approval.call_ref;
+      return db
+        .prepare(
+          isDelegatedExecutor
+            ? `SELECT state FROM agent_loop_step_actions
                 WHERE execution_id = ? AND logical_step_no = ? AND repair_attempt = ?
-                  AND action_index = ? AND logical_action_id = ? AND route_kind = 'Executable'`,
-            )
-            .get(
-              approval.execution_id,
-              approval.logical_step_no,
-              approval.repair_attempt,
-              approval.action_index,
-              approval.logical_action_id,
-            ) as ApprovalSnapshot["action"]);
+                  AND action_index = ? AND logical_action_id = ? AND call_ref = ?
+                  AND route_kind = 'Control' AND action_kind = 'dispatch_executor'`
+            : `SELECT state FROM agent_loop_step_actions
+                WHERE execution_id = ? AND logical_step_no = ? AND repair_attempt = ?
+                  AND action_index = ? AND logical_action_id = ? AND call_ref = ?
+                  AND route_kind = 'Executable'`,
+        )
+        .get(
+          approval.execution_id,
+          approval.logical_step_no,
+          approval.repair_attempt,
+          stepActionIndex,
+          stepLogicalActionId,
+          stepCallRef,
+        ) as ApprovalSnapshot["action"];
+    })();
     const invocation =
       approval === undefined
         ? undefined

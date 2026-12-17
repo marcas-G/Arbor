@@ -224,6 +224,13 @@ export const makeInMemoryKernelEnv = () => {
           (n) => n.sessionId === s && n.frontierEpoch === f,
         ),
       ),
+    listRecentBySession: (s, limit = 64) =>
+      Effect.sync(() =>
+        [...noteMap.values()]
+          .filter((n) => n.sessionId === s)
+          .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+          .slice(0, limit),
+      ),
     archiveUpToFrontier: (s, maxF, at) =>
       Effect.sync(() => {
         let count = 0;

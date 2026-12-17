@@ -13,6 +13,7 @@ import {
   CpuIrqStore,
   CpuRegisterStore,
   CpuRunStore,
+  CpuWarmSessionStore,
   CpuWorkingNotesStore,
   ModelCapabilityPort,
   type SecretRef,
@@ -177,6 +178,34 @@ export const makeSemanticCpuPromptContextLoader = () =>
       });
   });
 
+/** Build a helper that marks delivered Seg 4 IRQs as CONSUMED in `cpu_irq_queue`. */
+export const makeSemanticCpuIrqConsumer = () =>
+  Effect.gen(function* () {
+    const tx = yield* TransactionPort;
+    const clockOpt = yield* Effect.serviceOption(Clock);
+    const irqsOpt = yield* Effect.serviceOption(CpuIrqStore);
+    if (Option.isNone(irqsOpt)) return undefined;
+    const irqs = irqsOpt.value;
+    return (input: {
+      readonly workspaceId: WorkspaceId;
+      readonly irqIds: ReadonlyArray<string>;
+    }): Effect.Effect<void> => {
+      if (input.irqIds.length === 0) return Effect.void;
+      return Effect.gen(function* () {
+        const consumedAt = Option.isSome(clockOpt)
+          ? yield* clockOpt.value.now()
+          : new Date().toISOString();
+        yield* tx
+          .transact(
+            Effect.forEach(input.irqIds, (irqId) =>
+              irqs.markConsumed({ irqId, consumedAt }),
+            ),
+          )
+          .pipe(Effect.ignore);
+      });
+    };
+  });
+
 /** Build a clean callback that advances `workspaces.current_frontier_epoch`,
  * archives active WorkingNotes/registers, unpins `.blobs`, cancels stale IRQs,
  * and clears the in-memory Warm Executor state for that workspace (`V3-D4`). */
@@ -191,6 +220,7 @@ export const makeWorkspaceFrontierAdvancer = (
     const registersOpt = yield* Effect.serviceOption(CpuRegisterStore);
     const blobPinsOpt = yield* Effect.serviceOption(CpuBlobPinStore);
     const irqsOpt = yield* Effect.serviceOption(CpuIrqStore);
+    const warmSessionsOpt = yield* Effect.serviceOption(CpuWarmSessionStore);
 
     return (
       workspaceId: WorkspaceId,
@@ -198,6 +228,11 @@ export const makeWorkspaceFrontierAdvancer = (
     ): Effect.Effect<number | undefined> =>
       Effect.gen(function* () {
         warmRegistry?.clear(workspaceId);
+        if (Option.isSome(txOpt) && Option.isSome(warmSessionsOpt)) {
+          yield* txOpt.value
+            .transact(warmSessionsOpt.value.deleteByWorkspace(workspaceId))
+            .pipe(Effect.ignore);
+        }
         if (
           Option.isNone(txOpt) ||
           Option.isNone(cpuRunsOpt) ||

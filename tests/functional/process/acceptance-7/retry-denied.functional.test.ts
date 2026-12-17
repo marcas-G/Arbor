@@ -3,8 +3,8 @@ import { durableSnapshot } from "../../support/ah-durable-snapshot.js";
 import { waitForPublic } from "../../support/public-client.js";
 import type { Ah7CrashContext } from "./start-fixture.js";
 import {
+  actionResultsForCall,
   readReconciliationFacts,
-  readToolResultForCall,
   readV4InvocationApprovalBinding,
   reconciliationChild,
 } from "./support.js";
@@ -12,7 +12,7 @@ import {
 const runAh7RetryDeniedRecovery = async (
   ctx: Ah7CrashContext,
 ): Promise<void> => {
-  const { fixture, hit, targetExecutionId } = ctx;
+  const { fixture, hit, targetExecutionId, targetActionCallRef } = ctx;
   const {
     reconciliationMode,
     resourceChangeDuringReconcile,
@@ -37,13 +37,18 @@ const runAh7RetryDeniedRecovery = async (
     },
   });
   if (recoveryCrashBoundary !== undefined) {
+    const expectedBoundaryCallRef = recoveryCrashBoundary.includes(
+      "ActionResult",
+    )
+      ? targetActionCallRef
+      : hit?.callRef;
     await waitForPublic(
       async () => ctx.hits,
       (value) =>
         value.some(
           (candidate) =>
             candidate.boundary === recoveryCrashBoundary &&
-            candidate.callRef === hit?.callRef,
+            candidate.callRef === expectedBoundaryCallRef,
         ),
       90_000,
     );
@@ -79,8 +84,9 @@ const runAh7RetryDeniedRecovery = async (
     );
     expect(boundaryBinding?.observation_json === null).toBe(!shouldBeCommitted);
     expect(
-      durableSnapshot(fixture.databaseFile).toolResults.filter(
-        (row) => readToolResultForCall([row], recoveryCallRef) !== undefined,
+      actionResultsForCall(
+        durableSnapshot(fixture.databaseFile),
+        recoveryCallRef,
       ),
     ).toHaveLength(0);
     await fixture.crash();

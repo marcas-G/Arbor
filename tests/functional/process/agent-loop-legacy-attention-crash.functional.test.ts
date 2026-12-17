@@ -5,7 +5,6 @@ import {
   activeExecutionId,
   boundaries,
   expireLeaseAfterCrash,
-  holdFirstWorkRead,
   resolutionBoundaries,
   seedExactActionDenial,
   snapshot,
@@ -15,12 +14,15 @@ import {
   recordAhProbeLine,
 } from "../support/ah-probe-line.js";
 import {
+  type CapturedProviderCall,
   type ProductionFixture,
+  type ProviderResponseGate,
   startProductionFixture,
 } from "../support/production-fixture.js";
 import {
   createFunctionalProject,
   makePublicClient,
+  proposeAndApproveChildWithInitialWork,
   submitHumanMessage,
   waitForApproval,
   waitForPublic,
@@ -28,6 +30,42 @@ import {
 
 const fixtures: ProductionFixture[] = [];
 const crashChild = resolve("tests/functional/support/ah-crash-child.mjs");
+
+const holdFirstMatchingTurn = (
+  matches: (call: CapturedProviderCall, tools: Set<string>) => boolean,
+): {
+  readonly beforeResponse: ProviderResponseGate;
+  readonly waitUntilEntered: () => Promise<CapturedProviderCall>;
+  readonly abort: () => void;
+} => {
+  let enteredResolve!: (call: CapturedProviderCall) => void;
+  const entered = new Promise<CapturedProviderCall>((resolveEntered) => {
+    enteredResolve = resolveEntered;
+  });
+  let abortResolve!: () => void;
+  const aborted = new Promise<void>((resolveAbort) => {
+    abortResolve = resolveAbort;
+  });
+  let held = false;
+  return {
+    beforeResponse: async (call) => {
+      const tools = new Set(
+        call.tools
+          .map((tool) => tool.function?.name)
+          .filter((name): name is string => name !== undefined),
+      );
+      if (!held && matches(call, tools)) {
+        held = true;
+        enteredResolve(call);
+        await aborted;
+        return "abort";
+      }
+      return "respond";
+    },
+    waitUntilEntered: () => entered,
+    abort: () => abortResolve(),
+  };
+};
 
 afterEach(async () => {
   for (const fixture of fixtures.splice(0)) await fixture.stop();
@@ -61,7 +99,12 @@ describe("legacy-action disposition Attention process recovery", () => {
           riskRequirements: [],
         },
       };
-      const heldWorkRead = holdFirstWorkRead(marker);
+      const heldWorkRead = holdFirstMatchingTurn(
+        (call, tools) =>
+          tools.has("claim_completion") &&
+          tools.has("dispatch_executor") &&
+          JSON.stringify(call.messages).includes(marker),
+      );
       const fixture = await startProductionFixture({
         admitWorkspaceDirectory: true,
         reply: (call) => {
@@ -82,15 +125,19 @@ describe("legacy-action disposition Attention process recovery", () => {
               },
             };
           }
-          if (hasMarker && tools.has("claim_completion") && tools.has("read")) {
+          if (
+            hasMarker &&
+            tools.has("claim_completion") &&
+            tools.has("dispatch_executor")
+          ) {
             if (targetProviderCalls > 1)
               return { _tag: "HttpError", status: 429 };
             return {
               _tag: "ToolCall",
-              name: "read",
+              name: "dispatch_executor",
               arguments: {
-                target: { mount: "workspace", path: "proof.txt" },
-                limit: 200,
+                mode: "WarmMain",
+                goal: `Read proof.txt for ${marker}.`,
               },
             };
           }
@@ -102,7 +149,7 @@ describe("legacy-action disposition Attention process recovery", () => {
           if (
             JSON.stringify(call.messages).includes(marker) &&
             toolNames.includes("claim_completion") &&
-            toolNames.includes("read")
+            toolNames.includes("dispatch_executor")
           ) {
             targetProviderCalls += 1;
           }
@@ -337,47 +384,113 @@ describe("legacy-action disposition Attention process recovery", () => {
     "%s atomically adopts the original Step with exact evidence-only resolution",
     async (boundary) => {
       const marker = `AH14-RESOLVE-${crypto.randomUUID().slice(0, 8)}`;
+      const childMarker = `AH14-CHILD-${crypto.randomUUID().slice(0, 8)}`;
       const hits: AhProbeHit[] = [];
       const daemonOutput: string[] = [];
       let targetProviderCalls = 0;
-      let assignWorkSent = false;
-      const objective = `Read proof.txt for ${marker}.`;
-      const workSeed = {
-        objective,
-        why: "qualify AH14 evidence-only resolution",
-        constraints: [],
-        completionExpectation: "legacy action disposition is proven exactly",
-        verificationMission: {
-          goal: `Verify AH14 resolution ${marker}`,
-          criteria: [
-            {
-              criterionId: "legacy-action-proof",
-              requirement: "resume only from exact P4 disposition evidence",
-              required: true,
-            },
-          ],
-          riskRequirements: [],
-        },
-      };
-      const heldWorkRead = holdFirstWorkRead(marker);
+      let childEscalated = false;
+      let releaseChildEscalate: () => void = () => {};
+      const childEscalateReleased = new Promise<void>((resolveRelease) => {
+        releaseChildEscalate = resolveRelease;
+      });
+      let childEscalateHeld = false;
+      const heldInboxRead = holdFirstMatchingTurn(
+        (call, tools) =>
+          !tools.has("claim_completion") &&
+          !tools.has("dispatch_executor") &&
+          tools.has("read") &&
+          JSON.stringify(call.messages).includes(marker),
+      );
       const fixture = await startProductionFixture({
         admitWorkspaceDirectory: true,
         reply: (call) => {
-          const hasMarker = JSON.stringify(call.messages).includes(marker);
+          const context = JSON.stringify(call.messages);
+          const hasMarker = context.includes(marker);
           const tools = new Set(
             call.tools
               .map((tool) => tool.function?.name)
               .filter((name): name is string => name !== undefined),
           );
-          if (hasMarker && tools.has("assign_work") && !assignWorkSent) {
-            assignWorkSent = true;
+          const latestUser = [...call.messages]
+            .reverse()
+            .find((message) => message.role === "user")?.content;
+          if (
+            tools.has("propose_workspace") &&
+            latestUser?.includes(childMarker) === true
+          ) {
+            if (context.includes("ProposalRecorded(")) {
+              return { _tag: "Text", text: `Proposed ${childMarker}` };
+            }
             return {
               _tag: "ToolCall",
-              name: "assign_work",
-              arguments: { ...workSeed, reason: "AH14 resolution root seed" },
+              name: "propose_workspace",
+              arguments: {
+                name: `child-${childMarker}`,
+                rationale: "AH14 resolution InboxEpisode read fixture",
+                responsibilityDraft: {
+                  purpose: `escalate ${marker} to parent InboxEpisode`,
+                  ownedResponsibilities: [marker],
+                  obligations: [`escalate ${marker}`],
+                  includes: [],
+                  excludes: [],
+                  interfaces: [],
+                },
+                resourceBoundaryDraft: {
+                  addresses: [
+                    { _tag: "FileTree", path: fixture.workspaceDirectory },
+                  ],
+                },
+                initialWork: {
+                  objective: `Escalate ${marker} to parent for ${childMarker}.`,
+                  why: "qualify AH14 evidence-only resolution on executable read",
+                  constraints: [],
+                  completionExpectation:
+                    "parent InboxEpisode receives escalation",
+                  verificationMission: {
+                    goal: `Verify AH14 resolution ${marker}`,
+                    criteria: [
+                      {
+                        criterionId: "legacy-action-proof",
+                        requirement:
+                          "resume only from exact P4 disposition evidence",
+                        required: true,
+                      },
+                    ],
+                    riskRequirements: [],
+                  },
+                },
+              },
             };
           }
-          if (hasMarker && tools.has("claim_completion") && tools.has("read")) {
+          if (
+            context.includes(childMarker) &&
+            tools.has("claim_completion") &&
+            tools.has("escalate") &&
+            !childEscalated
+          ) {
+            childEscalated = true;
+            return {
+              _tag: "ToolCall",
+              name: "escalate",
+              arguments: {
+                category: "NeedClarification",
+                summary: `Please inspect proof.txt for ${marker}.`,
+                triedSummary: `Prepared AH14 escalation for ${marker}.`,
+              },
+            };
+          }
+          if (
+            hasMarker &&
+            !tools.has("claim_completion") &&
+            !tools.has("dispatch_executor") &&
+            tools.has("read")
+          ) {
+            if (call.messages.some((message) => message.role === "tool")) {
+              return {
+                _tag: "Text",
+                text: `Handled denied read for ${marker}`,
+              };
+            }
             if (targetProviderCalls > 1)
               return { _tag: "HttpError", status: 429 };
             return {
@@ -391,14 +504,37 @@ describe("legacy-action disposition Attention process recovery", () => {
           }
           return { _tag: "Text", text: "AH14 resolution seed" };
         },
-        beforeResponse: heldWorkRead.beforeResponse,
+        beforeResponse: async (call, index) => {
+          const context = JSON.stringify(call.messages);
+          const tools = new Set(
+            call.tools
+              .map((tool) => tool.function?.name)
+              .filter((name): name is string => name !== undefined),
+          );
+          if (
+            !childEscalateHeld &&
+            context.includes(childMarker) &&
+            tools.has("claim_completion") &&
+            tools.has("escalate") &&
+            !call.messages.some((message) => message.role === "tool")
+          ) {
+            childEscalateHeld = true;
+            await childEscalateReleased;
+            return "respond";
+          }
+          return heldInboxRead.beforeResponse(call, index);
+        },
         onResponseSent: (call) => {
           if (
             JSON.stringify(call.messages).includes(marker) &&
-            call.tools.some(
+            !call.tools.some(
               (tool) => tool.function?.name === "claim_completion",
             ) &&
-            call.tools.some((tool) => tool.function?.name === "read")
+            !call.tools.some(
+              (tool) => tool.function?.name === "dispatch_executor",
+            ) &&
+            call.tools.some((tool) => tool.function?.name === "read") &&
+            !call.messages.some((message) => message.role === "tool")
           )
             targetProviderCalls += 1;
         },
@@ -415,32 +551,22 @@ describe("legacy-action disposition Attention process recovery", () => {
         `AH14 resolution ${marker}`,
         { resourceSelection: "Profile" },
       );
-      await submitHumanMessage(
+      await proposeAndApproveChildWithInitialWork(
         client,
         project,
-        `Please create and start ${marker}.`,
+        childMarker,
+        `Please propose child workspace ${childMarker} to escalate ${marker}.`,
+        {
+          name: `child-${childMarker}`,
+          initialWork: {
+            objective: `Escalate ${marker} to parent for ${childMarker}.`,
+          },
+        },
       );
-      const approval = await waitForApproval(client, project, marker);
-      await client.command(project.projectId, "ResolveControlApproval", {
-        approvalId: approval.approvalId,
-        expectedRevision: approval.revision,
-        decision: "Approve",
-        reason: "AH14 resolution test approved exact root Work",
-      });
-      await waitForPublic(
-        () =>
-          client.view<{ entries: Array<{ body?: string }> }>("transcript", {
-            workspaceId: project.rootWorkspaceId,
-            conversationOnly: true,
-            limit: 20,
-          }),
-        (value) =>
-          value.entries.some((entry) => entry.body === "AH14 resolution seed"),
-        45_000,
-      );
-      await heldWorkRead.waitUntilEntered();
+      releaseChildEscalate();
+      await heldInboxRead.waitUntilEntered();
       await fixture.crash();
-      heldWorkRead.abort();
+      heldInboxRead.abort();
       const executionId = activeExecutionId(
         fixture.databaseFile,
         project.rootWorkspaceId,
@@ -453,13 +579,19 @@ describe("legacy-action disposition Attention process recovery", () => {
       const initial = await waitForPublic(
         async () => hits,
         (value) =>
-          value.some((hit) => hit.boundary === "AH3BeforeStepAvailable"),
+          value.some(
+            (hit) =>
+              hit.boundary === "AH3BeforeStepAvailable" &&
+              hit.providerTurnId?.startsWith(`ptn_${executionId}_`) === true,
+          ),
         // The qualification seam establishes lease expiry only after the old
         // process has exited; this bound covers real restart/recovery work.
         30_000,
       );
       const providerTurnId = initial.find(
-        (hit) => hit.boundary === "AH3BeforeStepAvailable",
+        (hit) =>
+          hit.boundary === "AH3BeforeStepAvailable" &&
+          hit.providerTurnId?.startsWith(`ptn_${executionId}_`) === true,
       )?.providerTurnId;
       if (providerTurnId === undefined) {
         throw new Error(

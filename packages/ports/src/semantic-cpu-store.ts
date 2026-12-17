@@ -340,6 +340,14 @@ export interface CpuWorkingNotesStoreService {
     SemanticCpuStoreError,
     TransactionScope
   >;
+  readonly listRecentBySession: (
+    sessionId: SessionId,
+    limit?: number,
+  ) => Effect.Effect<
+    ReadonlyArray<CpuWorkingNoteRecord>,
+    SemanticCpuStoreError,
+    TransactionScope
+  >;
   readonly archiveUpToFrontier: (
     sessionId: SessionId,
     maxFrontierEpoch: number,
@@ -445,7 +453,51 @@ export interface WorkspaceDreamRunStoreService {
     SemanticCpuStoreError,
     TransactionScope
   >;
+  readonly reconcileStaleRunning: (
+    finishedAt: string,
+    errorDetail?: string,
+  ) => Effect.Effect<number, SemanticCpuStoreError, TransactionScope>;
 }
+
+export interface CpuWarmSessionRecord {
+  readonly workspaceId: WorkspaceId;
+  readonly frontierEpoch: number;
+  readonly warmEpoch: number;
+  readonly stepCount: number;
+  readonly estimatedTokens: number;
+  readonly messagesJson: string;
+  readonly dcacheJson: string;
+  readonly pausedApprovalJson: string | null;
+  readonly nextInnerToolSeq: number;
+  readonly updatedAt: string;
+}
+
+export interface CpuWarmSessionStoreService {
+  readonly findByWorkspaceFrontier: (
+    workspaceId: WorkspaceId,
+    frontierEpoch: number,
+  ) => Effect.Effect<
+    Option.Option<CpuWarmSessionRecord>,
+    SemanticCpuStoreError,
+    TransactionScope
+  >;
+  readonly upsert: (
+    record: CpuWarmSessionRecord,
+  ) => Effect.Effect<void, SemanticCpuStoreError, TransactionScope>;
+  readonly deleteByWorkspace: (
+    workspaceId: WorkspaceId,
+  ) => Effect.Effect<number, SemanticCpuStoreError, TransactionScope>;
+  readonly reserveInnerToolSeq: (
+    workspaceId: WorkspaceId,
+    frontierEpoch: number,
+    updatedAt: string,
+  ) => Effect.Effect<number, SemanticCpuStoreError, TransactionScope>;
+}
+
+export class CpuWarmSessionStore extends Context.Service<
+  CpuWarmSessionStore,
+  CpuWarmSessionStoreService
+>()("arbor/CpuWarmSessionStore") {}
 
 export class WorkspaceDreamRunStore extends Context.Service<
   WorkspaceDreamRunStore,

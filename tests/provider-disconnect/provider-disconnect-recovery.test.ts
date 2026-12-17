@@ -331,12 +331,13 @@ describe("-provider-disconnect (PD1–PD4 / I-4..I-7, 02 §6 + 04 §2)", () => {
     const r = await run(
       Effect.gen(function* () {
         yield* boot;
-        // Crash window: all three safe-retry attempts exhausted with a
+        // Crash window: all four safe-retry attempts exhausted with a
         // retryable kind; the worker died before the driver disposed.
         yield* openDanglingTurn(providerTurnId, [
           { attemptNo: 0, kind: "RateLimited" },
           { attemptNo: 1, kind: "RateLimited" },
           { attemptNo: 2, kind: "RateLimited" },
+          { attemptNo: 3, kind: "RateLimited" },
         ]);
         const report = yield* recover();
         const turns = yield* turnRows;

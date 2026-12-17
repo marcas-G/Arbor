@@ -50,6 +50,7 @@ export interface Ah7ScenarioContext {
   workProviderCalls: number;
   manualWaitCalls: number;
   preseedReadCalls: number;
+  steeredDispatchIssued: boolean;
   probeArmed: boolean;
   latestToolResult: string;
   startupStdout: string[];
@@ -105,6 +106,7 @@ export interface Ah7CrashContext extends Ah7AdmittedContext {
   };
   readonly targetExecutionId: string;
   readonly targetCallRef: string;
+  readonly targetActionCallRef: string;
   readonly targetInvocationId: string;
   readonly bindingBeforeRecovery: ReturnType<typeof readV39RecoveryBinding>;
   readonly attemptsBeforeRecovery: ReturnType<typeof readEffectAttempts>;
@@ -181,6 +183,7 @@ export const startAh7Fixture = async (
     workProviderCalls: 0,
     manualWaitCalls: 0,
     preseedReadCalls: 0,
+    steeredDispatchIssued: false,
     probeArmed: false,
     latestToolResult: "<none>",
     startupStdout: [],
@@ -243,22 +246,20 @@ export const startAh7Fixture = async (
         }
         if (
           names.has("claim_completion") &&
-          names.has("shell") &&
+          names.has("dispatch_executor") &&
           (context.includes(marker) ||
             (reconciliationMode !== undefined && context.includes(steerMarker)))
         ) {
           ctx.workProviderCalls += 1;
           if (!context.includes(steerMarker)) {
             if (reconciliationMode !== undefined && ctx.preseedReadCalls < 2) {
-              const path =
-                ctx.preseedReadCalls === 0 ? evidenceFile : resultFile;
-              ctx.preseedReadCalls += 1;
-              ctx.providerReplyOperations.push("read");
+              ctx.providerReplyOperations.push("dispatch_executor:preseed");
               return {
                 _tag: "ToolCall",
-                name: "read",
+                name: "dispatch_executor",
                 arguments: {
-                  target: { mount: "workspace", path },
+                  mode: "WarmMain",
+                  goal: `Preseed reconciliation read artifacts ${evidenceFile} and ${resultFile} for ${marker}.`,
                 },
               };
             }
@@ -282,36 +283,124 @@ export const startAh7Fixture = async (
               text: `Steer reached before the AH7 probe was armed: ${steerMarker}`,
             };
           }
-          ctx.targetProviderCalls += 1;
-          ctx.latestToolResult =
-            [...call.messages]
-              .reverse()
-              .find((message) => message.role === "tool")?.content ??
-            "<no tool result>";
-          if (resourceChangeDuringReconcile && ctx.targetProviderCalls > 1) {
+          if (ctx.steeredDispatchIssued) {
+            if (resourceChangeDuringReconcile) {
+              ctx.providerReplyOperations.push("text");
+              return {
+                _tag: "Text",
+                text: `Resource snapshot changed during reconciliation for ${marker}`,
+              };
+            }
+            ctx.providerReplyOperations.push("text");
+            return { _tag: "Text", text: `Observed ${marker}` };
+          }
+          ctx.steeredDispatchIssued = true;
+          ctx.providerReplyOperations.push("dispatch_executor:shell");
+          return {
+            _tag: "ToolCall",
+            name: "dispatch_executor",
+            arguments: {
+              mode: "WarmMain",
+              goal: `Proceed with ${steerMarker}: run the shell inspection for ${marker}.`,
+            },
+          };
+        }
+        if (
+          !names.has("dispatch_executor") &&
+          (names.has("shell") || names.has("read"))
+        ) {
+          const lastUserIdx = call.messages.findLastIndex(
+            (message) => message.role === "user",
+          );
+          const lastUserText =
+            lastUserIdx >= 0
+              ? String(call.messages[lastUserIdx]?.content ?? "")
+              : "";
+          const stepToolResults = call.messages
+            .slice(lastUserIdx + 1)
+            .filter((message) => message.role === "tool");
+          if (
+            !lastUserText.includes(steerMarker) &&
+            reconciliationMode !== undefined &&
+            names.has("read") &&
+            lastUserText.includes(marker)
+          ) {
+            if (ctx.preseedReadCalls < 2) {
+              const path =
+                ctx.preseedReadCalls === 0 ? evidenceFile : resultFile;
+              ctx.preseedReadCalls += 1;
+              ctx.providerReplyOperations.push("read");
+              return {
+                _tag: "ToolCall",
+                name: "read",
+                arguments: {
+                  target: { mount: "workspace", path },
+                },
+              };
+            }
+            ctx.providerReplyOperations.push("executor_text:preseed");
             return {
               _tag: "Text",
-              text: `Resource snapshot changed during reconciliation for ${marker}`,
+              text: `Preseeded reconciliation read artifacts for ${marker}`,
             };
           }
-          if (ctx.targetProviderCalls > 5) {
-            ctx.providerReplyOperations.push("http_error_429");
-            return { _tag: "HttpError", status: 429 };
+          if (names.has("shell") && lastUserText.includes(steerMarker)) {
+            if (!ctx.probeArmed) {
+              return {
+                _tag: "Text",
+                text: `Steer reached before the AH7 probe was armed: ${steerMarker}`,
+              };
+            }
+            ctx.targetProviderCalls += 1;
+            const lastToolContent = stepToolResults.at(-1)?.content;
+            ctx.latestToolResult =
+              lastToolContent ??
+              [...call.messages]
+                .reverse()
+                .find((message) => message.role === "tool")?.content ??
+              "<no tool result>";
+            if (stepToolResults.length > 0) {
+              if (
+                typeof lastToolContent === "string" &&
+                lastToolContent.includes(
+                  "authoritative source confirmed that the effect attempt did not occur",
+                )
+              ) {
+                ctx.providerReplyOperations.push("executor_text:denied");
+                return { _tag: "Text", text: lastToolContent };
+              }
+              if (
+                resourceChangeDuringReconcile &&
+                ctx.targetProviderCalls > 1
+              ) {
+                ctx.providerReplyOperations.push("executor_text");
+                return {
+                  _tag: "Text",
+                  text: `Resource snapshot changed during reconciliation for ${marker}`,
+                };
+              }
+              ctx.providerReplyOperations.push("executor_text");
+              return { _tag: "Text", text: `Observed ${marker}` };
+            }
+            if (ctx.targetProviderCalls > 5) {
+              ctx.providerReplyOperations.push("http_error_429");
+              return { _tag: "HttpError", status: 429 };
+            }
+            if (ctx.targetProviderCalls === 1) {
+              ctx.providerReplyOperations.push("shell");
+              return {
+                _tag: "ToolCall",
+                name: "shell",
+                arguments: {
+                  command,
+                  cwd: { mount: "workspace", path: "." },
+                  timeoutMs: 5_000,
+                },
+              };
+            }
+            ctx.providerReplyOperations.push("executor_text");
+            return { _tag: "Text", text: `Observed ${marker}` };
           }
-          if (ctx.targetProviderCalls === 1) {
-            ctx.providerReplyOperations.push("shell");
-            return {
-              _tag: "ToolCall",
-              name: "shell",
-              arguments: {
-                command,
-                cwd: { mount: "workspace", path: "." },
-                timeoutMs: 5_000,
-              },
-            };
-          }
-          ctx.providerReplyOperations.push("text");
-          return { _tag: "Text", text: `Observed ${marker}` };
         }
         ctx.providerReplyOperations.push("text");
         return { _tag: "Text", text: `Waiting ${marker}` };
@@ -335,9 +424,13 @@ export const startAh7Fixture = async (
         const hasShell = call.tools.some(
           (tool) => tool.function?.name === "shell",
         );
+        const hasDispatchExecutor = call.tools.some(
+          (tool) => tool.function?.name === "dispatch_executor",
+        );
         if (
           !ctx.steeredShellResponseGated &&
           hasShell &&
+          !hasDispatchExecutor &&
           JSON.stringify(call.messages).includes(steerMarker)
         ) {
           ctx.steeredShellResponseGated = true;

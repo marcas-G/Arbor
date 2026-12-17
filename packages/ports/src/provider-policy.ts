@@ -20,10 +20,11 @@ export const DEFAULT_PROVIDER_EXECUTION_POLICY: ProviderRuntimeExecutionPolicy =
     firstEventTimeoutMs: 60_000,
     streamIdleTimeoutMs: 30_000,
     turnTimeoutMs: 300_000,
-    maxAttempts: 3,
-    retryBackoffMs: 100,
+    maxAttempts: 4,
+    retryBackoffMs: 1_000,
   };
 
+export const MAX_RETRY_BACKOFF_MS = 30_000;
 export const MAX_RETRY_AFTER_MS = 60_000;
 
 export const parseRetryAfterHeaderMs = (
@@ -62,8 +63,10 @@ export const computeRetryBackoffMs = (
   retryAfterMs?: number,
   options?: RetryBackoffOptions,
 ): number => {
-  const exponentialBackoffMs =
-    policy.retryBackoffMs * 2 ** Math.min(Math.max(0, attemptNo), 10);
+  const exponentialBackoffMs = Math.min(
+    MAX_RETRY_BACKOFF_MS,
+    policy.retryBackoffMs * 2 ** Math.min(Math.max(0, attemptNo), 10),
+  );
   const baseDelayMs =
     retryAfterMs === undefined ||
     !Number.isFinite(retryAfterMs) ||
@@ -234,8 +237,37 @@ const validResumeCheckpoint = (
   }
 };
 
+const preEffectTimeoutSafe = (
+  cause: ProviderRetryCause,
+  observation: ProviderAttemptObservation,
+): boolean => {
+  if (cause._tag !== "Timeout") return false;
+  if (cause.phase === "ConnectTimeout") {
+    return (
+      observation.responseStarted === false &&
+      observation.canonicalEventEmitted === false &&
+      observation.consumerVisibleOutput === false &&
+      observation.toolCallProposed === false &&
+      observation.continuationAvailable === false
+    );
+  }
+  if (cause.phase === "FirstEventTimeout") {
+    return (
+      observation.canonicalEventEmitted === false &&
+      observation.consumerVisibleOutput === false &&
+      observation.toolCallProposed === false &&
+      observation.continuationAvailable === false
+    );
+  }
+  return false;
+};
+
 const causeRetryEligible = (cause: ProviderRetryCause): boolean =>
   cause._tag === "ProcessLost" ||
+  (cause._tag === "Timeout" &&
+    (cause.phase === "ConnectTimeout" ||
+      cause.phase === "FirstEventTimeout" ||
+      cause.phase === "StreamIdleTimeout")) ||
   (cause._tag === "ProviderFailure" &&
     (
       PROVIDER_RETRY_ELIGIBLE_FAILURES as ReadonlyArray<ProviderFailureKind>
@@ -264,9 +296,10 @@ export const decideProviderRetry = (
     safety = "SafeResume";
     strategy = "Resume";
   } else if (
-    allFactsKnown(observation) &&
-    (allReplayFactsAbsent(observation) ||
-      preResponseProviderRejectionSafe(input.cause, observation))
+    preEffectTimeoutSafe(input.cause, observation) ||
+    (allFactsKnown(observation) &&
+      (allReplayFactsAbsent(observation) ||
+        preResponseProviderRejectionSafe(input.cause, observation)))
   ) {
     safety = "SafeReplay";
     strategy = "Replay";
@@ -275,17 +308,18 @@ export const decideProviderRetry = (
   const attemptBudgetRemaining = input.attemptNo + 1 < input.maxAttempts;
   let decision: "Retry" | "Stop" = "Stop";
   let reason: string;
+  const timeoutPrefix =
+    input.cause._tag === "Timeout" ? `${causeName(input.cause)}: ` : "";
   if (!causeRetryEligible(input.cause)) {
     reason = `cause ${causeName(input.cause)} is not retry eligible`;
   } else if (safety === "UnsafeReplay") {
-    reason =
-      "durable observation is incomplete or proves replay may duplicate effects";
+    reason = `${timeoutPrefix}durable observation is incomplete or proves replay may duplicate effects`;
   } else if (input.cancelled) {
-    reason = "cancellation is terminal and forbids another attempt";
+    reason = `${timeoutPrefix}cancellation is terminal and forbids another attempt`;
   } else if (input.deadlineExpired) {
-    reason = "ProviderTurn deadline expired before another attempt";
+    reason = `${timeoutPrefix}ProviderTurn deadline expired before another attempt`;
   } else if (!attemptBudgetRemaining) {
-    reason = "maxAttempts has been exhausted";
+    reason = `${timeoutPrefix}maxAttempts has been exhausted`;
   } else {
     decision = "Retry";
     reason =

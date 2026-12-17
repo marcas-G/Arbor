@@ -27,6 +27,7 @@ export const READ_ONLY_EXECUTOR_TOOL_NAMES: ReadonlySet<string> = new Set([
   "grep",
   "load_skill",
   "read_artifact",
+  "read_blob",
   "code_intelligence",
   "workspace_memory_read",
   "transform",
@@ -250,6 +251,94 @@ export const filterToolsForMode = (input: {
     }
     return true;
   });
+};
+
+export const MAX_PARALLEL_READONLY_TURNS = 24;
+
+const TRANSIENT_PROVIDER_KINDS = new Set([
+  "RateLimited",
+  "ProviderUnavailable",
+  "TransportFailed",
+  "StreamInterrupted",
+]);
+
+export const classifyExecutorProviderError = (
+  error: unknown,
+): {
+  readonly category: "context_limit" | "transient" | "terminal";
+  readonly detail: string;
+} => {
+  if (typeof error === "object" && error !== null) {
+    const record = error as {
+      readonly _tag?: unknown;
+      readonly kind?: unknown;
+      readonly phase?: unknown;
+      readonly message?: unknown;
+      readonly detail?: unknown;
+    };
+    const msg =
+      typeof record.message === "string"
+        ? record.message
+        : typeof record.detail === "string"
+          ? record.detail
+          : "";
+    if (record._tag === "ProviderExecutionTimeout") {
+      return {
+        category: "transient",
+        detail: `Provider timeout (${String(record.phase ?? "unknown")})`,
+      };
+    }
+    if (record._tag === "ProviderFailure" && typeof record.kind === "string") {
+      if (record.kind === "ContextLimitExceeded") {
+        return {
+          category: "context_limit",
+          detail: msg || "Provider reported ContextLimitExceeded",
+        };
+      }
+      if (TRANSIENT_PROVIDER_KINDS.has(record.kind)) {
+        return {
+          category: "transient",
+          detail: `${record.kind}${msg ? `: ${msg}` : ""}`,
+        };
+      }
+      return {
+        category: "terminal",
+        detail: `${record.kind}${msg ? `: ${msg}` : ""}`,
+      };
+    }
+  }
+  return {
+    category: "terminal",
+    detail: error instanceof Error ? error.message : String(error),
+  };
+};
+
+export const hasInvalidToolCallJson = (
+  calls: ReadonlyArray<WarmExecutorToolCall>,
+): boolean =>
+  calls.some((call) => {
+    try {
+      const parsed: unknown = JSON.parse(call.argumentsJson);
+      return (
+        typeof parsed !== "object" || parsed === null || Array.isArray(parsed)
+      );
+    } catch {
+      return true;
+    }
+  });
+
+export const effectivePromptCacheKeyForEpoch = (
+  baseKey: string | undefined,
+  initialWarmEpoch: number,
+  activeWarmEpoch: number,
+): string | undefined => {
+  if (baseKey === undefined || activeWarmEpoch === initialWarmEpoch) {
+    return baseKey;
+  }
+  if (/:w\d+$/u.test(baseKey)) {
+    return baseKey.replace(/:w\d+$/u, `:w${activeWarmEpoch}`);
+  }
+  return `${baseKey}:w${activeWarmEpoch}`;
 };
 
 export const isBarrierToolCall = (call: WarmExecutorToolCall): boolean => {

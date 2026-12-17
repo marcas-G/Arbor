@@ -392,6 +392,7 @@ export interface NativePosixSandboxPortDeps {
     plan: Extract<PolicyPlan, { readonly _tag: "Ready" }>,
     requestedTimeoutMs: number,
     signal: AbortSignal,
+    onOutputChunk?: (stream: "stdout" | "stderr", chunk: string) => void,
   ) => Promise<Extract<SandboxProcessOutcome, { readonly _tag: "Completed" }>>;
 }
 
@@ -475,6 +476,7 @@ export const makeNativePosixSandboxProcessPortWithDeps = (
                   value,
                   currentRequest.timeoutMs,
                   currentSignal,
+                  currentRequest.onOutputChunk,
                 ));
             return await execute(plan, request, signal);
           } catch (error) {

@@ -16,18 +16,22 @@ import type {
   AgentActionError,
   AgentActionOutcome,
 } from "../control.js";
-import { classifyToolRoute } from "../control.js";
 import { checkFreshness, requirementForAction } from "../freshness.js";
 import {
   agentActionSafetyFingerprint,
   isDurableSuccessfulActionProgress,
   isMutatingSuccessfulActionProgress,
 } from "../safety-identity.js";
-import { actionRejectionObservation } from "./action-errors.js";
+import {
+  actionRejectionObservation,
+  isLeaseFencingRejected,
+} from "./action-errors.js";
 import {
   consumeAuthorizedApprovalIfNeeded,
   ensureLoopStepAction,
+  isParallelReadOnlyDispatchInvocation,
   markDecisionStaleAndPrepareSuccessor,
+  scanContiguousTools,
 } from "./action-helpers.js";
 import { makeBlockedSettlement } from "./blocked-settlement.js";
 import type { AgentLoopActionPhaseError } from "./errors.js";
@@ -118,33 +122,6 @@ export const canBatchParallelActions = (
   dependencies.qualificationProbe === undefined &&
   dependencies.recoverExactNotAdmittedAction === undefined;
 
-const scanContiguousTools = (
-  dependencies: AgentLoopActionDependencies,
-  startIndex: number,
-  matches: (routeTag: string, toolName: string) => boolean,
-): number => {
-  const invocations = dependencies.decodedOutput.toolInvocations;
-  const seenKeys = new Set<string>();
-  let end = startIndex;
-  while (end < invocations.length) {
-    const invocation = invocations[end];
-    if (invocation === undefined) break;
-    const classification = classifyToolRoute(
-      dependencies.preparedTurn.toolRoutes,
-      dependencies.controlRegistry,
-      invocation.toolName,
-    );
-    if (!matches(classification._tag, invocation.toolName)) break;
-    const key = `${invocation.toolName}\0${invocation.argumentsJson}`;
-    if (classification._tag === "Executable") {
-      if (seenKeys.has(key)) break;
-      seenKeys.add(key);
-    }
-    end += 1;
-  }
-  return end;
-};
-
 export const findParallelReadOnlyExecutableEnd = (
   dependencies: AgentLoopActionDependencies,
   startIndex: number,
@@ -163,7 +140,10 @@ export const findParallelSpawnAgentEnd = (
   scanContiguousTools(
     dependencies,
     startIndex,
-    (tag, name) => tag === "Control" && name === "spawn_agent",
+    (tag, name, argsJson) =>
+      tag === "Control" &&
+      (name === "spawn_agent" ||
+        isParallelReadOnlyDispatchInvocation(name, argsJson)),
   );
 
 export const executeParallelReadOnlyExecutableBatch = (
@@ -624,6 +604,12 @@ export const executeParallelSpawnAgentBatch = (
       if (!handled.ok) {
         if (handled.cause._tag === "AgentActionRecoveryBlocked") {
           return { _tag: "RecoveryBlocked" as const };
+        }
+        if (
+          handled.cause._tag === "AgentActionOperationalFailure" &&
+          isLeaseFencingRejected(handled.cause.cause)
+        ) {
+          return yield* Effect.fail(handled.cause.cause);
         }
         if (handled.cause._tag === "AgentActionRejected") {
           const disposition = `ModelUsable:${handled.cause.code}`;

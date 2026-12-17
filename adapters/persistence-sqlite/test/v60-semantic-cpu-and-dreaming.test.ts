@@ -107,7 +107,7 @@ const makeStoresLayer = (filename: string) => {
 
 describe("Schema 60 Semantic-CPU & Dreaming SQLite stores", () => {
   it("creates all 8 tables, extends workspaces & action_approvals, and passes round-trip CRUD", async () => {
-    expect(CURRENT_SCHEMA_VERSION).toBe(60);
+    expect(CURRENT_SCHEMA_VERSION).toBeGreaterThanOrEqual(60);
     expect(V60_SEMANTIC_CPU_AND_DREAMING_MIGRATION).toMatchObject({
       id: 60,
       requiresUserVersion: 59,

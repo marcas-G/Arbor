@@ -30,6 +30,18 @@ const fixtures: ProductionFixture[] = [];
 const crashChild = resolve("tests/functional/support/ah-crash-child.mjs");
 const actionResultBoundary = "AH7AfterActionResultCommit";
 const toolEffectBoundary = "AH7AfterToolEffectBeforeSettlement";
+const parentCallRefOf = (callRef: string | undefined): string => {
+  if (callRef === undefined) return "";
+  const idx = callRef.indexOf(":ex:");
+  return idx > 0 ? callRef.slice(0, idx) : callRef;
+};
+const actionResultsForExecution = (
+  snapshot: ReturnType<typeof durableSnapshot>,
+  executionId: unknown,
+) =>
+  [...snapshot.toolResults, ...snapshot.controlResults].filter((entry) =>
+    isObservationForExecution(entry.source_ref, executionId),
+  );
 
 afterEach(async () => {
   for (const fixture of fixtures.splice(0)) await fixture.stop();
@@ -96,9 +108,44 @@ describe("multi-action B effect before settlement", () => {
                 },
               };
         }
+        if (available.has("patch") && !available.has("dispatch_executor")) {
+          const lastUserIdx = call.messages.findLastIndex(
+            (message) => message.role === "user",
+          );
+          const lastUserText = call.messages[lastUserIdx]?.content ?? "";
+          const stepTools = call.messages
+            .slice(lastUserIdx + 1)
+            .filter((message) => message.role === "tool");
+          if (stepTools.length > 0) {
+            return {
+              _tag: "Text",
+              text: lastUserText.includes(fileB)
+                ? `Patched ${fileB} with ${valueB}`
+                : `Patched ${fileA} with ${valueA}`,
+            };
+          }
+          if (lastUserText.includes(fileB)) {
+            return {
+              _tag: "ToolCall",
+              name: "patch",
+              arguments: {
+                target: { mount: "workspace", path: fileB },
+                unifiedDiff: `@@ -0,0 +1,1 @@\n+${valueB}`,
+              },
+            };
+          }
+          return {
+            _tag: "ToolCall",
+            name: "patch",
+            arguments: {
+              target: { mount: "workspace", path: fileA },
+              unifiedDiff: `@@ -1,1 +1,1 @@\n-FUNCTIONAL_VERIFIED\n+${valueA}`,
+            },
+          };
+        }
         if (
           context.includes(marker) &&
-          available.has("patch") &&
+          available.has("dispatch_executor") &&
           available.has("claim_completion")
         ) {
           if (!probeArmed) {
@@ -129,17 +176,17 @@ describe("multi-action B effect before settlement", () => {
               _tag: "ToolCalls",
               calls: [
                 {
-                  name: "patch",
+                  name: "dispatch_executor",
                   arguments: {
-                    target: { mount: "workspace", path: fileA },
-                    unifiedDiff: `@@ -1,1 +1,1 @@\n-FUNCTIONAL_VERIFIED\n+${valueA}`,
+                    mode: "WarmMain",
+                    goal: `Patch ${fileA} to ${valueA} for ${marker}.`,
                   },
                 },
                 {
-                  name: "patch",
+                  name: "dispatch_executor",
                   arguments: {
-                    target: { mount: "workspace", path: fileB },
-                    unifiedDiff: `@@ -0,0 +1,1 @@\n+${valueB}`,
+                    mode: "WarmMain",
+                    goal: `Patch ${fileB} to ${valueB} for ${marker}.`,
                   },
                 },
               ],
@@ -290,8 +337,8 @@ describe("multi-action B effect before settlement", () => {
     expect(originalProviderTurn.modelOutputs).toHaveLength(1);
     expect(originalProviderTurn.calls).toHaveLength(2);
     expect(originalProviderTurn.calls.map((call) => call.toolRef)).toEqual([
-      "patch",
-      "patch",
+      "dispatch_executor",
+      "dispatch_executor",
     ]);
     const expectedBCallRef = originalProviderTurn.calls.find(
       (call) => call.callRef !== actionACommit.callRef,
@@ -313,8 +360,9 @@ describe("multi-action B effect before settlement", () => {
     const afterAInvocations = afterA.toolInvocations.filter(
       (invocation) => invocation.execution_id === actionACommit.executionId,
     );
-    const afterAToolResults = afterA.toolResults.filter((entry) =>
-      isObservationForExecution(entry.source_ref, actionACommit.executionId),
+    const afterAToolResults = actionResultsForExecution(
+      afterA,
+      actionACommit.executionId,
     );
     const afterAInvocationIds = new Set(
       afterAInvocations.map((invocation) => invocation.invocation_id),
@@ -337,7 +385,7 @@ describe("multi-action B effect before settlement", () => {
         action_index: 0,
         logical_action_id: actionACommit.logicalActionId,
         call_ref: actionACommit.callRef,
-        action_kind: "patch",
+        action_kind: "dispatch_executor",
         state: "Applied",
         observation_source_ref: expect.stringMatching(/^observation_/u),
       }),
@@ -379,7 +427,7 @@ describe("multi-action B effect before settlement", () => {
           (hit) =>
             hit.boundary === toolEffectBoundary &&
             hit.executionId === actionACommit.executionId &&
-            hit.callRef !== actionACommit.callRef,
+            parentCallRefOf(hit.callRef) !== actionACommit.callRef,
         ),
       (hit) => hit !== undefined && hit.invocationId !== undefined,
       45_000,
@@ -394,9 +442,11 @@ describe("multi-action B effect before settlement", () => {
     ) {
       throw new Error("Action B effect probe lacked a P4 invocation identity");
     }
+    const actionBParentCallRef = parentCallRefOf(actionBEffect.callRef);
     expect(actionBEffect.callRef).toMatch(/^call_/u);
-    expect(actionBEffect.callRef).toBe(expectedBCallRef);
-    expect(actionBEffect.callRef).not.toBe(actionACommit.callRef);
+    expect(actionBParentCallRef).toBe(expectedBCallRef);
+    expect(actionBEffect.callRef).toBe(`${expectedBCallRef}:ex:0`);
+    expect(actionBParentCallRef).not.toBe(actionACommit.callRef);
     expect(readFileSync(join(fixture.workspaceDirectory, fileA), "utf8")).toBe(
       valueA,
     );
@@ -416,10 +466,10 @@ describe("multi-action B effect before settlement", () => {
       afterBEffectBeforeSettlement.toolInvocations.filter(
         (invocation) => invocation.execution_id === actionACommit.executionId,
       );
-    const beforeSettlementToolResults =
-      afterBEffectBeforeSettlement.toolResults.filter((entry) =>
-        isObservationForExecution(entry.source_ref, actionACommit.executionId),
-      );
+    const beforeSettlementToolResults = actionResultsForExecution(
+      afterBEffectBeforeSettlement,
+      actionACommit.executionId,
+    );
     const beforeSettlementInvocationIds = new Set(
       beforeSettlementInvocations.map((invocation) => invocation.invocation_id),
     );
@@ -443,14 +493,14 @@ describe("multi-action B effect before settlement", () => {
           action_index: 0,
           logical_action_id: actionACommit.logicalActionId,
           call_ref: actionACommit.callRef,
-          action_kind: "patch",
+          action_kind: "dispatch_executor",
           state: "Applied",
         }),
         expect.objectContaining({
           execution_id: actionACommit.executionId,
           action_index: 1,
-          call_ref: actionBEffect.callRef,
-          action_kind: "patch",
+          call_ref: actionBParentCallRef,
+          action_kind: "dispatch_executor",
           state: "Pending",
           observation_source_ref: null,
         }),
@@ -501,7 +551,9 @@ describe("multi-action B effect before settlement", () => {
         .filter(
           (call) =>
             JSON.stringify(call.messages).includes(marker) &&
-            call.tools.some((tool) => tool.function?.name === "patch"),
+            call.tools.some(
+              (tool) => tool.function?.name === "dispatch_executor",
+            ),
         ),
     ).toHaveLength(1);
 
@@ -530,7 +582,7 @@ describe("multi-action B effect before settlement", () => {
               action.execution_id === actionACommit.executionId &&
               action.logical_step_no === 0 &&
               action.repair_attempt === 0 &&
-              action.call_ref === actionBEffect.callRef &&
+              action.call_ref === actionBParentCallRef &&
               action.action_index === 1 &&
               action.state === "Applied",
           ) &&
@@ -540,12 +592,6 @@ describe("multi-action B effect before settlement", () => {
               invocation.settled_at !== null &&
               invocation.settlement_kind === "Success",
           ) &&
-          snapshot.toolResults.filter((result) =>
-            isObservationForExecution(
-              result.source_ref,
-              actionACommit.executionId,
-            ),
-          ).length === 2 &&
           snapshot.artifacts.length === 2 &&
           snapshot.observations.filter((observation) =>
             observation.source_ref.startsWith(
@@ -585,12 +631,12 @@ describe("multi-action B effect before settlement", () => {
     expect(actionA).toMatchObject({
       logical_action_id: actionACommit.logicalActionId,
       call_ref: actionACommit.callRef,
-      action_kind: "patch",
+      action_kind: "dispatch_executor",
       state: "Applied",
     });
     expect(actionB).toMatchObject({
-      call_ref: actionBEffect.callRef,
-      action_kind: "patch",
+      call_ref: actionBParentCallRef,
+      action_kind: "dispatch_executor",
       state: "Applied",
       observation_source_ref: expect.stringMatching(/^observation_/u),
     });
@@ -602,13 +648,15 @@ describe("multi-action B effect before settlement", () => {
       ),
     ).toEqual([
       expect.objectContaining({
+        tool_name: "patch",
         side_effect_semantics: "Idempotent",
         settlement_kind: "Success",
         settled_at: expect.any(String),
       }),
     ]);
-    const recoveredTargetToolResults = recovered.toolResults.filter((entry) =>
-      isObservationForExecution(entry.source_ref, actionACommit.executionId),
+    const recoveredTargetToolResults = actionResultsForExecution(
+      durableSnapshot(fixture.databaseFile),
+      actionACommit.executionId,
     );
     expect(recoveredTargetToolResults).toHaveLength(2);
     const toolResults = recoveredTargetToolResults.map((entry) => ({
@@ -616,13 +664,8 @@ describe("multi-action B effect before settlement", () => {
       sourceRef: entry.source_ref,
     }));
     expect(toolResults.map((result) => result.callRef).sort()).toEqual(
-      [actionACommit.callRef, actionBEffect.callRef].sort(),
+      [actionACommit.callRef, actionBParentCallRef].sort(),
     );
-    expect(
-      toolResults.filter(
-        (result) => result.invocationId === actionBEffect.invocationId,
-      ),
-    ).toHaveLength(1);
     const actionByCallRef = new Map(
       recovered.actions
         .filter((action) => action.execution_id === actionACommit.executionId)
@@ -656,7 +699,7 @@ describe("multi-action B effect before settlement", () => {
         (JSON.parse(observation.payload_json) as { callRef?: string }).callRef,
     );
     expect(observedCallRefs.sort()).toEqual(
-      [actionACommit.callRef, actionBEffect.callRef].sort(),
+      [actionACommit.callRef, actionBParentCallRef].sort(),
     );
     expect(readFileSync(join(fixture.workspaceDirectory, fileA), "utf8")).toBe(
       valueA,

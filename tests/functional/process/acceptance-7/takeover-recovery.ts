@@ -7,12 +7,12 @@ import { recordAhProbeLine } from "../../support/ah-probe-line.js";
 import { waitForPublic } from "../../support/public-client.js";
 import type { Ah7CrashContext } from "./start-fixture.js";
 import {
+  actionResultsForCall,
   readEffectAttempts,
   readReconciliationFacts,
   readTestExternalEffects,
   readTestReconciliationCalls,
   readTestReconciliationSourceReturns,
-  readToolResultForCall,
   readV4InvocationApprovalBinding,
   reconciliationChild,
   waitForOldReconciliationCallReturn,
@@ -27,6 +27,7 @@ export const runAh7G0G1TakeoverRecovery = async (
     project,
     hit,
     targetExecutionId,
+    targetActionCallRef,
     targetInvocationId,
     effectFile,
   } = ctx;
@@ -186,7 +187,7 @@ export const runAh7G0G1TakeoverRecovery = async (
         value.actions.some(
           (action) =>
             action.execution_id === targetExecutionId &&
-            action.call_ref === hit?.callRef &&
+            action.call_ref === targetActionCallRef &&
             action.state === "ReconciliationPending",
         ),
       45_000,
@@ -227,20 +228,28 @@ export const runAh7G0G1TakeoverRecovery = async (
       result_ref: null,
       observation_json: null,
     });
-    const toolResultsAtV3Commit = p3CommittedByGen1.toolResults.filter((row) =>
-      readToolResultForCall([row], hit?.callRef ?? ""),
-    );
-    expect(toolResultsAtV3Commit).toHaveLength(1);
-    const targetToolResult = readToolResultForCall(
-      p3CommittedByGen1.toolResults,
+    const toolResultsAtV3Commit = actionResultsForCall(
+      p3CommittedByGen1,
       hit?.callRef ?? "",
     );
-    expect(targetToolResult?.payload).toMatchObject({
-      status: "OutcomeUnknown",
-      artifactRefs: [],
-    });
+    expect(toolResultsAtV3Commit).toHaveLength(1);
+    const targetToolResult = toolResultsAtV3Commit[0];
+    if (targetToolResult?.payload._tag === "ControlResult") {
+      expect(targetToolResult.payload).toMatchObject({
+        _tag: "ControlResult",
+        callRef: targetActionCallRef,
+        actionKind: "dispatch_executor",
+        status: "OutcomeUnknown",
+        truncated: false,
+      });
+    } else {
+      expect(targetToolResult?.payload).toMatchObject({
+        status: "OutcomeUnknown",
+        artifactRefs: [],
+      });
+      expect(targetToolResult?.payload).not.toHaveProperty("canonicalRefs");
+    }
     expect(targetToolResult?.payload).not.toHaveProperty("resultRef");
-    expect(targetToolResult?.payload).not.toHaveProperty("canonicalRefs");
     const escalationRows = new DatabaseSync(fixture.databaseFile, {
       readOnly: true,
     });
@@ -305,7 +314,7 @@ export const runAh7G0G1TakeoverRecovery = async (
             event.boundary === "AH7AfterActionResultCommit" &&
             event.role === "new" &&
             event.executionId === targetExecutionId &&
-            event.callRef === hit?.callRef,
+            event.callRef === targetActionCallRef,
         ),
       (event) => event !== undefined,
       20_000,
@@ -314,7 +323,7 @@ export const runAh7G0G1TakeoverRecovery = async (
       boundary: "AH7AfterActionResultCommit",
       role: "new",
       executionId: targetExecutionId,
-      callRef: hit?.callRef,
+      callRef: targetActionCallRef,
     });
     writeFileSync(
       join(fixture.directory, "ah10-gates", "new-action-result.release"),
@@ -326,7 +335,7 @@ export const runAh7G0G1TakeoverRecovery = async (
         value.actions.some(
           (action) =>
             action.execution_id === targetExecutionId &&
-            action.call_ref === hit?.callRef &&
+            action.call_ref === targetActionCallRef &&
             action.state === "ReconciliationPending",
         ) &&
         value.executions.some(
@@ -340,11 +349,14 @@ export const runAh7G0G1TakeoverRecovery = async (
       (execution) => execution.execution_id === targetExecutionId,
     );
     expect(executionBeforeStaleReturn?.settlement_kind).toBe("OutcomeUnknown");
-    const toolResultsBeforeStaleReturn = unresolvedByGen1.toolResults.filter(
-      (row) => readToolResultForCall([row], hit?.callRef ?? ""),
+    const toolResultsBeforeStaleReturn = actionResultsForCall(
+      unresolvedByGen1,
+      hit?.callRef ?? "",
     );
     expect(toolResultsBeforeStaleReturn).toHaveLength(1);
-    expect(toolResultsBeforeStaleReturn).toEqual(toolResultsAtV3Commit);
+    expect(toolResultsBeforeStaleReturn.map((entry) => entry.row)).toEqual(
+      toolResultsAtV3Commit.map((entry) => entry.row),
+    );
     writeFileSync(
       join(fixture.directory, "ah10-gates", "old-reconciliation-io.release"),
       "release stale gen0 source result",
@@ -479,7 +491,7 @@ export const runAh7G0G1TakeoverRecovery = async (
     const snapshotAfterStaleReturn = durableSnapshot(fixture.databaseFile);
     expect(
       snapshotAfterStaleReturn.actions.filter(
-        (action) => action.call_ref === hit?.callRef,
+        (action) => action.call_ref === targetActionCallRef,
       ),
     ).toEqual([
       expect.objectContaining({
@@ -492,10 +504,10 @@ export const runAh7G0G1TakeoverRecovery = async (
       ),
     ).toEqual(executionBeforeStaleReturn);
     expect(
-      snapshotAfterStaleReturn.toolResults.filter((row) =>
-        readToolResultForCall([row], hit?.callRef ?? ""),
+      actionResultsForCall(snapshotAfterStaleReturn, hit?.callRef ?? "").map(
+        (entry) => entry.row,
       ),
-    ).toEqual(toolResultsBeforeStaleReturn);
+    ).toEqual(toolResultsBeforeStaleReturn.map((entry) => entry.row));
     const eventCountDb = new DatabaseSync(fixture.databaseFile, {
       readOnly: true,
     });
@@ -540,7 +552,7 @@ export const runAh7G0G1TakeoverRecovery = async (
         value.actions.some(
           (action) =>
             action.execution_id === targetExecutionId &&
-            action.call_ref === hit?.callRef &&
+            action.call_ref === targetActionCallRef &&
             action.state === "Applied",
         ),
       45_000,

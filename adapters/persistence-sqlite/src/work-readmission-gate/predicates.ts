@@ -231,6 +231,7 @@ const BLOCKING_CONTROLLED_INTERRUPTION_REASONS = new Set([
   "RuntimeSafetyStop",
   "UnknownTool",
   "StaleToolRegistration",
+  "ControlActionHandlerRejected",
 ]);
 
 export const isTurnBudgetHandoff = (row: ExecutionRow): boolean => {

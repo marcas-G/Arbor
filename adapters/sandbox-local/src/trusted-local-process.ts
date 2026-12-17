@@ -133,9 +133,19 @@ const executeTrustedLocal = (request: TrustedLocalProcessRequest) =>
 
       child.stdout?.on("data", (chunk: Buffer) => {
         collectChunk(stdoutChunks, chunk);
+        try {
+          request.onOutputChunk?.("stdout", chunk.toString("utf8"));
+        } catch {
+          // Live stream observer must never disrupt process execution.
+        }
       });
       child.stderr?.on("data", (chunk: Buffer) => {
         collectChunk(stderrChunks, chunk);
+        try {
+          request.onOutputChunk?.("stderr", chunk.toString("utf8"));
+        } catch {
+          // Live stream observer must never disrupt process execution.
+        }
       });
 
       child.once("error", (error) => {

@@ -30,6 +30,23 @@ const fixtures: ProductionFixture[] = [];
 const crashChild = resolve("tests/functional/support/ah-crash-child.mjs");
 const actionResultBoundary = "AH7AfterActionResultCommit";
 const toolIntentBoundary = "AH7AfterToolIntentCommit";
+const parentCallRefOf = (callRef: string | undefined): string => {
+  if (callRef === undefined) return "";
+  const idx = callRef.indexOf(":ex:");
+  return idx > 0 ? callRef.slice(0, idx) : callRef;
+};
+const actionResultsForExecution = (
+  snapshot: ReturnType<typeof durableSnapshot>,
+  executionId: unknown,
+  callRefs?: ReadonlyArray<string>,
+) =>
+  [...snapshot.toolResults, ...snapshot.controlResults].filter((entry) => {
+    if (!isObservationForExecution(entry.source_ref, executionId)) return false;
+    if (callRefs === undefined) return true;
+    return callRefs.includes(
+      toolResultPayload(entry.payload_json).callRef ?? "",
+    );
+  });
 
 afterEach(async () => {
   for (const fixture of fixtures.splice(0)) await fixture.stop();
@@ -96,9 +113,44 @@ describe("action B intent before effect", () => {
                 },
               };
         }
+        if (available.has("patch") && !available.has("dispatch_executor")) {
+          const lastUserIdx = call.messages.findLastIndex(
+            (message) => message.role === "user",
+          );
+          const lastUserText = call.messages[lastUserIdx]?.content ?? "";
+          const stepTools = call.messages
+            .slice(lastUserIdx + 1)
+            .filter((message) => message.role === "tool");
+          if (stepTools.length > 0) {
+            return {
+              _tag: "Text",
+              text: lastUserText.includes(fileB)
+                ? `Patched ${fileB} with ${valueB}`
+                : `Patched ${fileA} with ${valueA}`,
+            };
+          }
+          if (lastUserText.includes(fileB)) {
+            return {
+              _tag: "ToolCall",
+              name: "patch",
+              arguments: {
+                target: { mount: "workspace", path: fileB },
+                unifiedDiff: `@@ -0,0 +1,1 @@\n+${valueB}`,
+              },
+            };
+          }
+          return {
+            _tag: "ToolCall",
+            name: "patch",
+            arguments: {
+              target: { mount: "workspace", path: fileA },
+              unifiedDiff: `@@ -1,1 +1,1 @@\n-FUNCTIONAL_VERIFIED\n+${valueA}`,
+            },
+          };
+        }
         if (
           context.includes(marker) &&
-          available.has("patch") &&
+          available.has("dispatch_executor") &&
           available.has("claim_completion")
         ) {
           if (!probeArmed) {
@@ -126,17 +178,17 @@ describe("action B intent before effect", () => {
               _tag: "ToolCalls",
               calls: [
                 {
-                  name: "patch",
+                  name: "dispatch_executor",
                   arguments: {
-                    target: { mount: "workspace", path: fileA },
-                    unifiedDiff: `@@ -1,1 +1,1 @@\n-FUNCTIONAL_VERIFIED\n+${valueA}`,
+                    mode: "WarmMain",
+                    goal: `Patch ${fileA} to ${valueA} for ${marker}.`,
                   },
                 },
                 {
-                  name: "patch",
+                  name: "dispatch_executor",
                   arguments: {
-                    target: { mount: "workspace", path: fileB },
-                    unifiedDiff: `@@ -0,0 +1,1 @@\n+${valueB}`,
+                    mode: "WarmMain",
+                    goal: `Patch ${fileB} to ${valueB} for ${marker}.`,
                   },
                 },
               ],
@@ -312,9 +364,7 @@ describe("action B intent before effect", () => {
     const afterAInvocations = afterA.toolInvocations.filter(
       (invocation) => invocation.execution_id === executionId,
     );
-    const afterAToolResults = afterA.toolResults.filter((entry) =>
-      isObservationForExecution(entry.source_ref, executionId),
-    );
+    const afterAToolResults = actionResultsForExecution(afterA, executionId);
     const afterAInvocationIds = new Set(
       afterAInvocations.map((invocation) => invocation.invocation_id),
     );
@@ -341,8 +391,8 @@ describe("action B intent before effect", () => {
     expect(originalTurnAfterA.modelOutputs).toHaveLength(1);
     expect(originalTurnAfterA.calls).toHaveLength(2);
     expect(originalTurnAfterA.calls.map((call) => call.toolRef)).toEqual([
-      "patch",
-      "patch",
+      "dispatch_executor",
+      "dispatch_executor",
     ]);
     expect(originalTurnAfterA.calls.map((call) => call.callRef)).toContain(
       actionACallRef,
@@ -357,7 +407,7 @@ describe("action B intent before effect", () => {
         action_index: 0,
         logical_action_id: actionA.logicalActionId,
         call_ref: actionACallRef,
-        action_kind: "patch",
+        action_kind: "dispatch_executor",
         state: "Applied",
       }),
     ]);
@@ -396,7 +446,7 @@ describe("action B intent before effect", () => {
           (hit) =>
             hit.boundary === toolIntentBoundary &&
             hit.executionId === executionId &&
-            hit.callRef !== actionACallRef,
+            parentCallRefOf(hit.callRef) !== actionACallRef,
         ),
       (hit) => hit?.invocationId !== undefined,
       45_000,
@@ -408,9 +458,11 @@ describe("action B intent before effect", () => {
     if (bIntent?.invocationId === undefined || bIntent.callRef === undefined) {
       throw new Error("AH7 B P4 intent probe omitted its identity");
     }
+    const bParentCallRef = parentCallRefOf(bIntent.callRef);
     expect(bIntent.callRef).toMatch(/^call_/u);
-    expect(bIntent.callRef).toBe(expectedBCallRef);
-    expect(bIntent.callRef).not.toBe(actionACallRef);
+    expect(bParentCallRef).toBe(expectedBCallRef);
+    expect(bIntent.callRef).toBe(`${expectedBCallRef}:ex:0`);
+    expect(bParentCallRef).not.toBe(actionACallRef);
     expect(bIntent.invocationId).toMatch(/^tin_/u);
 
     // The ToolRuntime probe fires synchronously after recordIntent commits and
@@ -427,8 +479,9 @@ describe("action B intent before effect", () => {
     const beforeBEffectInvocations = beforeBEffect.toolInvocations.filter(
       (invocation) => invocation.execution_id === executionId,
     );
-    const beforeBEffectToolResults = beforeBEffect.toolResults.filter((entry) =>
-      isObservationForExecution(entry.source_ref, executionId),
+    const beforeBEffectToolResults = actionResultsForExecution(
+      beforeBEffect,
+      executionId,
     );
     const beforeBEffectInvocationIds = new Set(
       beforeBEffectInvocations.map((invocation) => invocation.invocation_id),
@@ -461,14 +514,14 @@ describe("action B intent before effect", () => {
           execution_id: executionId,
           action_index: 0,
           call_ref: actionACallRef,
-          action_kind: "patch",
+          action_kind: "dispatch_executor",
           state: "Applied",
         }),
         expect.objectContaining({
           execution_id: executionId,
           action_index: 1,
-          call_ref: bIntent.callRef,
-          action_kind: "patch",
+          call_ref: bParentCallRef,
+          action_kind: "dispatch_executor",
           state: "Pending",
           observation_source_ref: null,
         }),
@@ -523,7 +576,9 @@ describe("action B intent before effect", () => {
         .filter(
           (call) =>
             JSON.stringify(call.messages).includes(marker) &&
-            call.tools.some((tool) => tool.function?.name === "patch"),
+            call.tools.some(
+              (tool) => tool.function?.name === "dispatch_executor",
+            ),
         ),
     ).toHaveLength(1);
 
@@ -552,7 +607,7 @@ describe("action B intent before effect", () => {
           (action) =>
             action.execution_id === executionId &&
             action.action_index === 1 &&
-            action.call_ref === bIntent.callRef &&
+            action.call_ref === bParentCallRef &&
             action.state === "Applied",
         ) &&
         snapshot.toolInvocations.some(
@@ -567,9 +622,10 @@ describe("action B intent before effect", () => {
             step.provider_turn_id === providerTurnId &&
             step.next_action_index === 2,
         ) &&
-        snapshot.toolResults.filter((entry) =>
-          isObservationForExecution(entry.source_ref, executionId),
-        ).length === 2,
+        actionResultsForExecution(snapshot, executionId, [
+          actionACallRef,
+          bParentCallRef,
+        ]).length === 2,
       45_000,
     ).catch((error: unknown) => {
       throw new Error(
@@ -592,8 +648,10 @@ describe("action B intent before effect", () => {
       );
     });
     const recovered = durableSnapshot(fixture.databaseFile);
-    const recoveredTargetToolResults = recovered.toolResults.filter((entry) =>
-      isObservationForExecution(entry.source_ref, executionId),
+    const recoveredTargetToolResults = actionResultsForExecution(
+      recovered,
+      executionId,
+      [actionACallRef, bParentCallRef],
     );
     const recoveredTargetInvocationIds = new Set(
       recovered.toolInvocations
@@ -620,7 +678,7 @@ describe("action B intent before effect", () => {
         }),
         expect.objectContaining({
           action_index: 1,
-          call_ref: bIntent.callRef,
+          call_ref: bParentCallRef,
           state: "Applied",
           observation_source_ref: expect.stringMatching(/^observation_/u),
         }),
@@ -674,6 +732,7 @@ describe("action B intent before effect", () => {
       ),
     ).toEqual([
       expect.objectContaining({
+        tool_name: "patch",
         side_effect_semantics: "Idempotent",
         settlement_kind: "Success",
         settled_at: expect.any(String),
@@ -684,11 +743,8 @@ describe("action B intent before effect", () => {
       toolResultPayload(entry.payload_json),
     );
     expect(results.map((result) => result.callRef).sort()).toEqual(
-      [actionACallRef, bIntent.callRef].sort(),
+      [actionACallRef, bParentCallRef].sort(),
     );
-    expect(
-      results.filter((result) => result.invocationId === bIntent.invocationId),
-    ).toHaveLength(1);
     expect(recoveredTargetArtifacts).toHaveLength(2);
     expect(
       recoveredTargetArtifacts.filter(
@@ -705,12 +761,12 @@ describe("action B intent before effect", () => {
           JSON.parse(observation.payload_json) as { callRef?: string },
       )
       .filter((observation) =>
-        [actionACallRef, bIntent.callRef].includes(observation.callRef ?? ""),
+        [actionACallRef, bParentCallRef].includes(observation.callRef ?? ""),
       );
     expect(pinnedActionObservations).toHaveLength(2);
     expect(
       pinnedActionObservations.map((observation) => observation.callRef).sort(),
-    ).toEqual([actionACallRef, bIntent.callRef].sort());
+    ).toEqual([actionACallRef, bParentCallRef].sort());
     expect(readFileSync(join(fixture.workspaceDirectory, fileA), "utf8")).toBe(
       valueA,
     );

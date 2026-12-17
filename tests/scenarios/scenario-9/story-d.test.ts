@@ -521,6 +521,7 @@ describe("-acceptance", () => {
           { attemptNo: 0, kind: "RateLimited" },
           { attemptNo: 1, kind: "RateLimited" },
           { attemptNo: 2, kind: "RateLimited" },
+          { attemptNo: 3, kind: "RateLimited" },
         ]);
         yield* dOpenDanglingTurn(D_TURN_D, [
           {

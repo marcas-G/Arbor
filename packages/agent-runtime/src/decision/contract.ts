@@ -102,6 +102,11 @@ export interface ModelDecisionOptions {
     readonly workspaceId: Execution["workspaceId"];
     readonly sessionId: Execution["sessionId"];
   }) => Effect.Effect<SemanticCpuPromptContext | undefined>;
+  /** Marks delivered Seg 4 IRQs as CONSUMED after Planner turn compilation. */
+  readonly markSemanticCpuIrqsConsumed?: (input: {
+    readonly workspaceId: Execution["workspaceId"];
+    readonly irqIds: ReadonlyArray<string>;
+  }) => Effect.Effect<void>;
   /** Exact P4 recovery candidate selected from a bound NotAdmitted invocation.
    * It permits replaying its persisted ProviderTurn before its successor. */
   readonly resumeExactActionStepIdentity?: {

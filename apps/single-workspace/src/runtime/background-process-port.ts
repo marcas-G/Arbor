@@ -8,6 +8,8 @@ import {
 import {
   type BackgroundProcessEntrySnapshot,
   BackgroundProcessPort,
+  CpuIrqStore,
+  CpuRunStore,
   SANDBOX_ENV_ALLOWLIST,
   SandboxProcessPort,
   type SandboxProcessRunner,
@@ -166,6 +168,9 @@ export const makeWorkspaceProcessRunnerResolver = (
             cwd: invocation.cwd,
             ambientEnvironment: invocation.ambientEnvironment,
             timeoutMs,
+            ...(invocation.onOutputChunk === undefined
+              ? {}
+              : { onOutputChunk: invocation.onOutputChunk }),
           });
         });
     };
@@ -185,6 +190,9 @@ export const makeBackgroundProcessPortLayer = (
     BackgroundProcessPort,
     Effect.gen(function* () {
       const manager = options.manager ?? sharedBackgroundProcessManager;
+      const cpuIrqsOpt = yield* Effect.serviceOption(CpuIrqStore);
+      const cpuRunsOpt = yield* Effect.serviceOption(CpuRunStore);
+      const txOpt = yield* Effect.serviceOption(TransactionPort);
       const runnerForWorkspace = yield* makeWorkspaceProcessRunnerResolver({
         ...(options.allowTrustedLocalForFunctionalTests === undefined
           ? {}
@@ -193,6 +201,64 @@ export const makeBackgroundProcessPortLayer = (
                 options.allowTrustedLocalForFunctionalTests,
             }),
       });
+
+      const enqueueExitIrq = (
+        workspaceId: WorkspaceId,
+        event: {
+          readonly processId: string;
+          readonly command: string;
+          readonly exitCode: number | null;
+          readonly outputTail: string;
+          readonly endedAt: string;
+        },
+      ): void => {
+        if (Option.isNone(cpuIrqsOpt) || Option.isNone(txOpt)) return;
+        const irqs = cpuIrqsOpt.value;
+        const tx = txOpt.value;
+        void Effect.runPromise(
+          tx
+            .transact(
+              Effect.gen(function* () {
+                const frontierEpoch = Option.isSome(cpuRunsOpt)
+                  ? yield* cpuRunsOpt.value.getWorkspaceFrontierEpoch(
+                      workspaceId,
+                    )
+                  : 0;
+                const tailPreview = event.outputTail.slice(-300);
+                yield* irqs.enqueueIdempotent({
+                  irqId: `irq_bg_${event.processId}`,
+                  workspaceId,
+                  executionId: null,
+                  originFrontierEpoch: frontierEpoch,
+                  priority: 2,
+                  sourceKind: "CHILD_PROGRESS",
+                  trust: {
+                    trustLevel: "UNTRUSTED_DATA",
+                    externalTainted: false,
+                  },
+                  dedupKey: sha256Hex(
+                    `bg-exit:${workspaceId}:${event.processId}`,
+                  ),
+                  payloadMode: "INLINE",
+                  inlineJson: JSON.stringify({
+                    kind: "background_process_exited",
+                    processId: event.processId,
+                    command: event.command.slice(0, 200),
+                    exitCode: event.exitCode,
+                    outputTail: tailPreview,
+                  }),
+                  blobId: null,
+                  previewText: `Background process ${event.processId} exited (code=${event.exitCode ?? "null"})`,
+                  payloadRegRef: null,
+                  status: "PENDING",
+                  createdAt: event.endedAt,
+                  consumedAt: null,
+                });
+              }),
+            )
+            .pipe(Effect.ignore),
+        ).catch(() => undefined);
+      };
 
       return BackgroundProcessPort.of({
         list: (workspaceId) =>
@@ -211,6 +277,8 @@ export const makeBackgroundProcessPortLayer = (
                 ? {}
                 : { timeoutMs: input.timeoutMs }),
               ...(runner === undefined ? {} : { runner }),
+              onProcessExited: (event) =>
+                enqueueExitIrq(input.workspaceId, event),
             });
             return {
               processId: result.processId,
