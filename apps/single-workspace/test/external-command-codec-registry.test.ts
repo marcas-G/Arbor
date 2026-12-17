@@ -157,6 +157,7 @@ describe("external command codec registry parity", () => {
     const internalOnlyFactories = new Set([
       "makeBindWorkspaceSandboxPolicyHandler",
       "makeRetireChildWorkspaceHandler",
+      "makeStartWorkspaceVerificationHandler",
     ]);
     const productionHandlerTypes = directFactories
       .filter((name) => !internalOnlyFactories.has(name))
@@ -169,6 +170,7 @@ describe("external command codec registry parity", () => {
       });
     expect(directFactories).toContain("makeBindWorkspaceSandboxPolicyHandler");
     expect(directFactories).toContain("makeRetireChildWorkspaceHandler");
+    expect(directFactories).toContain("makeStartWorkspaceVerificationHandler");
     expect(productionArray).toContain(
       "makeWorkspaceSandboxAuthorizationHandlers",
     );

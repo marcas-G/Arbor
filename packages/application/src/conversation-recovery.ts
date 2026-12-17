@@ -164,7 +164,7 @@ export const decideConversationRecovery = (input: {
   // re-checks on IRQ / inbox wakeup without holding an active execution lease.
   if (
     input.settlement._tag === "Completed" &&
-    input.settlement.result._tag === "Yielded"
+    input.settlement.result?._tag === "Yielded"
   ) {
     const nowMs = Date.parse(input.now);
     const nextEligibleAt = Number.isFinite(nowMs)

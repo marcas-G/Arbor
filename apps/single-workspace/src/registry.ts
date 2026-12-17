@@ -622,11 +622,13 @@ export const makeSingleWorkspaceCommandHandlerRegistryLive = (
           ...verifierStart,
           workContractRevisions,
         }) as unknown as CommandHandler<unknown, unknown>,
-        makeStartWorkspaceVerificationHandler({
-          workspaces,
-          verifications,
-          environmentRevisions,
-        }) as unknown as CommandHandler<unknown, unknown>,
+        eraseCommandHandler(
+          makeStartWorkspaceVerificationHandler({
+            workspaces,
+            verifications,
+            environmentRevisions,
+          }),
+        ),
         makeRecordVerificationEvidenceHandler({
           verifications,
           evidence,

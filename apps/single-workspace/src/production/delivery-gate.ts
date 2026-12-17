@@ -1,13 +1,3 @@
-import { createHash } from "node:crypto";
-import {
-  type Dirent,
-  existsSync,
-  lstatSync,
-  readdirSync,
-  readFileSync,
-  readlinkSync,
-} from "node:fs";
-import { join } from "node:path";
 import {
   type CommandGatewayService,
   newUuid7,
@@ -47,172 +37,17 @@ import { Effect, Option } from "effect";
 import type { SqlClient } from "effect/unstable/sql/SqlClient";
 import { resolveWorkspaceTreePath } from "../sandbox/workspace-isolation-materializer.js";
 import type { ProductionDaemonConfig } from "./daemon-types.js";
+import {
+  computeWorkspaceChangesetDigest,
+  detectSafePreflightCommands,
+} from "./delivery-gate-snapshot.js";
+
+export { computeWorkspaceChangesetDigest, detectSafePreflightCommands };
 
 export const DEFAULT_DELIVERY_GATE_MAX_AUTO_REWORK_ROUNDS = 2;
 
-const IGNORED_TREE_ENTRIES = new Set([
-  ".git",
-  ".arbor",
-  ".blobs",
-  ".dev-data",
-  "node_modules",
-  ".venv",
-  "venv",
-  "__pycache__",
-  ".pytest_cache",
-  ".mypy_cache",
-  ".ruff_cache",
-  ".tox",
-  "target",
-  "dist",
-  "build",
-  ".next",
-  "coverage",
-  ".cache",
-  ".turbo",
-  ".direnv",
-]);
-
-const isIgnoredRuntimeArtifact = (name: string): boolean =>
-  IGNORED_TREE_ENTRIES.has(name) ||
-  /\.(?:db|sqlite|sqlite3)(?:-(?:wal|shm|journal))?$/iu.test(name);
-
-const MAX_SCAN_FILES = 10_000;
-const MAX_HASH_FILE_BYTES = 256 * 1024;
 const MAX_REQUEST_SNIPPET_CHARS = 1_500;
 const MAX_REWORK_SUMMARY_CHARS = 6_000;
-
-const hashFileEntry = (fullPath: string): string => {
-  try {
-    const st = lstatSync(fullPath);
-    if (st.isSymbolicLink()) {
-      return `l:${readlinkSync(fullPath)}`;
-    }
-    if (!st.isFile()) return `nonfile:${st.mode}`;
-    if (st.size <= MAX_HASH_FILE_BYTES) {
-      const content = readFileSync(fullPath);
-      const digest = createHash("sha256").update(content).digest("hex");
-      return `f:${st.size}:${digest}`;
-    }
-    return `f:${st.size}:${Math.trunc(st.mtimeMs)}`;
-  } catch {
-    return "missing";
-  }
-};
-
-/**
- * Deterministic content-addressed workspace changeset digest (`sha256:...`).
- * Pure filesystem walk (zero subprocesses, SandboxProcessPort-boundary safe)
- * that works identically for Git repositories and ordinary directories while
- * skipping build/dependency caches.
- */
-export const computeWorkspaceChangesetDigest = (
-  treePath: string,
-): string | null => {
-  if (!existsSync(treePath)) return null;
-  const hash = createHash("sha256");
-
-  let fileCount = 0;
-  const entries: string[] = [];
-  const walk = (dir: string, relPrefix: string): void => {
-    if (fileCount >= MAX_SCAN_FILES) return;
-    let dirents: Dirent[];
-    try {
-      dirents = readdirSync(dir, { withFileTypes: true, encoding: "utf8" });
-    } catch {
-      return;
-    }
-    dirents.sort((a, b) => a.name.localeCompare(b.name));
-    for (const dirent of dirents) {
-      if (fileCount >= MAX_SCAN_FILES) return;
-      if (isIgnoredRuntimeArtifact(dirent.name)) continue;
-      const rel =
-        relPrefix.length === 0 ? dirent.name : `${relPrefix}/${dirent.name}`;
-      const full = join(dir, dirent.name);
-      if (dirent.isDirectory()) {
-        walk(full, rel);
-      } else if (dirent.isFile() || dirent.isSymbolicLink()) {
-        fileCount += 1;
-        entries.push(`${rel}=${hashFileEntry(full)}`);
-      }
-    }
-  };
-  walk(treePath, "");
-  hash.update(`fs:count=${fileCount}\0`);
-  for (const item of entries) {
-    hash.update(`${item}\0`);
-  }
-  return `sha256:${hash.digest("hex")}`;
-};
-
-/**
- * Safely auto-detects fast, deterministic Phase 0 preflight commands for
- * small/single-package repositories. Skips root-wide test suites in multi-
- * package monorepos (`pnpm-workspace.yaml` / `lerna.json`) so Phase 1
- * IndependentVerifier can run targeted checks for changed modules instead of
- * timing out on full-monorepo runs.
- */
-export const detectSafePreflightCommands = (
-  treePath: string,
-): ReadonlyArray<string> => {
-  if (!existsSync(treePath)) return [];
-  const isMonorepo =
-    existsSync(join(treePath, "pnpm-workspace.yaml")) ||
-    existsSync(join(treePath, "lerna.json"));
-  if (isMonorepo) return [];
-
-  const pkgPath = join(treePath, "package.json");
-  if (existsSync(pkgPath)) {
-    try {
-      const pkg = JSON.parse(readFileSync(pkgPath, "utf8")) as {
-        readonly scripts?: Record<string, unknown>;
-      };
-      const scripts = pkg.scripts ?? {};
-      const runner = existsSync(join(treePath, "pnpm-lock.yaml"))
-        ? "pnpm"
-        : existsSync(join(treePath, "yarn.lock"))
-          ? "yarn"
-          : "npm run";
-      const cmds: string[] = [];
-      if (
-        typeof scripts.typecheck === "string" &&
-        scripts.typecheck.trim().length > 0
-      ) {
-        cmds.push(
-          runner === "npm run" ? "npm run typecheck" : `${runner} typecheck`,
-        );
-      }
-      if (
-        typeof scripts.test === "string" &&
-        scripts.test.trim().length > 0 &&
-        !scripts.test.includes("no test specified")
-      ) {
-        cmds.push(runner === "npm run" ? "npm test" : `${runner} test`);
-      }
-      if (cmds.length > 0) return cmds;
-    } catch {
-      // Ignore invalid package.json.
-    }
-  }
-  if (existsSync(join(treePath, "go.mod"))) {
-    return ["go test ./..."];
-  }
-  if (existsSync(join(treePath, "Cargo.toml"))) {
-    return ["cargo test"];
-  }
-  if (
-    existsSync(join(treePath, "pytest.ini")) ||
-    existsSync(join(treePath, "pyproject.toml"))
-  ) {
-    if (
-      existsSync(join(treePath, "tests")) ||
-      existsSync(join(treePath, "test"))
-    ) {
-      return ["pytest -q"];
-    }
-  }
-  return [];
-};
 
 export const buildDeliveryGateMission = (input: {
   readonly humanRequest: string;
