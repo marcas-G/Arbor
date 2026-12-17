@@ -11,7 +11,7 @@ import type {
 } from "@arbor/ports";
 import { Effect, Option } from "effect";
 import type { SqlClient } from "effect/unstable/sql/SqlClient";
-import { advanceGitWorktreeBaselineAsync } from "./workspace-isolation-git.js";
+import { syncMergedChildIsolationBaseline } from "./workspace-isolation-baseline-persist.js";
 import {
   buildChildChangesetForAcceptance,
   makeProductionChangesetMergePort,
@@ -39,39 +39,6 @@ export type MergeChildToParentOutcome =
       readonly updatedIsolationRoot?: WorkspaceIsolationRoot;
     }
   | { readonly ok: false; readonly error: MergeChildToParentFailure };
-
-const persistUpdatedIsolationRoot = (
-  sql: SqlClient,
-  workspaceId: WorkspaceId,
-  updatedIsolationRoot: WorkspaceIsolationRoot,
-): Effect.Effect<void, never, never> =>
-  Effect.gen(function* () {
-    const rows = yield* sql
-      .unsafe<{ readonly resource_boundary: string }>(
-        "SELECT resource_boundary FROM workspaces WHERE workspace_id = ? LIMIT 1",
-        [workspaceId],
-      )
-      .pipe(Effect.catchTag("SqlError", () => Effect.succeed([])));
-    const currentRaw = rows[0]?.resource_boundary;
-    if (typeof currentRaw !== "string") return;
-    let parsed: Record<string, unknown>;
-    try {
-      const value: unknown = JSON.parse(currentRaw);
-      if (typeof value !== "object" || value === null || Array.isArray(value)) {
-        return;
-      }
-      parsed = { ...(value as Record<string, unknown>) };
-    } catch {
-      return;
-    }
-    parsed.isolationRoot = updatedIsolationRoot;
-    yield* sql
-      .unsafe(
-        "UPDATE workspaces SET resource_boundary = ?, updated_at = ? WHERE workspace_id = ?",
-        [JSON.stringify(parsed), new Date().toISOString(), workspaceId],
-      )
-      .pipe(Effect.catchTag("SqlError", () => Effect.void));
-  });
 
 /**
  * Shared safe child-to-parent changeset merge service used by both HTTP
@@ -201,54 +168,16 @@ export const mergeChildWorkspaceToParent = async (input: {
     };
   }
 
-  let updatedIsolationRoot: WorkspaceIsolationRoot | undefined;
-  if (isolationRoot._tag === "IsolatedGitWorktree") {
-    const newBaseCommitSha = await advanceGitWorktreeBaselineAsync(
-      isolationRoot.worktreePath,
-    );
-    if (
-      newBaseCommitSha !== undefined &&
-      newBaseCommitSha !== isolationRoot.baseCommitSha
-    ) {
-      updatedIsolationRoot = {
-        ...isolationRoot,
-        baseCommitSha: newBaseCommitSha,
-      };
-      if (input.sql !== undefined) {
-        await Effect.runPromise(
-          input.tx.transact(
-            persistUpdatedIsolationRoot(
-              input.sql,
-              input.childWorkspaceId,
-              updatedIsolationRoot,
-            ),
-          ),
-        );
-      }
-      input.onIsolationRootUpdated?.(
-        input.childWorkspaceId,
-        updatedIsolationRoot,
-      );
-    }
-  } else if (
-    isolationRoot._tag === "IsolatedSnapshotCopy" &&
-    changeset.headSnapshotRef !== isolationRoot.baseSnapshotDigest
-  ) {
-    updatedIsolationRoot = {
-      ...isolationRoot,
-      baseSnapshotDigest: changeset.headSnapshotRef,
-    };
-    if (input.sql !== undefined) {
-      await Effect.runPromise(
-        input.tx.transact(
-          persistUpdatedIsolationRoot(
-            input.sql,
-            input.childWorkspaceId,
-            updatedIsolationRoot,
-          ),
-        ),
-      );
-    }
+  const updatedIsolationRoot = await Effect.runPromise(
+    input.tx.transact(
+      syncMergedChildIsolationBaseline({
+        child,
+        headSnapshotRef: changeset.headSnapshotRef,
+        sql: input.sql,
+      }),
+    ),
+  );
+  if (updatedIsolationRoot !== undefined) {
     input.onIsolationRootUpdated?.(
       input.childWorkspaceId,
       updatedIsolationRoot,

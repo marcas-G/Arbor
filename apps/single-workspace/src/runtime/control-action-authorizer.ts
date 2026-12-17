@@ -464,13 +464,19 @@ export const ControlActionAuthorizerLive: Layer.Layer<
                   decidedBy: "workspace-permission-mode:bypass",
                   reason: "auto-approved by workspace Bypass permission mode",
                 }
-              : rememberedAssignWorkRule !== undefined
+              : !currentWorkspaceAssignWork
                 ? {
-                    decidedBy: `workspace-permission-rule:${rememberedAssignWorkRule.ruleId}`,
+                    decidedBy: "workspace-intra-tree:direct-child",
                     reason:
-                      "auto-approved by remembered workspace assign_work rule",
+                      "auto-approved intra-tree assign_work on approved direct child workspace",
                   }
-                : undefined;
+                : rememberedAssignWorkRule !== undefined
+                  ? {
+                      decidedBy: `workspace-permission-rule:${rememberedAssignWorkRule.ruleId}`,
+                      reason:
+                        "auto-approved by remembered workspace assign_work rule",
+                    }
+                  : undefined;
         const mode = modeOf(workspace.value.workspacePolicy, stableActionId);
         if (mode === "Deny") {
           return { _tag: "Denied" as const, reason: "policy denied action" };

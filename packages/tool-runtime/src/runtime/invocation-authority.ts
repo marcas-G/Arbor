@@ -210,15 +210,6 @@ const resolveEffectivePermissionAndRules = (input: {
       );
   });
 
-const ASK_MODE_APPROVAL_WRITE_TOOLS: ReadonlySet<string> = new Set([
-  "write",
-  "edit",
-  "multi_edit",
-  "patch",
-  "delete",
-  "move",
-]);
-
 const HIGH_RISK_SHELL_TAGS: ReadonlySet<string> = new Set([
   "PrivilegeOrDestructive",
   "OutboundWrite",
@@ -230,7 +221,6 @@ const resolveEffectiveNeedsApproval = (input: {
   readonly executor: ToolExecutor;
   readonly intent: ToolIntent;
   readonly context: ToolExecutionContext;
-  readonly hasWorkspacePermissions: boolean;
   readonly effectiveMode: WorkspacePermissionMode;
   readonly rememberedShellPatterns: ReadonlyArray<string>;
   readonly rememberedToolNames: ReadonlySet<string>;
@@ -239,22 +229,15 @@ const resolveEffectiveNeedsApproval = (input: {
     executor,
     intent,
     context,
-    hasWorkspacePermissions,
     effectiveMode,
     rememberedShellPatterns,
     rememberedToolNames,
   } = input;
-  let needsApproval = executor.requiresApproval(intent);
-  if (
-    !needsApproval &&
-    hasWorkspacePermissions &&
-    effectiveMode === "Ask" &&
-    context.independentVerificationTarget === undefined &&
-    context.executionEpisodeBinding?._tag !== "WorkEpisode" &&
-    ASK_MODE_APPROVAL_WRITE_TOOLS.has(intent.toolName)
-  ) {
-    needsApproval = true;
-  }
+  const needsApproval = executor.requiresApproval(intent);
+  // V3.1-D4: Align Ask mode with 02-system-design §3.1 — intra-workspace
+  // fs:write tools within ResponsibilityScope execute directly across both
+  // WorkEpisode and ConversationResponseEpisode; outbound/high-risk shell
+  // commands remain gated by ExecutableApproval.
   if (
     !needsApproval ||
     context.executableApproval !== undefined ||
@@ -431,7 +414,6 @@ export const resolveInvocationAuthority = (
       executor,
       intent,
       context,
-      hasWorkspacePermissions: Option.isSome(workspacePermissions),
       effectiveMode,
       rememberedShellPatterns,
       rememberedToolNames,

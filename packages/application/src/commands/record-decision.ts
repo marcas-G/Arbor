@@ -17,7 +17,10 @@ import type {
 } from "@arbor/ports";
 import { Effect, Option } from "effect";
 import { commandErr, commandOk } from "../command-result.js";
-import { deriveFormationIds } from "../formation-plan.js";
+import {
+  deriveFormationIds,
+  hasFormationInitialWork,
+} from "../formation-plan.js";
 import type { CommandHandler } from "../gateway.js";
 import {
   emitHumanIntervention,
@@ -178,10 +181,11 @@ export const makeRecordDecisionHandler = (
           proposalId: decided.value.record.proposalId,
           proposalRevision: decided.value.record.revision,
           expectedChildWorkspaceId: ids.workspaceId,
-          expectedInitialWorkId:
-            decided.value.record.proposal.initialWork === undefined
-              ? null
-              : ids.workId,
+          expectedInitialWorkId: hasFormationInitialWork(
+            decided.value.record.proposal,
+          )
+            ? ids.workId
+            : null,
           state: nextState,
           typedBlock: fact.decision === "Reject" ? "FormationRejected" : null,
           lastAttemptAt: null,

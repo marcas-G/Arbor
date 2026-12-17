@@ -277,7 +277,7 @@ describe("Arbor v3.0 Stage 2 — Live Planner -> Warm Executor Bridge E2E", () =
             },
           );
 
-          // Tick 1: Planner calls mem + dispatch_executor -> Warm Executor calls write -> pauses in Ask mode!
+          // Tick 1: Planner calls mem + dispatch_executor -> Warm Executor calls write (auto-allowed in Ask mode under V3.1-D4), reads back, and completes Planner reply!
           yield* daemon.daemon.conversationTick;
 
           const pendingApprovals = yield* sql.unsafe<{
@@ -287,45 +287,7 @@ describe("Arbor v3.0 Stage 2 — Live Planner -> Warm Executor Bridge E2E", () =
             "SELECT approval_id, revision FROM action_approvals WHERE workspace_id = ? AND route_kind = 'Executable' AND state = 'Pending'",
             [ROOT_WS],
           );
-          if (pendingApprovals.length !== 1) {
-            const entries = yield* sql.unsafe<{
-              readonly entry_kind: string;
-              readonly payload_json: string;
-            }>("SELECT entry_kind, payload_json FROM session_entries");
-            throw new Error(
-              `Expected 1 pending approval, got ${pendingApprovals.length}. entries=${entries.map((e) => `${e.entry_kind}:${e.payload_json}`).join(" | ")}`,
-            );
-          }
-          expect(pendingApprovals).toHaveLength(1);
-
-          // Approve the inline write action.
-          const pending = pendingApprovals[0];
-          if (pending === undefined)
-            throw new Error("missing pending approval");
-          const approveRes = yield* boundary.submission.submit(
-            HUMAN,
-            { _tag: "External", principal: HUMAN },
-            {
-              commandType: "ResolveExecutableApproval",
-              commandId: "cmd_01960000-0000-7000-8000-00000000e220",
-              projectId: PROJECT_ID,
-              actor: "user:local",
-              issuedAt: "2026-12-16T10:00:02.000Z",
-              payload: {
-                approvalId: pending.approval_id,
-                expectedRevision: pending.revision,
-                decision: "Approve",
-                reason: "Allow Warm Executor write",
-              },
-            },
-          );
-          expect(approveRes).toMatchObject({
-            ok: true,
-            body: { resolution: "Committed" },
-          });
-
-          // Tick 2: Resumes Warm Executor IN-PLACE on exact same warmEpoch -> writes file, reads back, completes Planner reply!
-          yield* daemon.daemon.conversationTick;
+          expect(pendingApprovals).toHaveLength(0);
         }),
         app,
       ),

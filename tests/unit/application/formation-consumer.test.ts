@@ -489,11 +489,12 @@ describe("approve consumer (D1)", () => {
     expect(result.workspaces).toBe(1);
   });
 
-  it("dispatches SubmitHumanMessage with workspace:<parentId> when proposal uses initialPrompt without initialWork", async () => {
+  it("auto-wraps initialPrompt into structured AssignWork when proposal omits initialWork (V3.1-D1)", async () => {
     const proposalWithPrompt = {
       ...minimalProposal(),
       initialWork: undefined,
       initialPrompt: "Implement the OAuth callback handler and add unit tests.",
+      requireVerification: true,
     };
     const snapshot = {
       ...admitFormationProposal({
@@ -578,43 +579,40 @@ describe("approve consumer (D1)", () => {
     const first = await Effect.runPromise(
       runFormationConsumer([event], dependencies, p6Project),
     );
-    expect(first).toEqual(["CreateChildWorkspace", "SubmitHumanMessage"]);
+    expect(first).toEqual(["CreateChildWorkspace", "AssignWork"]);
     expect(captured.map((c) => c.envelope.commandType)).toEqual([
       "CreateChildWorkspace",
-      "SubmitHumanMessage",
+      "AssignWork",
     ]);
 
-    const submitCall = captured[1];
-    expect(submitCall?.context._tag).toBe("System");
-    expect(submitCall?.context.principal).toBe(
-      `workspace:${String(p6RootWorkspace)}`,
-    );
-    expect(submitCall?.authority).toMatchObject({
-      _tag: "SubmitHumanMessageAuthority",
-      principal: `workspace:${String(p6RootWorkspace)}`,
-      submissionOrigin: "System",
-      senderWorkspaceId: p6RootWorkspace,
+    expect(captured[0]?.envelope.payload.workspacePolicy).toEqual({
+      requireVerification: true,
     });
-    expect(submitCall?.envelope.payload.bodyRef).toBe(
+    const assignCall = captured[1];
+    expect(assignCall?.context._tag).toBe("System");
+    expect(assignCall?.authority).toMatchObject({
+      _tag: "AssignWorkAuthority",
+    });
+    expect(assignCall?.envelope.payload.objective).toBe(
       "Implement the OAuth callback handler and add unit tests.",
     );
-    expect(String(submitCall?.envelope.payload.messageId)).toMatch(/^msg_/);
+    expect(String(assignCall?.envelope.payload.workId)).toMatch(/^wrk_/);
     expect(fulfillments.at(-1)).toMatchObject({
       state: "Applied",
-      expectedInitialWorkId: null,
+      expectedInitialWorkId: assignCall?.envelope.payload.workId,
     });
 
-    // Replay yields the exact same deterministic commandId and messageId
+    // Replay yields the exact same deterministic commandId and workId
     captured.length = 0;
     const second = await Effect.runPromise(
       runFormationConsumer([event], dependencies, p6Project),
     );
-    expect(second).toEqual(["CreateChildWorkspace", "SubmitHumanMessage"]);
+    expect(second).toEqual(["CreateChildWorkspace", "AssignWork"]);
     expect(captured[1]?.envelope.commandId).toBe(
-      submitCall?.envelope.commandId,
+      assignCall?.envelope.commandId,
     );
-    expect(captured[1]?.envelope.payload.messageId).toBe(
-      submitCall?.envelope.payload.messageId,
+    expect(captured[1]?.envelope.payload.workId).toBe(
+      assignCall?.envelope.payload.workId,
     );
   });
 });

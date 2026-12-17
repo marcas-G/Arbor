@@ -302,6 +302,33 @@ export const AgentLoopDriverLive = (
 
           const maxTurns = options.maxTurns ?? MAX_TURNS;
           let promotedOpenWork = false;
+          const deferredDeliverEntryKeys = new Set<string>();
+          let handledDeliveryAction = false;
+          const isInboxEpisodeRun =
+            executionEpisode(input.execution)?._tag === "InboxEpisode";
+          const deliveryHandlingTools = new Set([
+            "review_delivery",
+            "accept_result",
+            "merge_child",
+            "guide_child",
+            "cancel_child_work",
+          ]);
+          const consumeDeferredDeliverEntries = () =>
+            Effect.gen(function* () {
+              if (deferredDeliverEntryKeys.size === 0) return;
+              const keys = [...deferredDeliverEntryKeys];
+              yield* tx
+                .transact(
+                  Effect.forEach(
+                    keys,
+                    (entryKey) =>
+                      inbox.markConsumed(input.execution.workspaceId, entryKey),
+                    { discard: true },
+                  ),
+                )
+                .pipe(Effect.mapError(failure));
+              deferredDeliverEntryKeys.clear();
+            });
           const repeatedActionCounts = new Map<string, number>();
           let pendingRepeatWarning:
             | { readonly actionName: string; readonly count: number }
@@ -345,6 +372,12 @@ export const AgentLoopDriverLive = (
                   freshDrain: turn === 0,
                 },
               )) {
+                if (deferredDeliverEntryKeys.has(selected.entry.entryKey)) {
+                  continue;
+                }
+                const deferConsume =
+                  isInboxEpisodeRun &&
+                  resolveInboxEnvelopeKind(selected.entry) === "Deliver";
                 yield* inputPromotion
                   .promoteInbox({
                     workspaceId: input.execution.workspaceId,
@@ -352,8 +385,12 @@ export const AgentLoopDriverLive = (
                     targetSessionId: input.execution.sessionId,
                     delivery: selected.delivery,
                     fence: loopStepFence,
+                    ...(deferConsume ? { deferConsume: true } : {}),
                   })
                   .pipe(Effect.mapError(failure));
+                if (deferConsume) {
+                  deferredDeliverEntryKeys.add(selected.entry.entryKey);
+                }
               }
             }
             const modelDecision = yield* boundModelDecision.decide({
@@ -483,6 +520,15 @@ export const AgentLoopDriverLive = (
             ) {
               promotedOpenWork = true;
             }
+            if (
+              actionProgression.durableProgress &&
+              decodedOutput.toolInvocations.some((invocation) =>
+                deliveryHandlingTools.has(invocation.toolName),
+              )
+            ) {
+              handledDeliveryAction = true;
+              yield* consumeDeferredDeliverEntries();
+            }
             const observations = actionProgression.observations;
             const turnPurpose = preparedTurn.manifest.turnProfile?.purpose;
             const finalization = yield* completeAgentLoopStep({
@@ -499,6 +545,11 @@ export const AgentLoopDriverLive = (
               ...(turnPurpose === undefined ? {} : { turnPurpose }),
               ...(promotedOpenWork ? { hasActiveOpenWork: true } : {}),
               ...(progressedSinceBoundary ? { hasToolProgress: true } : {}),
+              ...(isInboxEpisodeRun &&
+              deferredDeliverEntryKeys.size > 0 &&
+              !handledDeliveryAction
+                ? { deliverInboxPending: true }
+                : {}),
               turn,
               maxTurns,
               ...(currentLoopStep === undefined ? {} : { currentLoopStep }),
@@ -512,6 +563,7 @@ export const AgentLoopDriverLive = (
                 : { qualificationProbe: options.qualificationProbe }),
             }).pipe(Effect.mapError(foldAgentLoopStepCompletionError));
             if (finalization._tag === "Settle") {
+              yield* consumeDeferredDeliverEntries();
               return commitSettlementProposal(finalization.settlement);
             }
           }

@@ -270,23 +270,43 @@ export const decodeMergeChildControl = (
 ): Effect.Effect<ControlToolInvocation, ControlToolDecodeError> =>
   Effect.gen(function* () {
     if (
-      !hasOnlyControlFields(object, ["childWorkspaceId", "allowOutOfScope"]) ||
-      typeof object.childWorkspaceId !== "string" ||
-      object.childWorkspaceId.length === 0 ||
+      !hasOnlyControlFields(object, [
+        "childWorkspaceRef",
+        "childWorkspaceId",
+        "allowOutOfScope",
+        "requireVerification",
+        "overrideUnverified",
+      ]) ||
+      (object.childWorkspaceRef !== undefined &&
+        (typeof object.childWorkspaceRef !== "string" ||
+          !object.childWorkspaceRef.startsWith("wref_") ||
+          object.childWorkspaceRef.length <= 5)) ||
+      (object.childWorkspaceId !== undefined &&
+        (typeof object.childWorkspaceId !== "string" ||
+          object.childWorkspaceId.length === 0)) ||
+      (object.childWorkspaceRef === undefined &&
+        object.childWorkspaceId === undefined) ||
       (object.allowOutOfScope !== undefined &&
-        typeof object.allowOutOfScope !== "boolean")
+        typeof object.allowOutOfScope !== "boolean") ||
+      (object.requireVerification !== undefined &&
+        typeof object.requireVerification !== "boolean") ||
+      (object.overrideUnverified !== undefined &&
+        typeof object.overrideUnverified !== "boolean")
     ) {
       return yield* invalidControlArguments(
         invocation.toolName,
-        "merge_child requires childWorkspaceId (ws_...) and optional boolean allowOutOfScope",
+        "merge_child requires childWorkspaceRef (wref_...) or childWorkspaceId (ws_...) and optional booleans allowOutOfScope, requireVerification, overrideUnverified",
       );
     }
-    const childWorkspaceId = parseControlField(
-      invocation.toolName,
-      parse(WorkspaceId),
-      object.childWorkspaceId,
-    );
-    if (childWorkspaceId === null) {
+    const childWorkspaceId =
+      object.childWorkspaceId === undefined
+        ? undefined
+        : parseControlField(
+            invocation.toolName,
+            parse(WorkspaceId),
+            object.childWorkspaceId,
+          );
+    if (object.childWorkspaceId !== undefined && childWorkspaceId === null) {
       return yield* invalidControlArguments(
         invocation.toolName,
         "merge_child childWorkspaceId is malformed",
@@ -296,10 +316,19 @@ export const decodeMergeChildControl = (
       invocation,
       action: {
         _tag: "MergeChild",
-        childWorkspaceId,
+        ...(typeof object.childWorkspaceRef === "string"
+          ? { childWorkspaceRef: object.childWorkspaceRef }
+          : {}),
+        ...(childWorkspaceId != null ? { childWorkspaceId } : {}),
         ...(object.allowOutOfScope === undefined
           ? {}
           : { allowOutOfScope: object.allowOutOfScope }),
+        ...(object.requireVerification === undefined
+          ? {}
+          : { requireVerification: object.requireVerification }),
+        ...(object.overrideUnverified === undefined
+          ? {}
+          : { overrideUnverified: object.overrideUnverified }),
       },
     };
   });

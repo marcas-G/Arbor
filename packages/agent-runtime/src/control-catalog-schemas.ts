@@ -413,12 +413,19 @@ export const PROPOSE_CHILD_WORKSPACE_SCHEMA = JSON.stringify({
       type: "string",
       minLength: 1,
       maxLength: 8192,
-      description: "Initial child directive (prefer over initialWork).",
+      description:
+        "Initial child mission directive (automatically wrapped into a structured initial Work contract when initialWork is omitted).",
+    },
+    requireVerification: {
+      type: "boolean",
+      description:
+        "Optional (default false): set true only for major/high-risk child workspaces that must pass independent child verification before parent merge.",
     },
     initialWork: {
       type: "object",
       additionalProperties: false,
-      description: "Optional legacy Work contract (prefer initialPrompt).",
+      description:
+        "Optional explicit structured Work contract with custom criteria (otherwise supply initialPrompt).",
       required: [
         "objective",
         "why",

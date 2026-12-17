@@ -29,6 +29,7 @@ import {
   type WorkspaceRepositoryService,
 } from "@arbor/ports";
 import { Effect, Option } from "effect";
+import type { SqlClient } from "effect/unstable/sql/SqlClient";
 import {
   disposeStagedMerge,
   promoteStagedMerge,
@@ -40,6 +41,7 @@ import {
   mergeThreeWayText,
   renderUnifiedDiff,
 } from "./text-diff-merge.js";
+import { syncMergedChildIsolationBaseline } from "./workspace-isolation-baseline-persist.js";
 
 export { disposeStagedMerge, promoteStagedMerge, stageThreeWayMergeConflict };
 
@@ -314,6 +316,7 @@ export const makeProductionWorkspaceIsolationMaterializer = (
 
 export const makeProductionChangesetMergePort = (deps: {
   readonly workspaces: Pick<WorkspaceRepositoryService, "findById">;
+  readonly sql?: SqlClient | undefined;
 }): ChangesetMergePort => ({
   applyChangeset: ({
     childWorkspaceId,
@@ -492,6 +495,13 @@ export const makeProductionChangesetMergePort = (deps: {
             writeAtomicBytes(parentTarget, childBytes, mode);
           }
         }
+        if (deps.sql !== undefined) {
+          yield* syncMergedChildIsolationBaseline({
+            child: childOpt.value,
+            headSnapshotRef: changeset.headSnapshotRef,
+            sql: deps.sql,
+          });
+        }
         return { _tag: "Merged" as const };
       }
 
@@ -620,6 +630,13 @@ export const makeProductionChangesetMergePort = (deps: {
         }
       }
 
+      if (deps.sql !== undefined) {
+        yield* syncMergedChildIsolationBaseline({
+          child: childOpt.value,
+          headSnapshotRef: changeset.headSnapshotRef,
+          sql: deps.sql,
+        });
+      }
       return { _tag: "Merged" as const };
     }),
 });

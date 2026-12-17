@@ -5,7 +5,7 @@ import {
 } from "../src/shell-risk-classifier.js";
 
 describe("shell risk classifier", () => {
-  it("auto-allows strictly read-only shell commands and gates build/test/mutating commands under Ask (Step 15 Q2-A)", () => {
+  it("auto-allows read-only and local build/test shell commands and gates mutating/redirection commands under Ask (V3.1-D4)", () => {
     for (const command of [
       "pwd",
       "ls -la",
@@ -42,6 +42,13 @@ describe("shell risk classifier", () => {
       "pytest -q",
       "vitest run test/foo.test.ts",
       "tsc --noEmit",
+    ]) {
+      const classified = classifyShellCommand(command, { mode: "Ask" });
+      expect(classified.decision, command).toBe("Allow");
+      expect(classified.riskTags, command).toContain("LocalBuildOrTest");
+    }
+
+    for (const command of [
       "git branch new-branch",
       "git branch -D old-branch",
       "git branch -m main master",
@@ -221,15 +228,15 @@ describe("shell risk classifier", () => {
     }
   });
 
-  it("R1.2a: classifies node --test as LocalBuildOrTest requiring approval in Ask and blocks eval/print/preload flags", () => {
+  it("R1.2a: classifies node --test as Allow+LocalBuildOrTest in Ask and blocks eval/print/preload flags", () => {
     const plainNodeTest = classifyShellCommand("node --test", { mode: "Ask" });
-    expect(plainNodeTest.decision).toBe("RequireApproval");
+    expect(plainNodeTest.decision).toBe("Allow");
     expect(plainNodeTest.riskTags).toContain("LocalBuildOrTest");
 
     const fileNodeTest = classifyShellCommand("node --test test/foo.test.js", {
       mode: "Ask",
     });
-    expect(fileNodeTest.decision).toBe("RequireApproval");
+    expect(fileNodeTest.decision).toBe("Allow");
     expect(fileNodeTest.riskTags).toContain("LocalBuildOrTest");
 
     for (const command of [

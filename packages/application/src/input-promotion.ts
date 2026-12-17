@@ -30,6 +30,10 @@ export interface PromoteInboxInput {
   readonly targetSessionId: SessionId;
   readonly delivery: "Steer" | "Queue";
   readonly fence: SessionWriteFence;
+  /** V3.1-D4: When true, promotes the Inbox entry into the Session without
+   * marking it consumed yet (used for Deliver envelopes in InboxEpisode until
+   * Parent handles the delivery or settles). */
+  readonly deferConsume?: boolean;
 }
 
 export type InputPromotionError =
@@ -213,7 +217,9 @@ const makeInputPromotionServiceLive = (
                   },
                   input.fence,
                 );
-                yield* inbox.markConsumed(input.workspaceId, input.entryKey);
+                if (input.deferConsume !== true) {
+                  yield* inbox.markConsumed(input.workspaceId, input.entryKey);
+                }
                 if (qualificationProbe !== undefined) {
                   yield* Effect.promise(() =>
                     qualificationProbe({

@@ -256,7 +256,10 @@ describe("Unified workspace conversation direct execution", () => {
             yield* daemon.daemon.conversationTick;
 
             const sql = yield* SqlClient;
-            // Ask mode pauses for inline ExecutableApproval on write, then approves and resumes the same episode.
+            // V3.1-D4: Ask mode auto-allows intra-workspace fs:write tools
+            // within ResponsibilityScope without pausing for inline approval,
+            // then OS Delivery Gate intercepts the mutated delivery and opens
+            // an independent workspace verification before releasing the reply.
             const pendingApprovals = yield* sql.unsafe<{
               approval_id: string;
               revision: number;
@@ -264,36 +267,8 @@ describe("Unified workspace conversation direct execution", () => {
               "SELECT approval_id, revision FROM action_approvals WHERE workspace_id = ? AND route_kind = 'Executable' AND state = 'Pending'",
               [ROOT_WS],
             );
-            expect(pendingApprovals).toHaveLength(1);
-            for (const [idx, pending] of pendingApprovals.entries()) {
-              const suffix = String(idx + 1).padStart(4, "0");
-              const approveRes = yield* boundary.submission.submit(
-                HUMAN,
-                { _tag: "External", principal: HUMAN },
-                {
-                  commandType: "ResolveExecutableApproval",
-                  commandId: `cmd_01950000-0000-7000-8000-00000000d2${suffix.slice(-2)}`,
-                  projectId: PROJECT_ID,
-                  actor: "user:local",
-                  issuedAt: "2026-12-10T00:00:02.000Z",
-                  payload: {
-                    approvalId: pending.approval_id,
-                    expectedRevision: pending.revision,
-                    decision: "Approve",
-                    reason: "Approved inline in conversation",
-                  },
-                },
-              );
-              expect(approveRes).toMatchObject({
-                ok: true,
-                body: { resolution: "Committed" },
-              });
-            }
+            expect(pendingApprovals).toHaveLength(0);
 
-            // Resume execution: Root writes unified-hello.txt, then OS Delivery
-            // Gate intercepts the mutated delivery and opens an independent
-            // workspace verification before releasing the final reply.
-            yield* daemon.daemon.conversationTick;
             yield* daemon.daemon.conversationTick;
 
             const gateVerifications = yield* sql.unsafe<{

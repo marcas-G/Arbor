@@ -9,6 +9,7 @@ import {
   deriveFormationIds,
   findOutOfScopeChildGlobs,
   formationPathOf,
+  hasFormationInitialWork,
   isChildWorkspaceProposal,
   isResponsibilityScopeWithinCeiling,
   newFormationProposalId,
@@ -564,6 +565,9 @@ export const proposeChildWorkspaceHandler = (
         ...(action.proposal.initialPrompt === undefined
           ? {}
           : { initialPrompt: action.proposal.initialPrompt }),
+        ...(action.proposal.requireVerification === undefined
+          ? {}
+          : { requireVerification: action.proposal.requireVerification }),
         ...(action.proposal.initialWork === undefined
           ? {}
           : { initialWork: action.proposal.initialWork }),
@@ -697,10 +701,9 @@ export const proposeChildWorkspaceHandler = (
               proposalId: record.proposalId,
               proposalRevision: record.revision,
               expectedChildWorkspaceId: formationIds.workspaceId,
-              expectedInitialWorkId:
-                record.proposal.initialWork === undefined
-                  ? null
-                  : formationIds.workId,
+              expectedInitialWorkId: hasFormationInitialWork(record.proposal)
+                ? formationIds.workId
+                : null,
               state: "AwaitingDecision",
               typedBlock: null,
               lastAttemptAt: null,

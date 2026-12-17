@@ -1,4 +1,7 @@
-import { deriveFormationIds } from "@arbor/application";
+import {
+  deriveFormationIds,
+  hasFormationInitialWork,
+} from "@arbor/application";
 import type { FormationProposalId, WorkspaceId } from "@arbor/domain";
 import type {
   FormationFulfillmentStoreError,
@@ -67,8 +70,9 @@ export const supersedePendingProposals = (
           proposalId: record.proposalId,
           proposalRevision: record.revision,
           expectedChildWorkspaceId: ids.workspaceId,
-          expectedInitialWorkId:
-            record.proposal.initialWork === undefined ? null : ids.workId,
+          expectedInitialWorkId: hasFormationInitialWork(record.proposal)
+            ? ids.workId
+            : null,
           state: "Blocked",
           typedBlock: "FormationSuperseded",
           lastAttemptAt: null,

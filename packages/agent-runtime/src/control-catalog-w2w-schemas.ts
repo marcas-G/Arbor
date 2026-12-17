@@ -144,17 +144,33 @@ export const MERGE_CHILD_SCHEMA = JSON.stringify({
   type: "object",
   additionalProperties: false,
   properties: {
+    childWorkspaceRef: {
+      type: "string",
+      pattern: "^wref_",
+      description:
+        "Preferred opaque wref_ scoped ref of the active direct child Workspace to merge into Parent (from list_workspaces/read_workspace).",
+    },
     childWorkspaceId: {
       type: "string",
       pattern: "^ws_",
-      description: "Direct child WorkspaceId (ws_...) to merge into Parent.",
+      description:
+        "Backward-compatible direct child WorkspaceId (ws_...) to merge into Parent when childWorkspaceRef is omitted.",
     },
     allowOutOfScope: {
       type: "boolean",
       description: "Optional: allow out-of-scope child changes.",
     },
+    requireVerification: {
+      type: "boolean",
+      description:
+        "Optional: require a canonical Independent Verification PASS matching the child's current changeset digest before merging.",
+    },
+    overrideUnverified: {
+      type: "boolean",
+      description:
+        "Optional: explicitly override a child verification requirement after human confirmation.",
+    },
   },
-  required: ["childWorkspaceId"],
 });
 
 export const ESCALATE_SCHEMA = JSON.stringify({
