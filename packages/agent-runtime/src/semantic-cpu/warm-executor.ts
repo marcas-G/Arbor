@@ -325,7 +325,7 @@ export const runSemanticExecutorStep = <EProvider>(input: {
       const stepPrompt: PortableInputItem = {
         _tag: "Message",
         role: "user",
-        text: `[MICRO-INSTRUCTION #${activeWarmState.stepCount + 1} (${request.mode})]\nGoal: ${request.goal}${scopeLine}${inputsLine}\nExecute this complete closed-loop chunk directly and return a concise factual summary when done.`,
+        text: `[MICRO-INSTRUCTION #${activeWarmState.stepCount + 1} (${request.mode})]\nGoal: ${request.goal}${scopeLine}${inputsLine}\nExecute this complete closed-loop chunk efficiently (batch independent reads/checks, omit verbose narration between tool calls, resolve routine errors in-place) and return a compact factual summary (<= 2500 chars) when done.`,
       };
       messages.push(stepPrompt);
       estimatedTokens += estimateItemTokens(stepPrompt);

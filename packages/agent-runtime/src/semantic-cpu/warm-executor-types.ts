@@ -63,6 +63,11 @@ export type ExecutorToolExecutionResult =
       readonly status: "Succeeded";
       readonly output: unknown;
       readonly kind?: string;
+      /** True when a shell process completed cleanly with a non-zero exit code
+       * (e.g. failing test run, grep no-match, merge conflict) so WarmMain
+       * preserves warm context instead of treating routine command exit codes
+       * as tool-failure churn. */
+      readonly commandExitNonZero?: boolean;
       readonly mutatedFile?: {
         readonly path: string;
         readonly contentHash: string;

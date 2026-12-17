@@ -135,10 +135,31 @@ export type SingleToolDispatchOutcome =
       readonly feedback: string;
     };
 
+const tryParseInlineJsonObject = (
+  raw: string,
+): Record<string, unknown> | null => {
+  const trimmed = raw.trim();
+  if (!trimmed.startsWith("{") || !trimmed.endsWith("}")) return null;
+  try {
+    const parsed: unknown = JSON.parse(trimmed);
+    if (
+      typeof parsed === "object" &&
+      parsed !== null &&
+      !Array.isArray(parsed)
+    ) {
+      return parsed as Record<string, unknown>;
+    }
+  } catch {
+    // Plain text output.
+  }
+  return null;
+};
+
 export const materializeToolResultItem = <EProvider>(input: {
   readonly call: WarmExecutorToolCall;
   readonly output: unknown;
   readonly kind: string;
+  readonly statusOverride?: "Succeeded" | "Failed";
   readonly deps: ExecuteSemanticStepDependencies<EProvider>;
   readonly blobRefs: WarmStepMutableTrackers["blobRefs"];
   readonly invalidationMarkers: ReadonlyArray<string>;
@@ -147,6 +168,7 @@ export const materializeToolResultItem = <EProvider>(input: {
   BlobStoreError | SemanticCpuStoreError | TransactionOperationalFailure
 > =>
   Effect.gen(function* () {
+    const resultStatus = input.statusOverride ?? ("Succeeded" as const);
     const rawText =
       typeof input.output === "string"
         ? input.output
@@ -158,19 +180,34 @@ export const materializeToolResultItem = <EProvider>(input: {
         : {};
 
     if (bytes.byteLength <= INLINE_MAX_BYTES) {
-      const payload =
-        input.invalidationMarkers.length > 0
-          ? JSON.stringify({ result: input.output, ...markers })
-          : typeof input.output === "string"
-            ? JSON.stringify({ text: input.output })
+      let payload: string;
+      if (typeof input.output === "string") {
+        const parsedObj = tryParseInlineJsonObject(rawText);
+        if (parsedObj !== null) {
+          // Avoid double-JSON-escaping structured tool observations (shell, read, grep, etc.).
+          payload =
+            input.invalidationMarkers.length > 0
+              ? JSON.stringify({ ...parsedObj, ...markers })
+              : rawText;
+        } else {
+          payload =
+            input.invalidationMarkers.length > 0
+              ? JSON.stringify({ result: input.output, ...markers })
+              : JSON.stringify({ text: input.output });
+        }
+      } else {
+        payload =
+          input.invalidationMarkers.length > 0
+            ? JSON.stringify({ result: input.output, ...markers })
             : rawText;
+      }
       return {
         kind: "Result" as const,
         item: {
           _tag: "ToolResult" as const,
           callRef: input.call.callRef,
           toolName: input.call.toolName,
-          status: "Succeeded" as const,
+          status: resultStatus,
           outputText: payload,
           observationRef: `exec:${input.call.callRef}`,
           artifactRefs: [],
@@ -212,13 +249,14 @@ export const materializeToolResultItem = <EProvider>(input: {
         _tag: "ToolResult" as const,
         callRef: input.call.callRef,
         toolName: input.call.toolName,
-        status: "Succeeded" as const,
+        status: resultStatus,
         outputText: JSON.stringify({
           _tag: "BlobRef",
           blobId,
           kind: input.kind,
           sizeBytes: bytes.byteLength,
           preview,
+          hint: "Inspect full payload via read_blob(blob_id, offset_bytes, max_bytes) or transform(operator, input='blob:<id>') instead of re-running the tool.",
           ...markers,
         }),
         observationRef: `exec:${input.call.callRef}`,
@@ -337,6 +375,21 @@ const handleExternalOutcome = <EProvider>(input: {
           invalidationMarkers.push(mut.invalidationMarker);
         }
       }
+    }
+
+    if (isAssertShell && outcome.commandExitNonZero === true) {
+      trackers.failedRetryCount += 1;
+      trackers.hasErrorChurn = true;
+      trackers.failedNotes.push("assert(shell_command) FAIL (non-zero exit)");
+      return yield* materializeToolResultItem({
+        call,
+        output: outcome.output,
+        kind: outcome.kind ?? "shell_output",
+        statusOverride: "Failed",
+        deps,
+        blobRefs: trackers.blobRefs,
+        invalidationMarkers,
+      });
     }
 
     if (outcome.verifiedFact !== undefined) {
