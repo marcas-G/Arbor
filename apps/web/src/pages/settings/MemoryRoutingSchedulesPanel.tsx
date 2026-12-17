@@ -18,26 +18,30 @@ import {
   saveProjectMemory,
 } from "../../api/batch4Platform.js";
 import { Button } from "../../components/Button.js";
+import { Icon } from "../../components/Icon.js";
 import { Input } from "../../components/ui/input.js";
 import { useI18n } from "../../i18n/I18nProvider.js";
 import { DreamingPolicySection } from "./DreamingPolicySection.js";
 
-const ROUTING_ROLES: ReadonlyArray<ModelRoutingRole> = [
+const PRIMARY_ROUTING_ROLES: ReadonlyArray<ModelRoutingRole> = [
   "Planner",
   "Executor",
+  "IndependentVerifier",
   "Dreaming",
+];
+
+const GRANULAR_ROUTING_ROLES: ReadonlyArray<ModelRoutingRole> = [
   "Planning",
   "Execution",
   "Subagent",
   "Compaction",
-  "IndependentVerifier",
 ];
 
 const ROLE_LABELS_ZH: Readonly<Record<ModelRoutingRole, string>> = {
-  Planner: "规划大脑 (Planner)",
-  Executor: "热缓存执行器 (Executor)",
-  Dreaming: "后台记忆整理 (Dreaming)",
-  Planning: "方案规划",
+  Planner: "主规划",
+  Executor: "主执行",
+  Dreaming: "记忆整理",
+  Planning: "方案草拟",
   Execution: "代码执行",
   Subagent: "只读子代理",
   Compaction: "上下文压缩",
@@ -45,11 +49,11 @@ const ROLE_LABELS_ZH: Readonly<Record<ModelRoutingRole, string>> = {
 };
 
 const ROLE_LABELS_EN: Readonly<Record<ModelRoutingRole, string>> = {
-  Planner: "Planner (Semantic-CPU)",
-  Executor: "Warm Executor (Semantic-CPU)",
-  Dreaming: "Background Dreaming",
-  Planning: "Planning",
-  Execution: "Execution",
+  Planner: "Primary planner",
+  Executor: "Primary executor",
+  Dreaming: "Memory consolidation",
+  Planning: "Plan drafting",
+  Execution: "Task execution",
   Subagent: "Read-only subagent",
   Compaction: "Context compaction",
   IndependentVerifier: "Independent verifier",
@@ -273,7 +277,7 @@ export function MemoryRoutingSchedulesPanel({
               </div>
             </div>
             <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
-              {ROUTING_ROLES.map((role) => (
+              {PRIMARY_ROUTING_ROLES.map((role) => (
                 <div
                   key={role}
                   className="flex items-center justify-between gap-3 rounded-lg border border-solid border-border/65 bg-surface-subtle/40 px-3 py-2 text-foreground"
@@ -306,6 +310,52 @@ export function MemoryRoutingSchedulesPanel({
                 </div>
               ))}
             </div>
+            <details className="group">
+              <summary className="inline-flex cursor-pointer list-none items-center gap-1 font-sans text-caption text-muted-foreground select-none hover:text-foreground [&::-webkit-details-marker]:hidden">
+                <Icon
+                  name="chevron"
+                  size={11}
+                  className="shrink-0 text-subtle transition-transform duration-150 ease-out motion-reduce:transition-none group-open:rotate-90"
+                />
+                <span>
+                  {isEn ? "Granular role overrides" : "更多细分角色覆盖"}
+                </span>
+              </summary>
+              <div className="mt-2.5 grid grid-cols-1 gap-2.5 md:grid-cols-2">
+                {GRANULAR_ROUTING_ROLES.map((role) => (
+                  <div
+                    key={role}
+                    className="flex items-center justify-between gap-3 rounded-lg border border-solid border-border/65 bg-surface-subtle/40 px-3 py-2 text-foreground"
+                  >
+                    <label
+                      htmlFor={`${idPrefix}-role-${role}`}
+                      className="font-sans text-small text-foreground"
+                    >
+                      {isEn ? ROLE_LABELS_EN[role] : ROLE_LABELS_ZH[role]}
+                    </label>
+                    <Input
+                      id={`${idPrefix}-role-${role}`}
+                      type="text"
+                      aria-label={`Model for ${role}`}
+                      placeholder={isEn ? "Follow default" : "跟随默认模型"}
+                      value={routing.roleBindings[role] ?? ""}
+                      onChange={(e) => {
+                        setRoutingSavedHint(false);
+                        setRouting((prev) => ({
+                          ...prev,
+                          roleBindings: {
+                            ...prev.roleBindings,
+                            [role]: e.target.value,
+                          },
+                        }));
+                      }}
+                      onBlur={() => void persistRouting(routing)}
+                      className="h-7 w-44 text-caption"
+                    />
+                  </div>
+                ))}
+              </div>
+            </details>
             {ollamaStatus !== null ? (
               <span className="text-caption text-muted-foreground">
                 {ollamaStatus}

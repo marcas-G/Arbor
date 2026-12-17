@@ -366,6 +366,7 @@ export function RootWorkbenchPage({
             projectId={route.projectId}
             hiddenOnMobile={isSplitMode ? mobilePane !== "conversation" : false}
             streamWorkspaceId={activeStreamWorkspaceId}
+            knownRootWorkspaceId={knownRootWorkspaceId}
             showSplitHeader={isSplitMode}
             onSelectWorkspace={(targetWsId) => {
               if (targetWsId === projectTreePresented?.root.workspaceId) {

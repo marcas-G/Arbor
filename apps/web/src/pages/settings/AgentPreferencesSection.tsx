@@ -389,7 +389,7 @@ export function AgentPreferencesSection({
         <div className="flex flex-wrap items-center gap-2 pt-0.5">
           <Button
             type="button"
-            variant="primary"
+            variant={canSaveInstructions ? "primary" : "secondary"}
             loading={savingInstructions}
             disabled={!canSaveInstructions}
             onClick={() => {

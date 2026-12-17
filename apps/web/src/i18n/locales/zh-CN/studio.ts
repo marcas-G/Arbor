@@ -54,8 +54,7 @@ export const studioZhCN: StudioMessages = {
   streamTranscript: "日志",
   streamBackToRoot: "返回主工作区",
   streamViewingChild: "子工作区 · {name}",
-  streamEmptyHint:
-    "提问以探索代码与方案，或描述目标，让 Arbor 在沙箱中推进并验证。",
+  streamEmptyHint: "提问探索代码，或直接描述你要实现的目标。",
   streamEmptyChildHint: "此子工作区暂无对话记录。",
   dockModelConfigure: "选择模型",
   modelSearchPlaceholder: "搜索已配置模型…",
@@ -116,8 +115,7 @@ export const studioZhCN: StudioMessages = {
   settingsNavExtensions: "MCP 与扩展",
   settingsNavAutomation: "记忆与自动化",
   settingsExtensionsDesc: "连接外部 MCP 服务、自动发现插件包与工具拦截钩子。",
-  settingsAutomationDesc:
-    "管理持久项目记忆、分角色模型指派、周期任务与基准评测。",
+  settingsAutomationDesc: "管理项目长期记忆、分角色模型指派与周期任务。",
   settingsProjectDirectory: "绑定目录",
   settingsProjectDirectoryTrustLabel: "目录扩展信任",
   settingsProjectDirectoryTrusted: "已信任",
@@ -236,8 +234,7 @@ export const studioZhCN: StudioMessages = {
   chatSearchNoMatch: "无匹配消息",
   chatSearchClose: "关闭搜索",
   inboxBackToChat: "返回对话",
-  inboxInlineHint:
-    "单个工作区的操作确认也会直接出现在对话底部；此处汇总全项目所有待处理事项。",
+  inboxInlineHint: "汇总全项目各工作区的待确认操作、验收与运行提醒。",
   inlineProposalBadge: "子工作区提案",
   inlineProposalApprove: "批准创建",
   inlineProposalReject: "拒绝",
@@ -406,7 +403,7 @@ export const studioZhCN: StudioMessages = {
   proposalFollowUpToggle: "追问 / 提意见",
   proposalFollowUpLabel: "向 Agent 追问或提修改意见",
   proposalFollowUpPlaceholder:
-    "直接追问原因，或输入修改意见让 Agent 重新生成待办（如：为什么要拆这个？/ 把 packages/ports 移出去重提）…",
+    "追问拆分原因，或说明调整要求（如：移除 packages/ports 后重提）…",
   proposalFollowUpSend: "发送给 Agent",
   proposalFollowUpSending: "发送中…",
   proposalFollowUpWaiting: "Agent 正在处理你的追问 / 修订意见…",
@@ -418,14 +415,13 @@ export const studioZhCN: StudioMessages = {
   batchProposalReviseAll: "整体提意见",
   batchProposalReviseLabel: "整体修改意见",
   batchProposalRevisePlaceholder:
-    "输入整体调整意见（如：合并相邻工作区、调整目录边界或重排拆分子域），Agent 将重新生成待办…",
+    "说明整体调整方向（如：合并相邻工作区、收窄目录边界）…",
   batchProposalReviseSend: "发送给 Agent",
   batchProposalReviseSent:
     "已发送整体修改意见给 Agent，当前待办保持开启并将在回复后更新。",
   clarificationAskFollowUp: "先追问一句",
   clarificationFollowUpLabel: "向 Agent 追问（无需先选定答案）",
-  clarificationFollowUpPlaceholder:
-    "对问题或选项影响有疑问？先问清楚，不会提交或关闭当前澄清卡片…",
+  clarificationFollowUpPlaceholder: "先向 Agent 确认疑问（当前问题保持开启）…",
   clarificationFollowUpSend: "发送追问",
   clarificationFollowUpSending: "发送中…",
   clarificationFollowUpSent: "已发送追问给 Agent，当前问题保持开启",
@@ -441,7 +437,7 @@ export const studioZhCN: StudioMessages = {
   memoryRetry: "重试",
   memoryIndexHeading: "长期记忆索引 (MEMORY.md)",
   memoryIndexHint:
-    "每次规划前自动注入前 200 行（上限 25 KiB），可直接编辑或交由后台自动整理。",
+    "规划前自动加载前 200 行（上限 25 KiB），可手动编辑或后台整理。",
   memoryIndexLinesMeta: "{lines} / 200 行 · {bytes} B",
   memoryIndexTruncatedBadge: "超出上限已截断",
   memoryIndexPlaceholder: "记录本工作区长期有效的架构约定、调试经验与主题索引…",
@@ -492,11 +488,15 @@ export const studioZhCN: StudioMessages = {
   cpuMemActionInvalidate: "作废草稿",
   cpuWaitExternalLabel: "静默等待外部结果",
   dreamingPolicyHeading: "后台自动记忆整理护栏",
-  dreamingPolicyDesc:
-    "仅在工作区长时间空闲、无执行且预算充足时，在后台轻量整理长期记忆。",
+  dreamingPolicyDesc: "仅在工作区空闲且预算充足时，于后台自动整理长期记忆。",
   dreamingPolicyEnabledLabel: "启用空闲自动整理记忆",
   dreamingPolicyIdleLabel: "最小空闲时长（分钟）",
   dreamingPolicyDailyCapLabel: "单工作区每日自动整理上限",
   dreamingPolicySaveCta: "保存整理策略",
   dreamingPolicySavedNotice: "已保存整理策略",
+  toolDisplayDispatchExecutor: "执行步骤",
+  toolDisplayMemoryRead: "读取记忆",
+  toolDisplayMem: "会话笔记",
+  toolDisplayWaitExternal: "等待外部结果",
+  toolDisplayProposeWorkspace: "提议子工作区",
 };

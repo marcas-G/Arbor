@@ -121,9 +121,9 @@ export const governanceEn: GovernanceMessages = {
     approvalDirectReject: "Reject Directly",
     approvalCorrectionLabel: "Correction instructions (sent to Agent to redo)",
     approvalCorrectionPlaceholder:
-      "Describe what to change (e.g. run only packages/domain unit tests instead of full suite). Submitting returns this action with your feedback so the Agent can re-propose.",
+      "e.g. Run only packages/domain unit tests instead of the full suite…",
     approvalCorrectionHint:
-      "Submitting rejects this action and passes your instructions to the Agent so it can adjust and re-propose.",
+      "Rejects this action and sends your feedback to the Agent to re-propose.",
     approvalCorrectionRequired:
       "Please enter correction instructions before submitting.",
     approvalRedoSubmit: "Send Correction & Redo",

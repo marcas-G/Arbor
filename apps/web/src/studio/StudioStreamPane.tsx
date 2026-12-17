@@ -63,6 +63,7 @@ export function StudioStreamPane({
   projectId,
   hiddenOnMobile,
   streamWorkspaceId,
+  knownRootWorkspaceId,
   showSplitHeader = false,
   onSelectWorkspace,
   onExitChildStream,
@@ -71,6 +72,7 @@ export function StudioStreamPane({
   readonly projectId: string;
   readonly hiddenOnMobile: boolean;
   readonly streamWorkspaceId: string | null;
+  readonly knownRootWorkspaceId?: string | undefined;
   readonly showSplitHeader?: boolean | undefined;
   readonly onSelectWorkspace?: ((workspaceId: string) => void) | undefined;
   readonly onExitChildStream: () => void;
@@ -102,12 +104,17 @@ export function StudioStreamPane({
   const activeNode = waitingForStreamNode
     ? undefined
     : (matchedStreamNode ?? rootWorkspace);
+  const earlyChatWorkspaceId =
+    activeNode?.workspaceId ??
+    (tree.isPending
+      ? (streamWorkspaceId ?? knownRootWorkspaceId ?? null)
+      : null);
   const subMode: "chat" | "transcript" =
-    subModeState.workspaceId === (activeNode?.workspaceId ?? null)
+    subModeState.workspaceId === earlyChatWorkspaceId
       ? subModeState.mode
       : "chat";
   const setSubMode = (mode: "chat" | "transcript"): void => {
-    setSubModeState({ workspaceId: activeNode?.workspaceId ?? null, mode });
+    setSubModeState({ workspaceId: earlyChatWorkspaceId, mode });
   };
   const isChildStream =
     activeNode !== undefined &&
@@ -297,7 +304,8 @@ export function StudioStreamPane({
         </header>
       ) : null}
 
-      {tree.isPending || waitingForStreamNode ? (
+      {(tree.isPending && earlyChatWorkspaceId === null) ||
+      (waitingForStreamNode && earlyChatWorkspaceId === null) ? (
         <div className="p-ui-3">
           <Empty>{t("views.workbench.preparingChat")}</Empty>
         </div>
@@ -310,13 +318,15 @@ export function StudioStreamPane({
             }}
           />
         </div>
-      ) : presented === null ||
-        presented === undefined ||
-        activeNode === undefined ? (
+      ) : earlyChatWorkspaceId === null ||
+        (!tree.isPending &&
+          (presented === null ||
+            presented === undefined ||
+            activeNode === undefined)) ? (
         <div className="p-ui-3">
           <Empty>{t("views.workbench.chatUnavailable")}</Empty>
         </div>
-      ) : subMode === "transcript" ? (
+      ) : subMode === "transcript" && activeNode !== undefined ? (
         <div className="arbor-thin-scroll flex min-h-0 flex-1 flex-col overflow-y-auto px-ui-4 py-ui-3 sm:px-6">
           <div className="mx-auto flex w-full max-w-[64rem] flex-col gap-3">
             {transcriptQuery.isPending ? (
@@ -352,12 +362,13 @@ export function StudioStreamPane({
       ) : (
         <ErrorBoundary
           variant="inline"
-          resetKey={`chat:${activeNode.workspaceId}`}
+          resetKey={`chat:${earlyChatWorkspaceId}`}
         >
           <ConversationTab
-            key={activeNode.workspaceId}
+            key={earlyChatWorkspaceId}
             projectId={projectId}
-            workspaceId={activeNode.workspaceId}
+            workspaceId={earlyChatWorkspaceId}
+            optimisticInteractive={activeNode === undefined && tree.isPending}
             flush
             dockLeadingToolbar={
               onOpenModelSettings !== undefined ? (
@@ -373,7 +384,7 @@ export function StudioStreamPane({
             dockTrailingToolbar={
               <PermissionModeSwitch
                 projectId={projectId}
-                workspaceId={activeNode.workspaceId}
+                workspaceId={earlyChatWorkspaceId}
                 variant="dropdown"
               />
             }

@@ -176,8 +176,8 @@ export function StudioModelSwitcher({
           aria-busy={switchingId !== null || undefined}
           className={
             isConfigured
-              ? "arbor-ui-ease inline-flex h-[30px] min-h-[30px] cursor-pointer items-center gap-1.5 rounded-lg border border-solid border-transparent bg-transparent px-2.5 py-0 font-sans text-small text-muted-foreground hover:bg-surface-subtle hover:text-foreground data-[state=open]:bg-surface-subtle data-[state=open]:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-              : "arbor-ui-ease inline-flex h-[30px] min-h-[30px] cursor-pointer items-center gap-1.5 rounded-lg border border-solid border-border/70 bg-surface-subtle/60 px-2.5 py-0 font-sans text-small font-medium text-foreground hover:border-border-strong hover:bg-surface-subtle data-[state=open]:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              ? "arbor-ui-ease inline-flex h-[30px] min-h-[30px] min-w-0 cursor-pointer items-center gap-1.5 rounded-lg border border-solid border-transparent bg-transparent px-2.5 py-0 font-sans text-small text-muted-foreground hover:bg-surface-subtle hover:text-foreground data-[state=open]:bg-surface-subtle data-[state=open]:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring max-sm:gap-1 max-sm:px-1.5"
+              : "arbor-ui-ease inline-flex h-[30px] min-h-[30px] min-w-0 cursor-pointer items-center gap-1.5 rounded-lg border border-solid border-border/70 bg-surface-subtle/60 px-2.5 py-0 font-sans text-small font-medium text-foreground hover:border-border-strong hover:bg-surface-subtle data-[state=open]:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring max-sm:gap-1 max-sm:px-1.5"
           }
         >
           <Icon
@@ -189,7 +189,7 @@ export function StudioModelSwitcher({
                 : "shrink-0 text-primary"
             }
           />
-          <span className="max-w-40 truncate">
+          <span className="max-w-40 truncate max-sm:max-w-[6.75rem]">
             {activeModelLabel ?? t("studio.dockModelConfigure")}
           </span>
           <Icon name="chevron-down" size={12} className="shrink-0 opacity-65" />

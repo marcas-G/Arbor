@@ -5,10 +5,10 @@ export const modelServicesZhCN: ModelServicesMessages = {
     label: "协议族",
     openaiResponses: "OpenAI Responses",
     openaiResponsesHint:
-      "首选原生 Responses 协议（支持 OpenAI、xAI Grok、火山方舟、Azure AI Foundry、vLLM）",
+      "支持 OpenAI、xAI Grok、火山方舟、Azure AI Foundry、vLLM",
     anthropicMessages: "Anthropic Messages",
     anthropicMessagesHint:
-      "原生 Anthropic Messages 协议（支持 Claude、DeepSeek、通义千问、智谱 GLM、Kimi、MiniMax、OpenRouter）",
+      "支持 Claude、DeepSeek、通义千问、智谱 GLM、Kimi、MiniMax、OpenRouter",
     googleGemini: "Google Gemini",
     googleGeminiHint: "Google Gemini 原生 generateContent 协议",
   },
@@ -60,7 +60,7 @@ export const modelServicesZhCN: ModelServicesMessages = {
   panel: {
     ariaLabel: "模型与外部服务",
     title: "模型与外部服务",
-    intro: "管理模型部署、轮换密钥、配置联网搜索，并查看外部数据流向。",
+    intro: "管理模型配置、API 密钥与可选联网搜索。",
     loadingStatus: "正在读取模型与服务状态…",
     unavailableNotice:
       "暂时无法连接本机服务，请确认 Arbor 守护进程正在运行后重试。",
@@ -82,8 +82,7 @@ export const modelServicesZhCN: ModelServicesMessages = {
     checkingDiagnostic: "正在测试连接…",
     checkSuccessBanner: "连通性诊断通过，模型响应正常。",
     checkFailedBanner: "连接测试未通过，请核对地址、模型名称或密钥。",
-    hotSwitchedBanner:
-      "已保存并热切换，将对下一轮新对话/执行生效（无需重启服务）。",
+    hotSwitchedBanner: "已保存并热切换，将对下一轮新对话/执行生效。",
     deploymentRemovedBanner: "已移除该模型配置。",
     formAddTitle: "添加模型",
     formEditTitle: "编辑模型与轮换密钥",

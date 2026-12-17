@@ -473,4 +473,9 @@ export interface StudioMessages {
   readonly dreamingPolicyDailyCapLabel: string;
   readonly dreamingPolicySaveCta: string;
   readonly dreamingPolicySavedNotice: string;
+  readonly toolDisplayDispatchExecutor: string;
+  readonly toolDisplayMemoryRead: string;
+  readonly toolDisplayMem: string;
+  readonly toolDisplayWaitExternal: string;
+  readonly toolDisplayProposeWorkspace: string;
 }

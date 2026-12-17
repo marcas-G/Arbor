@@ -5,10 +5,10 @@ export const modelServicesEn: ModelServicesMessages = {
     label: "Protocol Family",
     openaiResponses: "OpenAI Responses",
     openaiResponsesHint:
-      "Preferred native Responses API (OpenAI, xAI Grok, Volcengine Ark, Azure AI Foundry, vLLM)",
+      "OpenAI, xAI Grok, Volcengine Ark, Azure AI Foundry, vLLM",
     anthropicMessages: "Anthropic Messages",
     anthropicMessagesHint:
-      "Native Anthropic Messages API (Claude, DeepSeek, Qwen, Zhipu GLM, Kimi, MiniMax, OpenRouter)",
+      "Claude, DeepSeek, Qwen, Zhipu GLM, Kimi, MiniMax, OpenRouter",
     googleGemini: "Google Gemini",
     googleGeminiHint: "Native Google Gemini generateContent protocol",
   },
@@ -62,8 +62,7 @@ export const modelServicesEn: ModelServicesMessages = {
   panel: {
     ariaLabel: "Models & External Services",
     title: "Models & External Services",
-    intro:
-      "Manage model deployments, rotate API keys, configure optional web search, and review outbound data boundaries.",
+    intro: "Manage models, API keys, and optional web search.",
     loadingStatus: "Loading model and service status…",
     unavailableNotice:
       "Unable to reach the local service. Confirm Arbor is running and retry.",
@@ -86,8 +85,7 @@ export const modelServicesEn: ModelServicesMessages = {
     checkSuccessBanner: "Connection test passed.",
     checkFailedBanner:
       "Connection test failed. Check the endpoint, model name, or API key.",
-    hotSwitchedBanner:
-      "Saved and active for the next turn. No restart required.",
+    hotSwitchedBanner: "Saved. Active starting next turn.",
     deploymentRemovedBanner: "Model deployment removed.",
     formAddTitle: "Add Model",
     formEditTitle: "Edit Model & Rotate Key",

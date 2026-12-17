@@ -608,14 +608,17 @@ export function StudioTriageInbox({
                             </Button>
                           </div>
                         </div>
-                        <p className="m-0 text-small leading-relaxed text-foreground">
-                          {formatAttentionRowSummary(row, t, {
-                            workspaceName: wsName,
-                            isChildWorkspace: childWorkspaceIds.has(
-                              row.targetWorkspaceId,
-                            ),
-                          })}
-                        </p>
+                        {selfHeal === null ? (
+                          <p className="m-0 text-small leading-relaxed text-foreground">
+                            {formatAttentionRowSummary(row, t, {
+                              workspaceName: wsName,
+                              isChildWorkspace: childWorkspaceIds.has(
+                                row.targetWorkspaceId,
+                              ),
+                              humanizeSandboxSummary: true,
+                            })}
+                          </p>
+                        ) : null}
                         {isWorkEpisodeBlockedRow(row) ? (
                           <div className="flex flex-col gap-2">
                             <AttentionDiagnosticDetails row={row} />
@@ -634,6 +637,7 @@ export function StudioTriageInbox({
                         ) : null}
                         {selfHeal === null ? null : (
                           <SelfHealingBlockCard
+                            embedded
                             scenario={selfHeal}
                             projectId={projectId}
                             workspaceId={row.targetWorkspaceId}
@@ -647,6 +651,10 @@ export function StudioTriageInbox({
                         row.verificationId !== undefined &&
                         row.targetWorkRevision !== undefined ? (
                           <RetryVerificationForm
+                            embedded
+                            defaultSummary={t(
+                              "views.work.retryVerificationDefaultSummary",
+                            )}
                             actor={actor ?? ""}
                             projectId={projectId}
                             workId={row.workId}

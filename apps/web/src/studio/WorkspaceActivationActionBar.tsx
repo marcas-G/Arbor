@@ -23,6 +23,30 @@ export const BOILERPLATE_ACTIVATION_SUMMARY =
 export const BOILERPLATE_WORK_BLOCKED_SUMMARY =
   "Work is blocked by a terminal no-effect action denial.";
 
+function resolveConversationAttentionReasonLabel(
+  rawReason: string | undefined,
+  t: ReturnType<typeof useI18n>["t"],
+): string | null {
+  const code = rawReason?.trim();
+  if (code === undefined || code.length === 0) return null;
+  const provider = resolveEnumLabel(PROVIDER_FAILURE_CODE_MAP, code, t);
+  if (provider.known) return provider.label;
+  switch (code) {
+    case "DeterministicFailure":
+      return t("views.conversationTab.reasons.deterministicFailure");
+    case "RequestRejected":
+      return t("views.conversationTab.reasons.requestRejected");
+    case "ContextBlocked":
+      return t("views.conversationTab.reasons.contextBlocked");
+    case "ReconciliationRequired":
+      return t("views.conversationTab.reasons.reconciliationRequired");
+    case "RetryBudgetExhausted":
+      return t("views.conversationTab.reasons.retryBudgetExhausted");
+    default:
+      return null;
+  }
+}
+
 export function formatAttentionRowSummary(
   row: Pick<
     AttentionRow,
@@ -36,11 +60,15 @@ export function formatAttentionRowSummary(
   options?: {
     readonly workspaceName?: string | undefined;
     readonly isChildWorkspace?: boolean | undefined;
+    readonly humanizeSandboxSummary?: boolean | undefined;
   },
 ): string {
+  const trimmed = row.summaryRef.trim();
+  const rawSource: string = row.source;
+
   if (
     row.source === "WorkspaceResourceActivationPending" &&
-    row.summaryRef === BOILERPLATE_ACTIVATION_SUMMARY
+    trimmed === BOILERPLATE_ACTIVATION_SUMMARY
   ) {
     if (options?.isChildWorkspace === true && options.workspaceName) {
       return t("views.attentionPage.activationPendingSummaryChild", {
@@ -49,11 +77,12 @@ export function formatAttentionRowSummary(
     }
     return t("views.attentionPage.activationPendingSummaryRoot");
   }
+
   if (
     isWorkEpisodeBlockedRow(row) &&
-    (row.summaryRef.trim().length === 0 ||
-      row.summaryRef === BOILERPLATE_WORK_BLOCKED_SUMMARY ||
-      row.summaryRef.startsWith("Work is blocked by "))
+    (trimmed.length === 0 ||
+      trimmed === BOILERPLATE_WORK_BLOCKED_SUMMARY ||
+      trimmed.startsWith("Work is blocked by "))
   ) {
     const code = row.failureCode?.trim();
     if (code !== undefined && code.length > 0) {
@@ -72,18 +101,144 @@ export function formatAttentionRowSummary(
     }
     return t("views.attentionPage.workEpisodeBlockedSummary");
   }
-  if (row.source === "RuntimeSafetyEnvelope") {
-    const match =
-      /^execution (\S+) interrupted by runtime safety envelope \(RuntimeSafetyStop\)$/i.exec(
-        row.summaryRef.trim(),
-      );
-    if (match?.[1] !== undefined) {
-      const safetyTitle = t("views.attentionSource.RuntimeSafetyEnvelope");
-      if (safetyTitle !== "Runtime Safety Envelope") {
-        return `执行 ${match[1]} 因触发运行时安全边界（RuntimeSafetyStop）而中断。`;
-      }
+
+  if (
+    row.source === "RuntimeSafetyEnvelope" &&
+    /^execution \S+ interrupted by runtime safety envelope \(RuntimeSafetyStop\)$/i.test(
+      trimmed,
+    )
+  ) {
+    return t("views.attentionPage.summaries.runtimeSafetyEnvelope");
+  }
+
+  if (
+    (rawSource === "RecoveryEscalation" ||
+      rawSource === "ReconciliationEscalated") &&
+    /^unreconcilable side effect:\s*execution \S+ escalated/i.test(trimmed)
+  ) {
+    return t("views.attentionPage.summaries.reconciliationEscalated");
+  }
+
+  if (
+    row.source === "VerifierOrphan" &&
+    /^open verification \S+ has no active verifier execution/i.test(trimmed)
+  ) {
+    return t("views.attentionPage.summaries.verifierOrphan");
+  }
+
+  if (
+    row.source === "DependencyUnfulfillable" &&
+    /^dependency \S+ marked unfulfillable/i.test(trimmed)
+  ) {
+    return t("views.attentionPage.summaries.dependencyUnfulfillable");
+  }
+
+  if (
+    row.source === "Deadlock" &&
+    /^deadlock cycle \[.*\] awaits governance/i.test(trimmed)
+  ) {
+    return t("views.attentionPage.summaries.deadlock");
+  }
+
+  if (
+    rawSource === "VacantProducer" ||
+    rawSource === "WaitingOnVacantProducer"
+  ) {
+    if (/^dependency \S+ waits on vacant producer workspace/i.test(trimmed)) {
+      return t("views.attentionPage.summaries.vacantProducerBound");
+    }
+    if (/^An AnyProducer dependency is waiting/i.test(trimmed)) {
+      return t("views.attentionPage.summaries.vacantProducerAny");
     }
   }
+
+  if (
+    row.source === "AssignWorkTargetBindingFailure" &&
+    /^A committed AssignWork could not be proven/i.test(trimmed)
+  ) {
+    return t("views.attentionPage.summaries.assignWorkBindingFailure");
+  }
+
+  if (
+    rawSource === "SubmittedDecisionBindingFailure" &&
+    /^A Scheduler decision action could not be safely recovered/i.test(trimmed)
+  ) {
+    return t("views.attentionPage.summaries.submittedDecisionBindingFailure");
+  }
+
+  if (
+    row.source === "LegacyAdoptionEvidenceInsufficient" &&
+    /^Legacy action outcome cannot be proven/i.test(trimmed)
+  ) {
+    return t(
+      "views.attentionPage.summaries.legacyAdoptionEvidenceInsufficient",
+    );
+  }
+
+  if (row.source === "ProcessExecutionUnavailable") {
+    if (/^Process execution is disabled/i.test(trimmed)) {
+      return t("views.attentionPage.summaries.processExecutionDisabled");
+    }
+    if (/^No qualified Native OS process tuple is available/i.test(trimmed)) {
+      return t("views.attentionPage.summaries.nativeOsTupleUnavailable");
+    }
+  }
+
+  if (
+    row.source === "SandboxPolicyDecisionRequired" &&
+    /^A sandbox policy decision is required/i.test(trimmed)
+  ) {
+    return t("views.attentionPage.summaries.sandboxPolicyDecisionRequired");
+  }
+
+  if (options?.humanizeSandboxSummary === true) {
+    if (
+      row.source === "SandboxProviderUnavailable" &&
+      /^Required sandbox capabilities are unavailable/i.test(trimmed)
+    ) {
+      return t("views.attentionPage.summaries.sandboxProviderUnavailable");
+    }
+    if (
+      row.source === "SandboxRecoveryBindingFailure" &&
+      /^Sandbox recovery binding evidence is missing or invalid/i.test(trimmed)
+    ) {
+      return t("views.attentionPage.summaries.sandboxRecoveryBindingFailure");
+    }
+  }
+
+  if (
+    row.source === "TerminalProviderFailure" &&
+    /^The model provider could not complete this Work execution/i.test(trimmed)
+  ) {
+    return t("views.attentionPage.summaries.terminalProviderFailure");
+  }
+
+  if (
+    row.source === "TerminalProviderFailureIntegrity" &&
+    /^Arbor cannot safely verify a terminal provider-failure recovery record/i.test(
+      trimmed,
+    )
+  ) {
+    return t("views.attentionPage.summaries.terminalProviderFailureIntegrity");
+  }
+
+  if (row.source === "ConversationNeedsAttention") {
+    const match = /^Conversation response requires attention \(([^)]+)\)/i.exec(
+      trimmed,
+    );
+    if (match !== null || trimmed === "conversation-needs-attention") {
+      const reasonLabel = resolveConversationAttentionReasonLabel(
+        row.failureCode ?? match?.[1],
+        t,
+      );
+      return reasonLabel !== null
+        ? t("views.attentionPage.summaries.conversationNeedsAttentionReason", {
+            reason: reasonLabel,
+          })
+        : t("views.attentionPage.summaries.conversationNeedsAttentionGeneric");
+    }
+  }
+
   return row.summaryRef;
 }
 

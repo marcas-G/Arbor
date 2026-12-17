@@ -476,9 +476,9 @@ export function StudioSettingsModal({
               <button
                 type="button"
                 aria-label={t("shell.sheet.close")}
-                className="arbor-ui-ease absolute top-5 right-6 z-10 grid size-8 cursor-pointer place-items-center rounded-lg border border-solid border-border/75 bg-card text-subtle hover:border-border-strong hover:bg-surface-subtle hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
+                className="arbor-ui-ease absolute top-4 right-4 z-10 grid size-7.5 cursor-pointer place-items-center rounded-md border border-solid border-border/55 bg-card/85 text-subtle hover:border-border-strong hover:bg-surface-subtle hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
               >
-                <Icon name="close" size={14} />
+                <Icon name="close" size={13} />
               </button>
             </DialogClose>
 

@@ -7,6 +7,7 @@ import { Badge } from "../components/Badge.js";
 import { Button } from "../components/Button.js";
 import { Icon } from "../components/Icon.js";
 import { useI18n } from "../i18n/I18nProvider.js";
+import type { TranslateFn } from "../i18n/types.js";
 import { cn } from "../lib/utils.js";
 import {
   resolveProposalDetailsFromTool,
@@ -25,13 +26,33 @@ function formatTraceDuration(ms: number | undefined): string | null {
   return seconds >= 10 ? `${Math.round(seconds)}s` : `${seconds.toFixed(1)}s`;
 }
 
+export function formatToolDisplayName(
+  toolName: string,
+  t: TranslateFn,
+): string {
+  switch (toolName) {
+    case "dispatch_executor":
+      return t("studio.toolDisplayDispatchExecutor");
+    case "workspace_memory_read":
+      return t("studio.toolDisplayMemoryRead");
+    case "mem":
+      return t("studio.toolDisplayMem");
+    case "wait_external":
+      return t("studio.toolDisplayWaitExternal");
+    default:
+      return toolName;
+  }
+}
+
 function summarizeToolNames(
   events: ReadonlyArray<InlineToolEventSummary>,
+  t: TranslateFn,
 ): string {
   const unique: string[] = [];
   for (const event of events) {
-    if (!unique.includes(event.toolName)) {
-      unique.push(event.toolName);
+    const label = formatToolDisplayName(event.toolName, t);
+    if (!unique.includes(label)) {
+      unique.push(label);
     }
   }
   if (unique.length <= 3) {
@@ -187,7 +208,7 @@ function ToolEntriesList({
                   />
                   <span className="shrink-0 font-medium text-foreground/90">
                     {t("studio.toolActivityGroupSummary", {
-                      name: entry.toolName,
+                      name: formatToolDisplayName(entry.toolName, t),
                       count: entry.items.length,
                     })}
                   </span>
@@ -199,7 +220,7 @@ function ToolEntriesList({
                   <Icon
                     name="chevron"
                     size={10}
-                    className="shrink-0 text-subtle transition-transform group-open/toolgroup:rotate-90"
+                    className="shrink-0 text-subtle transition-transform duration-150 ease-out motion-reduce:transition-none group-open/toolgroup:rotate-90"
                   />
                 </span>
                 {groupDur !== null ? (
@@ -218,7 +239,7 @@ function ToolEntriesList({
                       className="flex items-center justify-between gap-2 px-1 py-0.5 font-mono text-caption text-muted-foreground"
                     >
                       <span className="truncate">
-                        {subSummary ?? sub.toolName}
+                        {subSummary ?? formatToolDisplayName(sub.toolName, t)}
                       </span>
                       {subDur !== null ? (
                         <span className="shrink-0 text-subtle tabular-nums">
@@ -258,7 +279,7 @@ function ToolEntriesList({
                 <span className="inline-flex min-w-0 items-center gap-1.5">
                   <ToolStatusIcon status={event.status} />
                   <span className="shrink-0 font-medium text-foreground/90">
-                    {event.toolName}
+                    {formatToolDisplayName(event.toolName, t)}
                   </span>
                   {headerSummary ? (
                     <span className="truncate font-sans text-muted-foreground">
@@ -275,7 +296,7 @@ function ToolEntriesList({
                   <Icon
                     name="chevron"
                     size={10}
-                    className="shrink-0 text-subtle transition-transform group-open/tool:rotate-90"
+                    className="shrink-0 text-subtle transition-transform duration-150 ease-out motion-reduce:transition-none group-open/tool:rotate-90"
                   />
                 </span>
                 {dur !== null ? (
@@ -300,7 +321,7 @@ function ToolEntriesList({
             <span className="inline-flex min-w-0 items-center gap-1.5">
               <ToolStatusIcon status={event.status} />
               <span className="shrink-0 font-medium text-foreground/90">
-                {event.toolName}
+                {formatToolDisplayName(event.toolName, t)}
               </span>
               {headerSummary ? (
                 <span className="truncate font-sans text-muted-foreground">
@@ -444,13 +465,13 @@ export function InlineToolActivityCard({
 
   const toolHeadline =
     runningTool !== undefined
-      ? `${t("studio.toolActivityRunningCall", { name: runningTool.toolName })}${!expanded && runningSummary ? ` · ${runningSummary}` : ""}`
+      ? `${t("studio.toolActivityRunningCall", { name: formatToolDisplayName(runningTool.toolName, t) })}${!expanded && runningSummary ? ` · ${runningSummary}` : ""}`
       : singleTool !== undefined
-        ? `${t("studio.toolActivitySingleCall", { name: singleTool.toolName })}${!expanded && singleSummary ? ` · ${singleSummary}` : ""}`
+        ? `${t("studio.toolActivitySingleCall", { name: formatToolDisplayName(singleTool.toolName, t) })}${!expanded && singleSummary ? ` · ${singleSummary}` : ""}`
         : hasTools
           ? t("studio.toolActivityCalls", {
               count: toolEvents.length,
-              names: summarizeToolNames(toolEvents),
+              names: summarizeToolNames(toolEvents, t),
             })
           : null;
 
@@ -511,7 +532,7 @@ export function InlineToolActivityCard({
           name="chevron"
           size={11}
           className={cn(
-            "shrink-0 text-subtle transition-transform",
+            "shrink-0 text-subtle transition-transform duration-150 ease-out motion-reduce:transition-none",
             expanded ? "rotate-90" : "",
           )}
         />

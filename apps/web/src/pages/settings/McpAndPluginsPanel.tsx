@@ -21,12 +21,21 @@ import { Select } from "../../components/ui/select.js";
 import { useI18n } from "../../i18n/I18nProvider.js";
 
 const HOOK_EVENT_LABELS_ZH: Readonly<Record<LifecycleHookEvent, string>> = {
-  UserPromptSubmit: "提交提问前 (UserPromptSubmit)",
-  PreToolUse: "调用工具前 (PreToolUse)",
-  PostToolUse: "调用工具后 (PostToolUse)",
-  PreCompact: "压缩上下文前 (PreCompact)",
-  PreClaimCompletion: "声明完成前 (PreClaimCompletion)",
-  OnStop: "会话停止时 (OnStop)",
+  UserPromptSubmit: "提交消息前",
+  PreToolUse: "调用工具前",
+  PostToolUse: "调用工具后",
+  PreCompact: "压缩上下文前",
+  PreClaimCompletion: "声明完成前",
+  OnStop: "会话停止时",
+};
+
+const HOOK_EVENT_LABELS_EN: Readonly<Record<LifecycleHookEvent, string>> = {
+  UserPromptSubmit: "Before prompt submit",
+  PreToolUse: "Before tool call",
+  PostToolUse: "After tool call",
+  PreCompact: "Before context compact",
+  PreClaimCompletion: "Before completion claim",
+  OnStop: "On session stop",
 };
 
 const HOOK_EVENTS: ReadonlyArray<LifecycleHookEvent> = [
@@ -78,7 +87,7 @@ export function McpAndPluginsPanel({
 
   const hookEventOptions = HOOK_EVENTS.map((ev) => ({
     value: ev,
-    label: isEn ? ev : HOOK_EVENT_LABELS_ZH[ev],
+    label: isEn ? HOOK_EVENT_LABELS_EN[ev] : HOOK_EVENT_LABELS_ZH[ev],
   }));
 
   useEffect(() => {

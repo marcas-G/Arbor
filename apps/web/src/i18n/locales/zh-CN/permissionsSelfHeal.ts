@@ -71,11 +71,9 @@ export const permissionsSelfHealZhCN: PermissionsSelfHealMessages = {
     approveOnce: "批准本次",
     alwaysAllowWorkspace: "本工作区记住此类操作",
     rejectWithFeedback: "纠正并重做 / 拒绝",
-    feedbackLabel: "纠正说明（可选，提交后将传给 Agent 调整并重新生成待办）",
-    feedbackPlaceholder:
-      "例如：只跑 packages/domain 单测，不要跑全量；留空则直接拒绝本次操作",
-    feedbackShortcutHint:
-      "提交后将退回本次操作，并把你的修改意见传给 Agent 调整方案（Ctrl/Cmd + Enter 快捷发送）",
+    feedbackLabel: "纠正说明（可选）",
+    feedbackPlaceholder: "例如：只跑 packages/domain 单测；留空则直接拒绝…",
+    feedbackShortcutHint: "退回本次操作并按意见调整 · Ctrl/Cmd + Enter 发送",
     confirmReject: "退回并发送给 Agent",
     cancelReject: "取消",
   },
@@ -110,7 +108,7 @@ export const permissionsSelfHealZhCN: PermissionsSelfHealMessages = {
       title: "Linux 物理隔离沙箱未就绪",
       badge: "环境阻断",
       description:
-        "Arbor 默认要求合格的 Linux 隔离沙箱执行命令与修改文件，不会静默降级为无隔离本机运行。请按以下清单完成环境初始化：",
+        "执行命令与修改文件需要合格的 Linux 隔离沙箱（不会降级为无隔离运行），请检查以下项目：",
       checkBwrap:
         "确认本机已安装 bubblewrap（bwrap）并支持非特权 User / Network / PID 命名空间",
       checkUserns:
@@ -130,21 +128,19 @@ export const permissionsSelfHealZhCN: PermissionsSelfHealMessages = {
       title: "外部副作用结果未确认",
       badge: "需要人工对账",
       description:
-        "上一次命令或外部写入在收到明确回执前中断。为严防重复提交、重复发包或破坏外部状态，Arbor 已挂起自动推进，请你核对外部实际状态后三选一：",
+        "上次外部操作在收到确认前中断。为避免重复产生副作用，请核对实际状态后选择：",
       actionSummaryLabel: "中断前的动作记录",
       choiceLegend: "选择对账结论",
       choiceConfirmedDone: "确认外部已完成，跳过重放继续后续步骤",
-      choiceConfirmedDoneDesc:
-        "你已核实外部操作实际成功，告知 Arbor 视为已完成、切勿重复执行该动作。",
+      choiceConfirmedDoneDesc: "外部操作已生效，跳过重放并继续后续步骤。",
       choiceConfirmedDoneGuidance:
         "人工对账确认：上一次未决外部动作已实际生效，请勿重复执行该动作，直接基于已完成状态继续后续步骤。",
       choiceAbandon: "放弃该未决动作并调整方案",
-      choiceAbandonDesc: "不再尝试该外部动作，改用其他安全方式或暂停相关步骤。",
+      choiceAbandonDesc: "不再执行该动作，改用其他方式处理。",
       choiceAbandonGuidance:
         "人工对账决定：放弃上一次未确认结果的动作，不再重试该操作，请改用安全替代方案或等待进一步指示。",
       choiceRerun: "确认外部未生效，允许安全重新执行",
-      choiceRerunDesc:
-        "你已核实外部没有任何变更落地，明确允许 Arbor 重新执行该步骤。",
+      choiceRerunDesc: "外部未产生变更，允许重新执行该步骤。",
       choiceRerunGuidance:
         "人工对账确认：上一次中断动作未在外部产生任何实际变更，允许安全重新执行该步骤。",
       submitReconciliation: "提交对账决定",
@@ -154,7 +150,7 @@ export const permissionsSelfHealZhCN: PermissionsSelfHealMessages = {
       title: "模型提供方连接或调用受阻",
       badge: "模型服务阻断",
       description:
-        "当前工作因模型凭据失效、配额耗尽、协议不兼容或连续网络故障而暂停。调度器会保持阻断状态直到配置更新并由你显式恢复。",
+        "因模型鉴权、配额、协议或网络故障，当前工作已暂停；更新配置后可手动恢复推进。",
       openModelSettings: "前往模型与服务设置",
       steerResumeButton: "纠偏并恢复推进",
       steerSheetTitle: "纠偏并恢复推进",
@@ -165,9 +161,9 @@ export const permissionsSelfHealZhCN: PermissionsSelfHealMessages = {
       projectTitle: "旧项目目录处于只读保护态",
       badge: "只读封存",
       workDescription:
-        "该历史工作缺少完整的归属或恢复证据，已永久封存为只读审计记录，严禁在原记录上继续任何外部副作用。你可以基于原目标发起全新替代任务。",
+        "该历史工作缺少完整恢复凭据，已封存为只读审计记录。可基于原目标发起替代任务。",
       projectDescription:
-        "该旧项目缺少最初目录来源证明，默认保持只读且不自动恢复旧目录写入权限。你可以选择本机真实目录建立新项目绑定以继续开发。",
+        "该旧项目缺少原目录来源凭据，默认保持只读。请选择本机目录新建绑定项目。",
       originalObjectiveLabel: "原工作目标",
       startReplacementButton: "基于原目标发起替代任务",
       replacementSheetTitle: "发起替代任务",

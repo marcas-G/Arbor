@@ -55,7 +55,7 @@ export const studioEn: StudioMessages = {
   streamBackToRoot: "Back to Main",
   streamViewingChild: "Child · {name}",
   streamEmptyHint:
-    "Ask about the codebase, or describe a goal for Arbor to build and verify in an isolated sandbox.",
+    "Ask about the codebase, or describe what you want to build.",
   streamEmptyChildHint: "No messages in this child workspace yet.",
   dockModelConfigure: "Select model",
   modelSearchPlaceholder: "Search configured models…",
@@ -120,7 +120,7 @@ export const studioEn: StudioMessages = {
   settingsExtensionsDesc:
     "Connect MCP servers, discover plugin bundles, and configure lifecycle hooks.",
   settingsAutomationDesc:
-    "Manage project memory, role-based model routing, schedules, and benchmarks.",
+    "Manage project memory, role-based model routing, and scheduled jobs.",
   settingsProjectDirectory: "Directory",
   settingsProjectDirectoryTrustLabel: "Workspace customization trust",
   settingsProjectDirectoryTrusted: "Trusted",
@@ -240,7 +240,7 @@ export const studioEn: StudioMessages = {
   chatSearchClose: "Close search",
   inboxBackToChat: "Back to chat",
   inboxInlineHint:
-    "Single-workspace approvals also appear directly above the chat input; this view aggregates pending items across all workspaces.",
+    "Approvals, acceptances, and runtime alerts across all workspaces.",
   inlineProposalBadge: "Workspace proposal",
   inlineProposalApprove: "Approve",
   inlineProposalReject: "Reject",
@@ -438,7 +438,7 @@ export const studioEn: StudioMessages = {
   clarificationAskFollowUp: "Ask a Follow-up First",
   clarificationFollowUpLabel: "Ask Agent a follow-up (no answers required yet)",
   clarificationFollowUpPlaceholder:
-    "Unsure about an option or trade-off? Ask first without closing this clarification card…",
+    "Ask a clarifying question without closing this card…",
   clarificationFollowUpSend: "Send Follow-up",
   clarificationFollowUpSending: "Sending…",
   clarificationFollowUpSent:
@@ -456,7 +456,7 @@ export const studioEn: StudioMessages = {
   memoryRetry: "Retry",
   memoryIndexHeading: "Long-Term Memory Index (MEMORY.md)",
   memoryIndexHint:
-    "First 200 lines (up to 25 KiB) are injected before planning. Edit directly or let background consolidation update it.",
+    "Loads the first 200 lines (up to 25 KiB) before planning. Edit manually or consolidate in background.",
   memoryIndexLinesMeta: "{lines} / 200 lines · {bytes} B",
   memoryIndexTruncatedBadge: "Truncated at limit",
   memoryIndexPlaceholder:
@@ -510,10 +510,15 @@ export const studioEn: StudioMessages = {
   cpuWaitExternalLabel: "Waiting for external result",
   dreamingPolicyHeading: "Background Consolidation Guardrails",
   dreamingPolicyDesc:
-    "Runs lightweight long-term memory consolidation only when a workspace is idle with healthy FinOps budget.",
+    "Consolidates long-term memory in the background when the workspace is idle and within budget.",
   dreamingPolicyEnabledLabel: "Enable automatic idle consolidation",
   dreamingPolicyIdleLabel: "Minimum idle minutes",
   dreamingPolicyDailyCapLabel: "Max daily auto runs per workspace",
   dreamingPolicySaveCta: "Save Policy",
   dreamingPolicySavedNotice: "Policy saved",
+  toolDisplayDispatchExecutor: "executor",
+  toolDisplayMemoryRead: "read memory",
+  toolDisplayMem: "notes",
+  toolDisplayWaitExternal: "wait",
+  toolDisplayProposeWorkspace: "propose workspace",
 };

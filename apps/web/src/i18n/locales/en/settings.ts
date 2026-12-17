@@ -37,11 +37,11 @@ export const settingsEn: SettingsMessages = {
     cardTitle: "Customize appearance, language, and workbench layout.",
     themeLegend: "Theme",
     themeSystem: "System",
-    themeSystemDesc: "Match your operating system appearance automatically",
+    themeSystemDesc: "Match system light or dark setting",
     themeLight: "Light",
-    themeLightDesc: "Crisp neutral light surfaces with classic cobalt accents",
+    themeLightDesc: "Always use light appearance",
     themeDark: "Dark",
-    themeDarkDesc: "Deep obsidian dark surfaces with refined sapphire accents",
+    themeDarkDesc: "Always use dark appearance",
     languageLegend: "Language",
     languageZhCN: "简体中文",
     languageZhCNDesc: "界面与状态说明使用简体中文",
@@ -58,7 +58,7 @@ export const settingsEn: SettingsMessages = {
     responseLanguageTitle: "Agent Response Language",
     responseLanguageAriaLabel: "Agent Response Language",
     responseLanguageHelper:
-      "Applies automatically to Root and all Child Workspaces (L1/L2/L3), proposals, delegated work, subagents, verifier, and compaction summaries — including existing workspaces on their next turn.",
+      "Applies across all workspaces, subagents, verification, and summaries starting next turn.",
     modeFollowUi: "Follow UI",
     modeZhCN: "Always Chinese",
     modeEn: "Always English",
@@ -69,9 +69,9 @@ export const settingsEn: SettingsMessages = {
     effectiveFollowInput: "Match input",
     globalInstructionsTitle: "Global Agent Instructions",
     globalInstructionsPlaceholder:
-      "e.g. Lead with concise conclusions and verification steps; list affected files before editing.",
+      "e.g. Lead with conclusions and verification steps; list affected files first…",
     globalInstructionsHint:
-      "Injected as a soft preference (A5) across all workspaces and subagents without overriding security or sandbox constraints. Takes effect on the next turn.",
+      "Shared across all workspaces within sandbox and permission limits. Takes effect next turn.",
     charCount: "{count} / {max}",
     charLimitExceeded:
       "Exceeds the {max}-character limit. Shorten before saving.",
