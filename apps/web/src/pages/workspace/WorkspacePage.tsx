@@ -221,6 +221,7 @@ function WorkspaceHeader({
                 projectId={projectId}
                 workspaceId={workspaceId}
                 detail={detail.data}
+                disabled={treeNode?.status === "retired"}
               />
               <TechnicalIdChip
                 id={workspaceId}
@@ -292,6 +293,10 @@ function OverviewTab({
     detail.data?.currentWork?.activeExecution?.executionId ??
     detail.data?.executionSummary?.executionId;
   const selfHealScenario = deriveWorkspaceSelfHealingScenario(detail.data);
+  const rootWorkspaceId = Array.isArray(tree.data?.nodes)
+    ? tree.data.nodes.find((node) => node.parentWorkspaceId === null)
+        ?.workspaceId
+    : undefined;
   return (
     <div className={cn("arbor-view-stack", "flex flex-col gap-ui-3")}>
       {selfHealScenario === null ? null : (
@@ -299,6 +304,7 @@ function OverviewTab({
           scenario={selfHealScenario}
           projectId={projectId}
           workspaceId={workspaceId}
+          rootWorkspaceId={rootWorkspaceId}
         />
       )}
       {detail.isPending ? (

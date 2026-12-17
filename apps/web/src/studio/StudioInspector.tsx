@@ -35,12 +35,16 @@ export function StudioInspector({
   projectId,
   node,
   nodes,
+  controlledTab,
+  onTabChange,
   onClose,
   inSheet = false,
 }: {
   readonly projectId: string;
   readonly node: TreeViewNode | undefined;
   readonly nodes?: ReadonlyArray<TreeViewNode> | undefined;
+  readonly controlledTab?: StudioInspectorTab | undefined;
+  readonly onTabChange?: ((next: StudioInspectorTab) => void) | undefined;
   readonly onClose: () => void;
   readonly inSheet?: boolean | undefined;
 }) {
@@ -49,8 +53,10 @@ export function StudioInspector({
   const studio = useStudio();
   const queryClient = useQueryClient();
   const [localTab, setLocalTab] = useState<StudioInspectorTab>("diff");
-  const tab = studio.hasProvider ? studio.inspectorTab : localTab;
-  const setTab = studio.hasProvider ? studio.setInspectorTab : setLocalTab;
+  const tab =
+    controlledTab ?? (studio.hasProvider ? studio.inspectorTab : localTab);
+  const setTab =
+    onTabChange ?? (studio.hasProvider ? studio.setInspectorTab : setLocalTab);
   const [acceptOpenForKey, setAcceptOpenForKey] = useState<string | null>(null);
 
   useEffect(() => {
@@ -86,6 +92,9 @@ export function StudioInspector({
           (candidate) => candidate.workspaceId === node.parentWorkspaceId,
         )?.name
       : undefined;
+  const rootWorkspaceId = nodes?.find(
+    (candidate) => candidate.parentWorkspaceId === null,
+  )?.workspaceId;
 
   const diffSendToChat = useCommandSubmission({
     actor: actor ?? "",
@@ -406,12 +415,15 @@ export function StudioInspector({
               key={node.workspaceId}
               workspaceId={node.workspaceId}
               token={token}
+              disabled={node.status === "retired"}
               compact
             />
           ) : activeTab === "responsibility" ? (
             <StudioOverviewTab
               projectId={projectId}
               workspaceId={node.workspaceId}
+              rootWorkspaceId={rootWorkspaceId}
+              isRetired={node.status === "retired"}
               detail={detail.data}
               detailPending={detail.isPending}
               detailError={

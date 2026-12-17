@@ -430,6 +430,11 @@ export const mutateHostModelsConfig = async (
         if (payload.action === "upsert" || payload.action === "set-default") {
           if (payload.action === "upsert" && payload.setAsDefault) {
             recordBootModelName(payload.model);
+          } else if (
+            payload.action === "set-default" &&
+            payload.deployment?.model !== undefined
+          ) {
+            recordBootModelName(payload.deployment.model);
           }
           notifyModelConfigured();
         }

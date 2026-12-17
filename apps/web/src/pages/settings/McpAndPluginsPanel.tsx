@@ -247,6 +247,10 @@ export function McpAndPluginsPanel({
               <Button
                 type="button"
                 variant="primary"
+                disabled={
+                  newServerId.trim().length === 0 ||
+                  newServerEndpoint.trim().length === 0
+                }
                 onClick={() => void handleAddServer()}
               >
                 {t("settings.extensions.addMcpAction")}
@@ -334,6 +338,7 @@ export function McpAndPluginsPanel({
               <Button
                 type="button"
                 variant="secondary"
+                disabled={newHookCommand.trim().length === 0}
                 onClick={() => void handleAddHook()}
               >
                 {t("settings.extensions.addHookAction")}

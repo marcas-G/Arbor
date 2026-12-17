@@ -31,7 +31,9 @@ export const queryGlobalSearchApi = async (
       readonly ok?: boolean;
       readonly body?: GlobalSearchResponseDto;
     };
-    return json.ok === true && json.body !== undefined
+    return json.ok === true &&
+      json.body !== undefined &&
+      Array.isArray(json.body.hits)
       ? json.body
       : { query, hits: [] };
   } catch {

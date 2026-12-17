@@ -1,3 +1,4 @@
+import { QueryClientContext } from "@tanstack/react-query";
 import { useCallback, useContext, useEffect, useState } from "react";
 import { Badge } from "../components/Badge.js";
 import { Button } from "../components/Button.js";
@@ -28,6 +29,7 @@ export function MergeStagingPanel({
   readonly workspaceId: string | undefined;
 }) {
   const session = useContext(SessionContext);
+  const queryClient = useContext(QueryClientContext);
   const { t } = useI18n();
   const [state, setState] = useState<MergeStagingResponse | null>(null);
   const [busy, setBusy] = useState(false);
@@ -77,10 +79,14 @@ export function MergeStagingPanel({
       };
       if (res.ok && body.promoted) {
         setNotice(t("studio.mergeStagingPromotedNotice"));
+        void queryClient?.invalidateQueries({ queryKey: ["workspace-diff"] });
+        void queryClient?.invalidateQueries({ queryKey: ["view"] });
         await refresh();
       } else {
         setNotice(body.reason ?? t("studio.mergeStagingPromoteRejected"));
       }
+    } catch {
+      setNotice(t("studio.mergeStagingPromoteRejected"));
     } finally {
       setBusy(false);
     }
@@ -96,7 +102,12 @@ export function MergeStagingPanel({
       });
       if (res.ok) {
         setState({ staged: false, files: [], unresolvedPaths: [] });
+        void queryClient?.invalidateQueries({ queryKey: ["workspace-diff"] });
+      } else {
+        setNotice(t("studio.mergeStagingPromoteRejected"));
       }
+    } catch {
+      setNotice(t("studio.mergeStagingPromoteRejected"));
     } finally {
       setBusy(false);
     }

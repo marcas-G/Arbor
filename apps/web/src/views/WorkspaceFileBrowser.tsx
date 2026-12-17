@@ -560,24 +560,26 @@ function WorkspaceFileBrowserInner({
                     {selectedFile.path}
                   </span>
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        window.dispatchEvent(
-                          new CustomEvent("arbor:composer-prefill", {
-                            detail: {
-                              workspaceId,
-                              text: `@${selectedFile.path} `,
-                              append: true,
-                            },
-                          }),
-                        );
-                      }}
-                      className="inline-flex cursor-pointer items-center gap-1 border-0 bg-transparent p-0 font-sans text-caption font-medium text-primary hover:underline"
-                    >
-                      <Icon name="plus" size={12} />
-                      <span>{t("studio.filesInsertIntoChat")}</span>
-                    </button>
+                    {!disabled ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          window.dispatchEvent(
+                            new CustomEvent("arbor:composer-prefill", {
+                              detail: {
+                                workspaceId,
+                                text: `@${selectedFile.path} `,
+                                append: true,
+                              },
+                            }),
+                          );
+                        }}
+                        className="inline-flex cursor-pointer items-center gap-1 border-0 bg-transparent p-0 font-sans text-caption font-medium text-primary hover:underline"
+                      >
+                        <Icon name="plus" size={12} />
+                        <span>{t("studio.filesInsertIntoChat")}</span>
+                      </button>
+                    ) : null}
                     {selectedFile.encoding === "utf8" && !editing ? (
                       <button
                         type="button"

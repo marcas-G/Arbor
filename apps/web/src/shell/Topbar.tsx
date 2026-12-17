@@ -1,6 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
 import type { Route } from "../api/router.js";
-import { fetchProjectDirectory } from "../api/transport.js";
 import { FreshnessChip } from "../components/FreshnessChip.js";
 import { Icon } from "../components/Icon.js";
 import { RefreshingStatus } from "../components/RefreshingStatus.js";
@@ -16,6 +14,7 @@ import {
   usePassiveCachedView,
   usePassiveProjectInboxCount,
 } from "./usePassiveCachedView.js";
+import { useShellProjectDirectory } from "./useShellProjectDirectory.js";
 
 export function Topbar({
   route,
@@ -28,16 +27,9 @@ export function Topbar({
   const freshness = useFreshness();
   const session = useSession();
   const studio = useStudio();
-  const directory = useQuery({
-    queryKey: ["project-directory"],
-    staleTime: 30_000,
-    queryFn: () =>
-      fetchProjectDirectory({
-        token: session.token,
-        onUnauthenticated: session.reportUnauthenticated,
-      }),
-    enabled: session.token !== null,
-  });
+  const { currentProject, projectUnavailable } = useShellProjectDirectory(
+    route?.projectId ?? null,
+  );
   const treeData = usePassiveCachedView(
     "responsibility-tree",
     route !== null ? route.projectId : null,
@@ -46,18 +38,6 @@ export function Topbar({
   const topbarInboxCount = usePassiveProjectInboxCount(
     route !== null ? route.projectId : null,
   );
-  const projects =
-    directory.data?.ok === true && Array.isArray(directory.data.dto?.projects)
-      ? directory.data.dto.projects
-      : [];
-  const currentProject = projects.find(
-    (project) => project.projectId === route?.projectId,
-  );
-  const projectUnavailable =
-    session.unauthenticatedProblem !== null ||
-    (directory.data !== undefined &&
-      (directory.data.ok !== true || currentProject === undefined)) ||
-    (directory.isError && directory.data === undefined);
   const projectName = currentProject?.name;
   const projectDirectoryPath = currentProject?.directoryPath;
   const workspaceName =
@@ -138,7 +118,12 @@ export function Topbar({
             aria-label={t("studio.toggleLeftRail")}
             aria-pressed={!studio.leftRailCollapsed}
             onClick={studio.toggleLeftRail}
-            className="arbor-ui-ease grid size-7 shrink-0 cursor-pointer place-items-center rounded-md border-0 bg-transparent text-muted-foreground hover:bg-surface-subtle/80 hover:text-foreground max-[47.99rem]:hidden"
+            className={cn(
+              "arbor-ui-ease grid size-7 shrink-0 cursor-pointer place-items-center rounded-md border border-solid max-[47.99rem]:hidden",
+              !studio.leftRailCollapsed
+                ? "border-border/70 bg-surface-subtle text-foreground"
+                : "border-transparent bg-transparent text-muted-foreground hover:bg-surface-subtle/80 hover:text-foreground",
+            )}
           >
             <Icon name="panel-left" size={14} />
           </button>

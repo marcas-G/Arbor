@@ -302,6 +302,7 @@ export function QueuePage({
       : null;
   const selectedItem =
     items.find((item) => item.id === selectedId) ?? items[0] ?? null;
+  const activeItemId = compact ? selectedId : (selectedItem?.id ?? null);
   const selectedReceipt =
     selectedItem === null
       ? null
@@ -517,7 +518,7 @@ export function QueuePage({
                   <button
                     type="button"
                     className={styles.itemButton}
-                    aria-pressed={item.id === selectedItem?.id}
+                    aria-pressed={item.id === activeItemId}
                     onClick={() => {
                       setSelectedId(item.id);
                       setAcceptanceOpenFor(null);

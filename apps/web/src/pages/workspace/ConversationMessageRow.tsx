@@ -4,7 +4,7 @@ import {
   readBootModelName,
   requestModelSetupDialog,
 } from "../../api/modelConfigurationEvents.js";
-import { navigate, parseRoute } from "../../api/router.js";
+import { navigate, navigateToStudio, parseRoute } from "../../api/router.js";
 import { FormFeedback } from "../../commands/forms/FormFeedback.js";
 import { useCommandSubmission } from "../../commands/useCommandSubmission.js";
 import { ArborLogo } from "../../components/ArborLogo.js";
@@ -61,15 +61,47 @@ export function MessageRow({
     }
   };
 
-  const enterChildWorkspace = studio.hasProvider
-    ? (childWorkspaceId: string): void => {
-        studio.setInspectedWorkspaceId(childWorkspaceId);
-        studio.setStreamWorkspaceId(childWorkspaceId);
-        if (studio.studioMode !== "stream" && studio.studioMode !== "split") {
-          studio.setStudioMode("stream");
+  const enterChildWorkspace =
+    studio.hasProvider || projectId !== undefined
+      ? (childWorkspaceId: string): void => {
+          const currentRoute =
+            typeof window !== "undefined"
+              ? parseRoute(window.location.pathname)
+              : null;
+          const resolvedProjectId = projectId ?? currentRoute?.projectId;
+          if (
+            currentRoute !== null &&
+            currentRoute.name !== "workbench" &&
+            resolvedProjectId !== undefined
+          ) {
+            if (studio.hasProvider) {
+              studio.setInspectedWorkspaceId(childWorkspaceId);
+              studio.setStreamWorkspaceId(childWorkspaceId);
+              studio.setStudioMode("stream");
+            }
+            navigateToStudio(resolvedProjectId, {
+              stream: childWorkspaceId,
+              mode: "stream",
+            });
+            return;
+          }
+          if (studio.hasProvider) {
+            studio.setInspectedWorkspaceId(childWorkspaceId);
+            studio.setStreamWorkspaceId(childWorkspaceId);
+            if (
+              studio.studioMode !== "stream" &&
+              studio.studioMode !== "split"
+            ) {
+              studio.setStudioMode("stream");
+            }
+          } else if (resolvedProjectId !== undefined) {
+            navigateToStudio(resolvedProjectId, {
+              stream: childWorkspaceId,
+              mode: "stream",
+            });
+          }
         }
-      }
-    : undefined;
+      : undefined;
 
   if (message.role === "human") {
     return (

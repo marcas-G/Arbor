@@ -35,22 +35,26 @@ export function StudioCommandPalette({
   open,
   onOpenChange,
   route,
+  projectUnavailable = false,
   token,
   workspaces,
   onOpenProjects,
   onOpenSettingsModal,
   onSelectStudioMode,
   onDiveWorkspace,
+  onDismissOverlays,
 }: {
   readonly open: boolean;
   readonly onOpenChange: (next: boolean) => void;
   readonly route: Route | null;
+  readonly projectUnavailable?: boolean | undefined;
   readonly token?: string | null | undefined;
   readonly workspaces: ReadonlyArray<TreeViewNode>;
   readonly onOpenProjects: () => void;
   readonly onOpenSettingsModal: () => void;
   readonly onSelectStudioMode?: ((mode: StudioCanvasMode) => void) | undefined;
   readonly onDiveWorkspace?: ((workspaceId: string) => void) | undefined;
+  readonly onDismissOverlays?: (() => void) | undefined;
 }) {
   const { locale, setLocale, t } = useI18n();
   const { resolvedTheme, setPreference } = useTheme();
@@ -82,7 +86,7 @@ export function StudioCommandPalette({
     const timer = setTimeout(() => {
       void queryGlobalSearchApi(trimmed, projectId ?? undefined, token)
         .then((res) => {
-          if (active) setSearchHits(res.hits);
+          if (active) setSearchHits(Array.isArray(res.hits) ? res.hits : []);
         })
         .finally(() => {
           if (active) setSearching(false);
@@ -117,6 +121,7 @@ export function StudioCommandPalette({
 
   const openSearchHit = (hit: GlobalSearchHitDto): void => {
     runAndClose(() => {
+      onDismissOverlays?.();
       if (hit.workspaceId !== undefined) {
         if (
           route?.name === "workbench" &&
@@ -209,7 +214,7 @@ export function StudioCommandPalette({
                 </>
               ) : null}
 
-              {projectId !== null ? (
+              {projectId !== null && !projectUnavailable ? (
                 <CommandGroup
                   heading={t("studio.commandGroupNavigation")}
                   className={COMMAND_GROUP_CLASS}
@@ -312,7 +317,9 @@ export function StudioCommandPalette({
                 </CommandGroup>
               ) : null}
 
-              {projectId !== null && workspaces.length > 0 ? (
+              {projectId !== null &&
+              !projectUnavailable &&
+              workspaces.length > 0 ? (
                 <>
                   <CommandSeparator className="my-1.5 h-px bg-border/60" />
                   <CommandGroup
@@ -338,6 +345,7 @@ export function StudioCommandPalette({
                           value={`${ws.name} ${ws.currentWork?.objective ?? ""}`}
                           onSelect={() =>
                             runAndClose(() => {
+                              onDismissOverlays?.();
                               if (
                                 route?.name === "workbench" &&
                                 onDiveWorkspace !== undefined
@@ -377,7 +385,7 @@ export function StudioCommandPalette({
                 </>
               ) : null}
 
-              {projectId !== null ? (
+              {projectId !== null && !projectUnavailable ? (
                 <CommandSeparator className="my-1.5 h-px bg-border/60" />
               ) : null}
               <CommandGroup

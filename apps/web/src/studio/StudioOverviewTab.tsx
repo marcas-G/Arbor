@@ -310,6 +310,8 @@ function WorkspaceResponsibilityDetails({
 export function StudioOverviewTab({
   projectId,
   workspaceId,
+  rootWorkspaceId,
+  isRetired = false,
   detail,
   detailPending,
   detailError,
@@ -317,6 +319,8 @@ export function StudioOverviewTab({
 }: {
   readonly projectId: string;
   readonly workspaceId: string;
+  readonly rootWorkspaceId?: string | undefined;
+  readonly isRetired?: boolean | undefined;
   readonly detail: WorkspaceDetailRes | undefined;
   readonly detailPending: boolean;
   readonly detailError: import("@arbor/api-contracts").Problem | null;
@@ -333,6 +337,7 @@ export function StudioOverviewTab({
             scenario={selfHealScenario}
             projectId={projectId}
             workspaceId={workspaceId}
+            rootWorkspaceId={rootWorkspaceId}
           />
         </div>
       )}
@@ -341,6 +346,7 @@ export function StudioOverviewTab({
           projectId={projectId}
           workspaceId={workspaceId}
           detail={detail}
+          disabled={isRetired}
         />
         {detailPending ? (
           <Empty>{t("views.loading")}</Empty>

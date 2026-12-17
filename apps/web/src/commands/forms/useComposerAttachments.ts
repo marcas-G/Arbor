@@ -84,6 +84,7 @@ export function useComposerAttachments(token: string | undefined) {
   return {
     attachments,
     setAttachments,
+    attachFilesFromList,
     isDragOver,
     uploadError,
     clearUploadError,

@@ -32,6 +32,7 @@ import { SideRail } from "./SideRail.js";
 import styles from "./shell.styles.js";
 import { Topbar } from "./Topbar.js";
 import { usePassiveCachedView } from "./usePassiveCachedView.js";
+import { useShellProjectDirectory } from "./useShellProjectDirectory.js";
 
 export interface ShellPageProps {
   readonly route: Route;
@@ -39,16 +40,40 @@ export interface ShellPageProps {
 
 function StudioGlobalOverlays({
   route,
+  projectUnavailable,
   token,
+  projectPanelOpen,
   onOpenProjects,
   onCloseProjects,
 }: {
   readonly route: Route | null;
+  readonly projectUnavailable: boolean;
   readonly token: string | null;
+  readonly projectPanelOpen: boolean;
   readonly onOpenProjects: () => void;
   readonly onCloseProjects: () => void;
 }) {
   const studio = useStudio();
+  const prevProjectPanelOpenRef = useRef(projectPanelOpen);
+  const prevSettingsModalOpenRef = useRef(studio.settingsModalOpen);
+
+  useEffect(() => {
+    const openedProjects = !prevProjectPanelOpenRef.current && projectPanelOpen;
+    const openedSettings =
+      !prevSettingsModalOpenRef.current && studio.settingsModalOpen;
+    prevProjectPanelOpenRef.current = projectPanelOpen;
+    prevSettingsModalOpenRef.current = studio.settingsModalOpen;
+    if (openedProjects && studio.settingsModalOpen) {
+      studio.setSettingsModalOpen(false);
+    } else if (openedSettings && projectPanelOpen) {
+      onCloseProjects();
+    }
+  }, [
+    onCloseProjects,
+    projectPanelOpen,
+    studio.setSettingsModalOpen,
+    studio.settingsModalOpen,
+  ]);
   const treeData = usePassiveCachedView(
     "responsibility-tree",
     route?.projectId ?? null,
@@ -85,6 +110,7 @@ function StudioGlobalOverlays({
         open={studio.commandPaletteOpen}
         onOpenChange={studio.setCommandPaletteOpen}
         route={route}
+        projectUnavailable={projectUnavailable}
         token={token}
         workspaces={workspaces}
         onOpenProjects={() => {
@@ -109,6 +135,10 @@ function StudioGlobalOverlays({
           studio.setStreamWorkspaceId(workspaceId);
           studio.setStudioMode("stream");
         }}
+        onDismissOverlays={() => {
+          studio.setSettingsModalOpen(false);
+          onCloseProjects();
+        }}
       />
       <StudioSettingsModal
         open={studio.settingsModalOpen}
@@ -130,6 +160,9 @@ export function AppShell({
   const session = useSession();
   const queryClient = useQueryClient();
   const connected = session.token !== null;
+  const { projectUnavailable } = useShellProjectDirectory(
+    route?.projectId ?? null,
+  );
   const [projectPanelOpen, setProjectPanelOpen] = useState(false);
   const mountedRef = useRef(true);
   const currentPathRef = useRef(path);
@@ -208,13 +241,17 @@ export function AppShell({
     session.unauthenticatedProblem === null;
 
   return (
-    <StudioProvider projectScopeKey={route?.projectId ?? null}>
+    <StudioProvider
+      projectScopeKey={route?.projectId ?? null}
+      projectUnavailable={projectUnavailable}
+    >
       <div
         className={styles.shell}
         data-workbench={isWorkbenchFlush ? "true" : undefined}
       >
         <SideRail
           route={route}
+          projectPanelOpen={projectPanelOpen}
           onOpenProjects={() => setProjectPanelOpen(true)}
         />
         <div className={styles.main}>
@@ -247,6 +284,7 @@ export function AppShell({
         </div>
         <MobileTabbar
           route={route}
+          projectPanelOpen={projectPanelOpen}
           onOpenProjects={() => setProjectPanelOpen(true)}
         />
         <ProjectPanel
@@ -258,7 +296,9 @@ export function AppShell({
         {connected ? (
           <StudioGlobalOverlays
             route={route}
+            projectUnavailable={projectUnavailable}
             token={session.token}
+            projectPanelOpen={projectPanelOpen}
             onOpenProjects={() => setProjectPanelOpen(true)}
             onCloseProjects={() => setProjectPanelOpen(false)}
           />

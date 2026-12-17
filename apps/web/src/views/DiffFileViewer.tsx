@@ -441,23 +441,21 @@ export function DiffFileViewer({
                       )}
                     >
                       <td className="w-11 select-none whitespace-nowrap border-r border-solid border-border px-ui-2 py-0.5 text-right tabular-nums text-subtle align-top">
-                        {row.oldLine ?? ""}
-                      </td>
-                      <td className="w-11 select-none whitespace-nowrap border-r border-solid border-border px-ui-2 py-0.5 text-right tabular-nums text-subtle align-top">
                         {onSelectLineForComment !== undefined &&
-                        (row.newLine ?? row.oldLine) !== null ? (
+                        row.newLine === null &&
+                        row.oldLine !== null ? (
                           <button
                             type="button"
                             aria-label={t("studio.diffClickLineToComment", {
-                              line: (row.newLine ?? row.oldLine) as number,
+                              line: row.oldLine,
                             })}
                             title={t("studio.diffClickLineToComment", {
-                              line: (row.newLine ?? row.oldLine) as number,
+                              line: row.oldLine,
                             })}
                             onClick={() =>
                               onSelectLineForComment(
                                 file.path,
-                                (row.newLine ?? row.oldLine) as number,
+                                row.oldLine as number,
                               )
                             }
                             className="group/line inline-flex w-full cursor-pointer items-center justify-end gap-0.5 border-0 bg-transparent p-0 font-mono text-caption tabular-nums text-subtle hover:font-semibold hover:text-primary focus-visible:outline-2 focus-visible:outline-ring"
@@ -468,7 +466,38 @@ export function DiffFileViewer({
                             >
                               +
                             </span>
-                            <span>{row.newLine ?? ""}</span>
+                            <span>{row.oldLine}</span>
+                          </button>
+                        ) : (
+                          (row.oldLine ?? "")
+                        )}
+                      </td>
+                      <td className="w-11 select-none whitespace-nowrap border-r border-solid border-border px-ui-2 py-0.5 text-right tabular-nums text-subtle align-top">
+                        {onSelectLineForComment !== undefined &&
+                        row.newLine !== null ? (
+                          <button
+                            type="button"
+                            aria-label={t("studio.diffClickLineToComment", {
+                              line: row.newLine,
+                            })}
+                            title={t("studio.diffClickLineToComment", {
+                              line: row.newLine,
+                            })}
+                            onClick={() =>
+                              onSelectLineForComment(
+                                file.path,
+                                row.newLine as number,
+                              )
+                            }
+                            className="group/line inline-flex w-full cursor-pointer items-center justify-end gap-0.5 border-0 bg-transparent p-0 font-mono text-caption tabular-nums text-subtle hover:font-semibold hover:text-primary focus-visible:outline-2 focus-visible:outline-ring"
+                          >
+                            <span
+                              aria-hidden="true"
+                              className="opacity-0 transition-opacity group-hover/line:opacity-100"
+                            >
+                              +
+                            </span>
+                            <span>{row.newLine}</span>
                           </button>
                         ) : (
                           (row.newLine ?? "")

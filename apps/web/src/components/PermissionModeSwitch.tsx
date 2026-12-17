@@ -101,6 +101,7 @@ export function PermissionModeSwitch({
   workspaceId,
   detail: providedDetail,
   ceilingMode,
+  disabled: externalDisabled = false,
   variant = "segmented",
   onModeCommitted,
 }: {
@@ -108,6 +109,7 @@ export function PermissionModeSwitch({
   readonly workspaceId: string;
   readonly detail?: WorkspaceDetailRes | undefined;
   readonly ceilingMode?: PermissionMode | undefined;
+  readonly disabled?: boolean | undefined;
   readonly variant?: "segmented" | "dropdown" | undefined;
   readonly onModeCommitted?: ((mode: PermissionMode) => void) | undefined;
 }) {
@@ -216,8 +218,10 @@ export function PermissionModeSwitch({
     });
   };
 
+  const switchLocked = externalDisabled || submissionLocked;
+
   const requestModeSelect = (targetMode: PermissionMode): void => {
-    if (submissionLocked || isLockedByCeiling(targetMode)) {
+    if (switchLocked || isLockedByCeiling(targetMode)) {
       return;
     }
     if (targetMode === activeMode) {
@@ -234,6 +238,7 @@ export function PermissionModeSwitch({
     event: KeyboardEvent<HTMLButtonElement>,
     current: PermissionMode,
   ): void => {
+    if (switchLocked) return;
     const unlocked = PERMISSION_MODES.filter((m) => !isLockedByCeiling(m));
     if (unlocked.length === 0) return;
     const index = unlocked.indexOf(current);
@@ -270,7 +275,7 @@ export function PermissionModeSwitch({
             <DropdownMenuTrigger asChild>
               <button
                 type="button"
-                disabled={submissionLocked}
+                disabled={switchLocked}
                 title={modeDescription(activeMode, t)}
                 className={cn(
                   "arbor-ui-ease inline-flex h-[30px] min-h-[30px] cursor-pointer items-center gap-1.5 rounded-lg border-0 px-2.5 py-0 font-sans text-small font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50 max-sm:gap-1 max-sm:px-2",
@@ -308,7 +313,7 @@ export function PermissionModeSwitch({
                 return (
                   <DropdownMenuItem
                     key={mode}
-                    disabled={submissionLocked || ceilingLocked}
+                    disabled={switchLocked || ceilingLocked}
                     onSelect={() => requestModeSelect(mode)}
                     className="flex flex-col items-start gap-0.5 py-2"
                   >
@@ -348,7 +353,7 @@ export function PermissionModeSwitch({
           {PERMISSION_MODES.map((mode) => {
             const checked = activeMode === mode;
             const ceilingLocked = isLockedByCeiling(mode);
-            const disabled = submissionLocked || ceilingLocked;
+            const disabled = switchLocked || ceilingLocked;
             return (
               <button
                 key={mode}

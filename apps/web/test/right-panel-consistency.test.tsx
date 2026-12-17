@@ -14,186 +14,25 @@ import { LOCALE_STORAGE_KEY } from "../src/i18n/types.js";
 import { STUDIO_INSPECTOR_WIDTH_KEY } from "../src/pages/workbench/layoutPreference.js";
 import { RootWorkbenchPage } from "../src/pages/workbench/RootWorkbenchPage.js";
 import { MessageRow } from "../src/pages/workspace/ConversationMessageRow.js";
-import {
-  SessionContext,
-  type SessionContextValue,
-} from "../src/session/SessionContext.js";
+import { SessionContext } from "../src/session/SessionContext.js";
+import { MobileTabbar } from "../src/shell/MobileTabbar.js";
 import { SideRail } from "../src/shell/SideRail.js";
 import { Topbar } from "../src/shell/Topbar.js";
-import { StudioProvider, useStudio } from "../src/studio/StudioContext.js";
+import { StudioProvider } from "../src/studio/StudioContext.js";
 import { ThemeProvider } from "../src/theme/ThemeProvider.js";
-import { treeTypical } from "./fixtures/views.js";
-
-const PROJECT_ID = "prj_panel_consistency";
-const ROOT_WS = treeTypical.nodes[0]?.workspaceId ?? "ws_root";
-const CHILD_WS = treeTypical.nodes[1]?.workspaceId ?? "ws_child";
-const CHILD_NAME = treeTypical.nodes[1]?.name ?? "前端渲染";
-
-const sessionValue: SessionContextValue = {
-  token: "tok_panel",
-  actor: "user:local",
-  projectId: PROJECT_ID,
-  unauthenticatedProblem: null,
-  setSession: () => undefined,
-  clearSession: () => undefined,
-  setProjectId: () => undefined,
-  reportUnauthenticated: () => undefined,
-};
-
-function installMockBackend() {
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async (input: unknown) => {
-      const url = String(input);
-      if (url.endsWith("/projects")) {
-        return new Response(
-          JSON.stringify({
-            ok: true,
-            status: 200,
-            body: {
-              projects: [
-                {
-                  projectId: PROJECT_ID,
-                  name: "Arbor",
-                  lifecycle: "Open",
-                  revision: 1,
-                  rootWorkspaceId: ROOT_WS,
-                  directoryPath: "/repo/arbor",
-                },
-              ],
-            },
-          }),
-          { status: 200, headers: { "content-type": "application/json" } },
-        );
-      }
-      if (url.includes("responsibility-tree")) {
-        return new Response(
-          JSON.stringify({
-            ok: true,
-            status: 200,
-            body: { value: treeTypical, watermark: 1 },
-          }),
-          { status: 200, headers: { "content-type": "application/json" } },
-        );
-      }
-      if (url.includes("/api/v1/settings/models")) {
-        return new Response(
-          JSON.stringify({
-            ok: true,
-            status: 200,
-            body: {
-              ok: true,
-              mode: "multi-model",
-              activeDeploymentId: "dep_1",
-              deployments: [
-                {
-                  deploymentId: "dep_1",
-                  label: "Claude",
-                  protocol: "anthropic-messages",
-                  endpoint: "https://api.anthropic.com/v1/messages",
-                  model: "claude-sonnet-4-5",
-                  isDefault: true,
-                  hasConfiguredKey: true,
-                  qualification: "Verified",
-                  lastCheckStatus: "ok",
-                },
-              ],
-            },
-          }),
-          { status: 200, headers: { "content-type": "application/json" } },
-        );
-      }
-      if (url.includes("/api/v1/workspaces/")) {
-        return new Response(
-          JSON.stringify({
-            ok: true,
-            status: 200,
-            body: {
-              files: [],
-              entries: [],
-              requests: [],
-              processes: [],
-              permissionMode: "Ask",
-              report: null,
-              pending: null,
-            },
-          }),
-          { status: 200, headers: { "content-type": "application/json" } },
-        );
-      }
-      return new Response(
-        JSON.stringify({
-          ok: true,
-          status: 200,
-          body: {
-            value: {
-              rows: [],
-              entries: [],
-              unconsumed: [],
-              criteriaResults: [],
-              evidenceRefs: [],
-              responsibility: {
-                purpose: "Test responsibility",
-                ownedResponsibilities: [],
-                includes: [],
-                excludes: [],
-              },
-              boundary: { addresses: [] },
-            },
-            watermark: 1,
-          },
-        }),
-        { status: 200, headers: { "content-type": "application/json" } },
-      );
-    }),
-  );
-}
-
-function setViewportWidth(width: number): void {
-  Object.defineProperty(window, "innerWidth", {
-    configurable: true,
-    writable: true,
-    value: width,
-  });
-  window.dispatchEvent(new Event("resize"));
-}
-
-function StudioStateProbe() {
-  const studio = useStudio();
-  return (
-    <div hidden>
-      <span data-testid="probe-mode">{studio.studioMode}</span>
-      <span data-testid="probe-inspector-open">
-        {String(studio.inspectorOpen)}
-      </span>
-    </div>
-  );
-}
-
-function renderWorkbenchShell() {
-  const client = new QueryClient({
-    defaultOptions: {
-      queries: { retry: false, staleTime: Number.POSITIVE_INFINITY },
-    },
-  });
-  const route = { name: "workbench", projectId: PROJECT_ID } as const;
-  return render(
-    <ThemeProvider>
-      <I18nProvider>
-        <QueryClientProvider client={client}>
-          <SessionContext.Provider value={sessionValue}>
-            <StudioProvider projectScopeKey={PROJECT_ID}>
-              <StudioStateProbe />
-              <SideRail route={route} onOpenProjects={vi.fn()} />
-              <Topbar route={route} onOpenProjects={vi.fn()} />
-              <RootWorkbenchPage route={route} />
-            </StudioProvider>
-          </SessionContext.Provider>
-        </QueryClientProvider>
-      </I18nProvider>
-    </ThemeProvider>,
-  );
-}
+import {
+  CHILD_NAME,
+  CHILD_WS,
+  installMockBackend,
+  PROJECT_ID,
+  RETIRED_WS,
+  ROOT_NAME,
+  ROOT_WS,
+  renderWorkbenchShell,
+  StudioStateProbe,
+  sessionValue,
+  setViewportWidth,
+} from "./fixtures/rightPanelTestHarness.js";
 
 describe("Right panel (StudioInspector) consistency across Studio modes & routes", () => {
   const initialInnerWidth = window.innerWidth;
@@ -512,7 +351,7 @@ describe("Right panel (StudioInspector) consistency across Studio modes & routes
     );
   });
 
-  it("hides dead workbench mode and right-panel toggle buttons in Topbar when the requested project does not exist", async () => {
+  it("hides or disables dead workbench controls in Topbar, SideRail, MobileTabbar, and Ctrl+1..4/I on 404 projects or unauthenticated sessions", async () => {
     const missingProjectId = "prj_missing_404";
     window.history.replaceState(null, "", `/p/${missingProjectId}`);
     const client = new QueryClient({
@@ -522,7 +361,7 @@ describe("Right panel (StudioInspector) consistency across Studio modes & routes
     });
     const route = { name: "workbench", projectId: missingProjectId } as const;
 
-    render(
+    const { rerender } = render(
       <ThemeProvider>
         <I18nProvider>
           <QueryClientProvider client={client}>
@@ -531,7 +370,9 @@ describe("Right panel (StudioInspector) consistency across Studio modes & routes
             >
               <StudioProvider projectScopeKey={missingProjectId}>
                 <StudioStateProbe />
+                <SideRail route={route} onOpenProjects={vi.fn()} />
                 <Topbar route={route} onOpenProjects={vi.fn()} />
+                <MobileTabbar route={route} onOpenProjects={vi.fn()} />
               </StudioProvider>
             </SessionContext.Provider>
           </QueryClientProvider>
@@ -545,12 +386,275 @@ describe("Right panel (StudioInspector) consistency across Studio modes & routes
       ).toBeNull(),
     );
     expect(screen.queryByRole("group", { name: "工作台视图模式" })).toBeNull();
+    const rail = screen.getByRole("navigation", { name: /主导航/ });
+    expect(within(rail).queryByRole("button", { name: /待办/ })).toBeNull();
+    const mobileNav = screen.getByRole("navigation", { name: /移动导航/ });
+    for (const label of ["对话", "拓扑", "待办"]) {
+      expect(
+        within(mobileNav)
+          .getByRole("button", { name: label })
+          .hasAttribute("disabled"),
+      ).toBe(true);
+    }
+    expect(
+      within(mobileNav)
+        .getByRole("button", { name: "设置" })
+        .hasAttribute("disabled"),
+    ).toBe(false);
 
-    // Ctrl+I on a missing-project workbench URL where RootWorkbenchPage is not mounted must not toggle inspectorOpen
-    fireEvent.keyDown(window, { key: "i", ctrlKey: true });
+    // Ctrl+I and Ctrl+1..4 on an unmounted 404 workbench URL must not mutate studio state
+    for (const key of ["i", "2", "3", "4", "1"]) {
+      fireEvent.keyDown(window, { key, ctrlKey: true });
+    }
     expect(screen.getByTestId("probe-inspector-open").textContent).toBe(
       "false",
     );
+    expect(screen.getByTestId("probe-mode").textContent).toBe("stream");
+
+    // Unauthenticated problem on a known project URL must likewise hide/disable workbench nav
+    const knownRoute = { name: "workbench", projectId: PROJECT_ID } as const;
+    window.history.replaceState(null, "", `/p/${PROJECT_ID}`);
+    rerender(
+      <ThemeProvider>
+        <I18nProvider>
+          <QueryClientProvider client={client}>
+            <SessionContext.Provider
+              value={{
+                ...sessionValue,
+                unauthenticatedProblem: {
+                  code: "auth/expired",
+                  category: "unauthenticated",
+                  message: "expired",
+                  correlationId: null,
+                  retryDisposition: "non-retryable",
+                  safeDetails: {},
+                },
+              }}
+            >
+              <StudioProvider projectScopeKey={PROJECT_ID} projectUnavailable>
+                <StudioStateProbe />
+                <SideRail route={knownRoute} onOpenProjects={vi.fn()} />
+                <Topbar route={knownRoute} onOpenProjects={vi.fn()} />
+                <MobileTabbar route={knownRoute} onOpenProjects={vi.fn()} />
+              </StudioProvider>
+            </SessionContext.Provider>
+          </QueryClientProvider>
+        </I18nProvider>
+      </ThemeProvider>,
+    );
+    expect(within(rail).queryByRole("button", { name: /待办/ })).toBeNull();
+    expect(
+      within(mobileNav)
+        .getByRole("button", { name: "对话" })
+        .hasAttribute("disabled"),
+    ).toBe(true);
+    fireEvent.keyDown(window, { key: "2", ctrlKey: true });
+    expect(screen.getByTestId("probe-mode").textContent).toBe("stream");
+  });
+
+  it("highlights Root Workspace and shows Changes & Checks footer immediately on Split entry and after returning from a child stream", async () => {
+    window.history.replaceState(null, "", `/p/${PROJECT_ID}?mode=split`);
+    renderWorkbenchShell();
+
+    const treePane = await within(
+      screen.getByTestId("workbench-layout"),
+    ).findByRole("region", { name: "工作区" });
+    fireEvent.click(within(treePane).getByRole("button", { name: "列表" }));
+
+    const rootListBtn = await within(treePane).findByRole("button", {
+      name: new RegExp(ROOT_NAME),
+    });
+    expect(rootListBtn.getAttribute("aria-pressed")).toBe("true");
+    expect(
+      within(treePane).getByRole("button", { name: "改动与验证" }),
+    ).toBeTruthy();
+
+    // Dive into child workspace -> highlights child; click "返回主工作区" -> restores Root highlight & footer
+    const childRow = within(treePane)
+      .getByRole("button", { name: new RegExp(CHILD_NAME) })
+      .closest("li");
+    if (childRow === null) throw new Error("expected child row");
+    fireEvent.click(within(childRow).getByRole("button", { name: "进入 →" }));
+    expect(
+      within(treePane)
+        .getByRole("button", { name: new RegExp(CHILD_NAME) })
+        .getAttribute("aria-pressed"),
+    ).toBe("true");
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "返回主工作区" }),
+    );
+    await waitFor(() =>
+      expect(
+        within(treePane)
+          .getByRole("button", { name: new RegExp(ROOT_NAME) })
+          .getAttribute("aria-pressed"),
+      ).toBe("true"),
+    );
+    expect(
+      within(treePane).getByRole("button", { name: "改动与验证" }),
+    ).toBeTruthy();
+  });
+
+  it("bridges inspector 'Insert into Chat' and 'Ask Agent to Fix' buttons across Graph, Transcript sub-mode, mismatched workspace, and <1024px Sheet, and hides them on retired workspaces", async () => {
+    installMockBackend(true);
+    window.history.replaceState(
+      null,
+      "",
+      `/p/${PROJECT_ID}?mode=graph&inspect=${CHILD_WS}&inspector=1`,
+    );
+    renderWorkbenchShell();
+
+    // 1. Graph mode + Verify tab: "交给 Agent 修复" transitions to CHILD_WS chat stream with prefilled rework prompt & focus
+    const graphInspector = await screen.findByTestId("studio-inspector");
+    fireEvent.click(
+      within(graphInspector).getByRole("button", { name: "验证" }),
+    );
+    fireEvent.click(
+      await within(graphInspector).findByRole("button", {
+        name: "按验证失败项返工修复",
+      }),
+    );
+    expect(screen.getByTestId("probe-mode").textContent).toBe("stream");
+    const composerAfterVerify = (await screen.findByLabelText(
+      "消息",
+    )) as HTMLTextAreaElement;
+    expect(
+      composerAfterVerify
+        .closest("form")
+        ?.getAttribute("data-composer-workspace-id"),
+    ).toBe(CHILD_WS);
+    expect(composerAfterVerify.value).toContain("ver_fail_1");
+    await waitFor(() =>
+      expect(document.activeElement).toBe(composerAfterVerify),
+    );
+
+    // 2. Transcript sub-mode ("日志") + Terminal tab: "引用到对话" exits transcript back to chat and appends output
+    fireEvent.click(
+      screen.getAllByRole("button", { name: "日志" })[0] as HTMLElement,
+    );
+    expect(screen.queryByLabelText("消息")).toBeNull();
+    const streamInspector = screen.getByTestId("studio-inspector");
+    fireEvent.click(
+      within(streamInspector).getByRole("button", { name: "终端" }),
+    );
+    fireEvent.change(
+      within(streamInspector).getByLabelText("Terminal command"),
+      { target: { value: "pnpm test" } },
+    );
+    fireEvent.click(
+      within(streamInspector).getByRole("button", { name: "运行" }),
+    );
+    fireEvent.click(
+      await within(streamInspector).findByRole("button", {
+        name: "引用到对话",
+      }),
+    );
+    const composerAfterTranscript = (await screen.findByLabelText(
+      "消息",
+    )) as HTMLTextAreaElement;
+    expect(composerAfterTranscript.value).toContain("ver_fail_1");
+    expect(composerAfterTranscript.value).toContain("FAIL topbar.test.ts");
+
+    // 3. Mismatched stream vs inspect (streaming ROOT_WS while inspecting CHILD_WS) + <1024px Sheet + Files tab:
+    // clicking "插入对话" dives stream to CHILD_WS, closes the compact Sheet, appends @file, and focuses composer
+    fireEvent.click(screen.getByRole("button", { name: "返回主工作区" }));
+    setViewportWidth(390);
+    await waitFor(() =>
+      expect(
+        screen.getByTestId("studio-inspector").closest('[role="dialog"]'),
+      ).not.toBeNull(),
+    );
+    // Select CHILD_WS via URL popstate while streaming ROOT_WS with Sheet open
+    window.history.pushState(
+      null,
+      "",
+      `/p/${PROJECT_ID}?stream=${ROOT_WS}&inspect=${CHILD_WS}&inspector=1`,
+    );
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    const compactInspector = await screen.findByTestId("studio-inspector");
+    await within(compactInspector).findByText(CHILD_NAME);
+    fireEvent.click(
+      within(compactInspector).getByRole("button", { name: "文件" }),
+    );
+    fireEvent.click(
+      await within(compactInspector).findByRole("button", {
+        name: /Topbar\.tsx/,
+      }),
+    );
+    fireEvent.click(
+      await within(compactInspector).findByRole("button", {
+        name: "引用到对话",
+      }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByTestId("studio-inspector")).toBeNull(),
+    );
+    const composerAfterSheet = (await screen.findByLabelText(
+      "消息",
+    )) as HTMLTextAreaElement;
+    expect(
+      composerAfterSheet
+        .closest("form")
+        ?.getAttribute("data-composer-workspace-id"),
+    ).toBe(CHILD_WS);
+    expect(composerAfterSheet.value).toContain("@src/shell/Topbar.tsx ");
+    await waitFor(() =>
+      expect(document.activeElement).toBe(composerAfterSheet),
+    );
+
+    // 4. Retired workspace hides "按验证失败项返工修复" and "引用到对话" in Verify, Files, and Terminal tabs
+    setViewportWidth(1440);
+    window.history.pushState(
+      null,
+      "",
+      `/p/${PROJECT_ID}?mode=graph&inspect=${RETIRED_WS}&inspector=1`,
+    );
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    await waitFor(() =>
+      expect(
+        screen.getByTestId("studio-inspector").closest('[role="dialog"]'),
+      ).toBeNull(),
+    );
+    const retiredInspector = screen.getByTestId("studio-inspector");
+    await within(retiredInspector).findByText("已归档子工作区");
+    fireEvent.click(
+      within(retiredInspector).getByRole("button", { name: "验证" }),
+    );
+    await within(retiredInspector).findByTestId("workspace-verify-result");
+    expect(
+      within(retiredInspector).queryByRole("button", {
+        name: "按验证失败项返工修复",
+      }),
+    ).toBeNull();
+
+    fireEvent.click(
+      within(retiredInspector).getByRole("button", { name: "文件" }),
+    );
+    fireEvent.click(
+      await within(retiredInspector).findByRole("button", {
+        name: /Topbar\.tsx/,
+      }),
+    );
+    await within(retiredInspector).findByText(/export const Topbar/);
+    expect(
+      within(retiredInspector).queryByRole("button", { name: "引用到对话" }),
+    ).toBeNull();
+
+    fireEvent.click(
+      within(retiredInspector).getByRole("button", { name: "终端" }),
+    );
+    fireEvent.change(
+      within(retiredInspector).getByLabelText("Terminal command"),
+      { target: { value: "pnpm test" } },
+    );
+    fireEvent.click(
+      within(retiredInspector).getByRole("button", { name: "运行" }),
+    );
+    await within(retiredInspector).findByText(/FAIL topbar\.test\.ts/);
+    expect(
+      within(retiredInspector).queryByRole("button", { name: "引用到对话" }),
+    ).toBeNull();
   });
 
   it("honors explicit inspect target when stream points to a different workspace, restores custom inspector width preference, and toggles Split footer Changes & Checks button cleanly", async () => {

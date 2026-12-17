@@ -187,9 +187,11 @@ const StudioContext = createContext<StudioContextValue>(DEFAULT_STUDIO_CONTEXT);
 
 export function StudioProvider({
   projectScopeKey,
+  projectUnavailable = false,
   children,
 }: {
   readonly projectScopeKey: string | null;
+  readonly projectUnavailable?: boolean | undefined;
   readonly children: ReactNode;
 }) {
   const [leftRailCollapsed, setLeftRailCollapsed] = useState(false);
@@ -376,6 +378,9 @@ export function StudioProvider({
         return;
       }
       if (key === "b") {
+        if (typeof window !== "undefined" && window.innerWidth < 768) {
+          return;
+        }
         event.preventDefault();
         setLeftRailCollapsed((prev) => !prev);
         return;
@@ -402,6 +407,7 @@ export function StudioProvider({
       };
       if (key === "i") {
         if (
+          projectUnavailable ||
           onNonWorkbenchRoute ||
           onUnmountedWorkbenchRoute ||
           studioMode === "inbox"
@@ -411,18 +417,22 @@ export function StudioProvider({
         event.preventDefault();
         setInspectorOpen((prev) => !prev);
       } else if (key === "1") {
+        if (projectUnavailable || onUnmountedWorkbenchRoute) return;
         event.preventDefault();
         ensureWorkbenchRoute();
         setStudioMode("stream");
       } else if (key === "2") {
+        if (projectUnavailable || onUnmountedWorkbenchRoute) return;
         event.preventDefault();
         ensureWorkbenchRoute();
         setStudioMode("graph");
       } else if (key === "3") {
+        if (projectUnavailable || onUnmountedWorkbenchRoute) return;
         event.preventDefault();
         ensureWorkbenchRoute();
         setStudioMode("inbox");
       } else if (key === "4") {
+        if (projectUnavailable || onUnmountedWorkbenchRoute) return;
         event.preventDefault();
         ensureWorkbenchRoute();
         setStudioMode("split");
@@ -433,6 +443,7 @@ export function StudioProvider({
   }, [
     commandPaletteOpen,
     projectScopeKey,
+    projectUnavailable,
     setStudioMode,
     settingsModalOpen,
     studioMode,

@@ -1,4 +1,10 @@
-import { useEffect, useState } from "react";
+import {
+  type SetStateAction,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 
 export type WorkbenchPaneOrder = "tree-first" | "conversation-first";
 
@@ -64,17 +70,78 @@ const readWorkbenchLayout = (): WorkbenchLayoutPreference => {
   }
 };
 
+const workbenchLayoutListeners = new Set<
+  (next: WorkbenchLayoutPreference) => void
+>();
+
+const writeWorkbenchLayout = (layout: WorkbenchLayoutPreference): void => {
+  try {
+    localStorage.setItem(WORKBENCH_LAYOUT_KEY, JSON.stringify(layout));
+  } catch {
+    // A disabled storage area only makes this presentation preference
+    // transient; it must never affect the Workbench's server facts.
+  }
+};
+
 export function useWorkbenchLayoutPreference() {
-  const [layout, setLayout] =
+  const [layout, setLayoutState] =
     useState<WorkbenchLayoutPreference>(readWorkbenchLayout);
+  const latestRef = useRef<WorkbenchLayoutPreference>(layout);
+  latestRef.current = layout;
+
   useEffect(() => {
     try {
-      localStorage.setItem(WORKBENCH_LAYOUT_KEY, JSON.stringify(layout));
+      if (localStorage.getItem(WORKBENCH_LAYOUT_KEY) === null) {
+        writeWorkbenchLayout(readWorkbenchLayout());
+      }
     } catch {
-      // A disabled storage area only makes this presentation preference
-      // transient; it must never affect the Workbench's server facts.
+      // Presentation-only preference.
     }
-  }, [layout]);
+    const listener = (next: WorkbenchLayoutPreference): void => {
+      latestRef.current = next;
+      setLayoutState(next);
+    };
+    workbenchLayoutListeners.add(listener);
+    const onStorage = (event: StorageEvent): void => {
+      if (event.key === null || event.key === WORKBENCH_LAYOUT_KEY) {
+        const next = readWorkbenchLayout();
+        latestRef.current = next;
+        setLayoutState(next);
+      }
+    };
+    window.addEventListener("storage", onStorage);
+    return () => {
+      workbenchLayoutListeners.delete(listener);
+      window.removeEventListener("storage", onStorage);
+    };
+  }, []);
+
+  const setLayout = useCallback(
+    (action: SetStateAction<WorkbenchLayoutPreference>): void => {
+      const base = (() => {
+        try {
+          return localStorage.getItem(WORKBENCH_LAYOUT_KEY) !== null
+            ? readWorkbenchLayout()
+            : latestRef.current;
+        } catch {
+          return latestRef.current;
+        }
+      })();
+      const raw = typeof action === "function" ? action(base) : action;
+      const next: WorkbenchLayoutPreference = {
+        order: raw.order,
+        treeBasis: clampWorkbenchTreeBasis(raw.treeBasis),
+      };
+      latestRef.current = next;
+      writeWorkbenchLayout(next);
+      setLayoutState(next);
+      for (const listener of workbenchLayoutListeners) {
+        listener(next);
+      }
+    },
+    [],
+  );
+
   return [layout, setLayout] as const;
 }
 
@@ -101,17 +168,47 @@ const readStudioInspectorBasis = (): number => {
   }
 };
 
+const studioInspectorBasisListeners = new Set<(next: number) => void>();
+
 export function useStudioInspectorWidthPreference() {
   const [basis, setBasisState] = useState<number>(readStudioInspectorBasis);
   useEffect(() => {
     try {
-      localStorage.setItem(STUDIO_INSPECTOR_WIDTH_KEY, String(basis));
+      if (localStorage.getItem(STUDIO_INSPECTOR_WIDTH_KEY) === null) {
+        localStorage.setItem(
+          STUDIO_INSPECTOR_WIDTH_KEY,
+          String(readStudioInspectorBasis()),
+        );
+      }
     } catch {
       // Presentation-only preference.
     }
-  }, [basis]);
-  const setBasis = (next: number): void => {
-    setBasisState(clampStudioInspectorBasis(next));
-  };
+    const listener = (next: number): void => {
+      setBasisState(next);
+    };
+    studioInspectorBasisListeners.add(listener);
+    const onStorage = (event: StorageEvent): void => {
+      if (event.key === null || event.key === STUDIO_INSPECTOR_WIDTH_KEY) {
+        setBasisState(readStudioInspectorBasis());
+      }
+    };
+    window.addEventListener("storage", onStorage);
+    return () => {
+      studioInspectorBasisListeners.delete(listener);
+      window.removeEventListener("storage", onStorage);
+    };
+  }, []);
+  const setBasis = useCallback((next: number): void => {
+    const clamped = clampStudioInspectorBasis(next);
+    try {
+      localStorage.setItem(STUDIO_INSPECTOR_WIDTH_KEY, String(clamped));
+    } catch {
+      // Presentation-only preference.
+    }
+    setBasisState(clamped);
+    for (const listener of studioInspectorBasisListeners) {
+      listener(clamped);
+    }
+  }, []);
   return [basis, setBasis] as const;
 }

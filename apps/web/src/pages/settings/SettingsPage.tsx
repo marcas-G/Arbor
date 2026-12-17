@@ -1,5 +1,5 @@
 /** Frozen Settings capabilities: project/session commands and local layout only. */
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import type { Route } from "../../api/router.js";
 import { fetchProjectDirectory } from "../../api/transport.js";
@@ -40,6 +40,7 @@ function PermissionsSection({
   readonly token: string | null;
 }) {
   const { t } = useI18n();
+  const queryClient = useQueryClient();
   return (
     <section
       className={styles.section}
@@ -64,7 +65,12 @@ function PermissionsSection({
                 actor={actor}
                 projectId={projectId}
                 token={token}
-                onSubmitted={() => undefined}
+                onSubmitted={() => {
+                  void queryClient.invalidateQueries({ queryKey: ["view"] });
+                  void queryClient.invalidateQueries({
+                    queryKey: ["workspace-permission-mode"],
+                  });
+                }}
               />
             </div>
           </details>

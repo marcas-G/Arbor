@@ -120,6 +120,7 @@ export function SubmitHumanMessageForm({
   const {
     attachments,
     setAttachments,
+    attachFilesFromList,
     isDragOver,
     uploadError,
     clearUploadError,
@@ -525,6 +526,7 @@ export function SubmitHumanMessageForm({
   return (
     <form
       ref={formElRef}
+      data-composer-workspace-id={targetWorkspaceId}
       className={cn(
         "arbor-command-form arbor-conversation-composer arbor-ui-ease relative",
         "flex flex-col gap-2 rounded-2xl border border-solid bg-card px-4 pt-3.5 pb-2.5 shadow-card transition-[border-color,box-shadow,background-color] focus-within:border-primary/55 focus-within:shadow-float focus-within:ring-2 focus-within:ring-primary/10 max-sm:px-3 max-sm:pt-3 max-sm:pb-2 [&_.arbor-field-label]:sr-only [&_textarea]:min-h-11 [&_textarea]:max-h-40 [&_textarea]:resize-none [&_textarea]:overflow-y-auto [&_textarea]:border-0 [&_textarea]:bg-transparent [&_textarea]:px-0.5 [&_textarea]:py-0.5 [&_textarea]:leading-[1.6] [&_textarea]:[field-sizing:content] [&_textarea:focus-visible]:outline-none",
@@ -638,6 +640,10 @@ export function SubmitHumanMessageForm({
             setAttachments((prev) => [...prev, item]);
             clearErrors("bodyRef");
             clearUploadError();
+          }}
+          onAttachFiles={async (files) => {
+            clearErrors("bodyRef");
+            await attachFilesFromList(files);
           }}
           effort={effort}
           onEffortChange={setEffort}

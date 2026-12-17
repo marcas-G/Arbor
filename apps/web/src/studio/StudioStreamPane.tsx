@@ -116,6 +116,30 @@ export function StudioStreamPane({
   const setSubMode = (mode: "chat" | "transcript"): void => {
     setSubModeState({ workspaceId: earlyChatWorkspaceId, mode });
   };
+
+  useEffect(() => {
+    const onPrefill = (event: Event): void => {
+      const detail = (
+        event as CustomEvent<{
+          readonly workspaceId?: string;
+          readonly text?: string;
+        }>
+      ).detail;
+      if (detail === undefined || typeof detail.text !== "string") return;
+      if (detail.workspaceId !== undefined) {
+        const target = treeNodes.find(
+          (node) => node.workspaceId === detail.workspaceId,
+        );
+        if (target?.status === "retired") return;
+      } else if (activeNode?.status === "retired") {
+        return;
+      }
+      setSubModeState({ workspaceId: null, mode: "chat" });
+    };
+    window.addEventListener("arbor:composer-prefill", onPrefill);
+    return () =>
+      window.removeEventListener("arbor:composer-prefill", onPrefill);
+  }, [activeNode?.status, treeNodes]);
   const isChildStream =
     activeNode !== undefined &&
     rootWorkspace !== undefined &&
@@ -385,6 +409,7 @@ export function StudioStreamPane({
               <PermissionModeSwitch
                 projectId={projectId}
                 workspaceId={earlyChatWorkspaceId}
+                disabled={activeNode?.status === "retired"}
                 variant="dropdown"
               />
             }
