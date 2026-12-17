@@ -18,6 +18,7 @@ export function Sheet({
   onClose,
   mobileFullscreen = false,
   flushBody = false,
+  inspectorSheet = false,
   children,
 }: {
   readonly open: boolean;
@@ -25,6 +26,7 @@ export function Sheet({
   readonly onClose: () => void;
   readonly mobileFullscreen?: boolean | undefined;
   readonly flushBody?: boolean | undefined;
+  readonly inspectorSheet?: boolean | undefined;
   readonly children: ReactNode;
 }) {
   const { t } = useI18n();
@@ -55,6 +57,7 @@ export function Sheet({
             openerRef.current?.focus();
           }}
           data-mobile-fullscreen={mobileFullscreen ? "true" : undefined}
+          data-inspector-sheet={inspectorSheet ? "true" : undefined}
         >
           <header className="sticky top-0 z-10 flex items-center justify-between gap-3 border-0 border-b border-solid border-border/65 bg-card/95 px-ui-5 py-3 backdrop-blur-sm">
             <DialogTitle className="m-0 text-title font-semibold tracking-[-0.01em] text-foreground">

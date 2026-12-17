@@ -53,6 +53,11 @@ export function Topbar({
   const currentProject = projects.find(
     (project) => project.projectId === route?.projectId,
   );
+  const projectUnavailable =
+    session.unauthenticatedProblem !== null ||
+    (directory.data !== undefined &&
+      (directory.data.ok !== true || currentProject === undefined)) ||
+    (directory.isError && directory.data === undefined);
   const projectName = currentProject?.name;
   const projectDirectoryPath = currentProject?.directoryPath;
   const workspaceName =
@@ -179,7 +184,7 @@ export function Topbar({
         (freshness.state === "stale" || freshness.state === "offline") ? (
           <FreshnessChip state={freshness.state} />
         ) : null}
-        {route?.name === "workbench" ? (
+        {route?.name === "workbench" && !projectUnavailable ? (
           <>
             <div className="max-[47.99rem]:hidden">
               <SegmentedControl<"stream" | "split" | "graph" | "inbox">

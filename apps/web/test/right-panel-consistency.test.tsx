@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ConversationMessage } from "../src/conversation/useConversation.js";
 import { I18nProvider } from "../src/i18n/I18nProvider.js";
 import { LOCALE_STORAGE_KEY } from "../src/i18n/types.js";
+import { STUDIO_INSPECTOR_WIDTH_KEY } from "../src/pages/workbench/layoutPreference.js";
 import { RootWorkbenchPage } from "../src/pages/workbench/RootWorkbenchPage.js";
 import { MessageRow } from "../src/pages/workspace/ConversationMessageRow.js";
 import {
@@ -468,5 +469,124 @@ describe("Right panel (StudioInspector) consistency across Studio modes & routes
       screen.queryByRole("button", { name: "显示或隐藏右侧面板" }),
     ).toBeNull();
     expect(screen.queryByTestId("studio-inspector")).toBeNull();
+  });
+
+  it("allows Ctrl+I to toggle-close the compact (<1024px) Sheet right panel when focus is inside the inspector drawer, while still blocking inside editable fields", async () => {
+    setViewportWidth(900);
+    renderWorkbenchShell();
+    await screen.findByLabelText("消息");
+
+    fireEvent.keyDown(window, { key: "i", ctrlKey: true });
+    const inspector = await screen.findByTestId("studio-inspector");
+    const dialog = inspector.closest('[role="dialog"]');
+    expect(dialog).not.toBeNull();
+
+    // Editable inputs inside the inspector Sheet must still block global Ctrl+I
+    const editableProbe = document.createElement("input");
+    dialog?.appendChild(editableProbe);
+    editableProbe.focus();
+    fireEvent.keyDown(editableProbe, {
+      key: "i",
+      ctrlKey: true,
+      bubbles: true,
+    });
+    expect(screen.queryByTestId("studio-inspector")).not.toBeNull();
+    editableProbe.remove();
+
+    // Sheet auto-focuses its close button inside [role="dialog"]; dispatching Ctrl+I from non-editable inspector chrome must close it
+    const closeBtnInDialog = within(dialog as HTMLElement).getAllByRole(
+      "button",
+    )[0];
+    if (closeBtnInDialog === undefined) {
+      throw new Error("expected button inside inspector Sheet dialog");
+    }
+    closeBtnInDialog.focus();
+    fireEvent.keyDown(closeBtnInDialog, {
+      key: "i",
+      ctrlKey: true,
+      bubbles: true,
+    });
+
+    await waitFor(() =>
+      expect(screen.queryByTestId("studio-inspector")).toBeNull(),
+    );
+  });
+
+  it("hides dead workbench mode and right-panel toggle buttons in Topbar when the requested project does not exist", async () => {
+    const missingProjectId = "prj_missing_404";
+    window.history.replaceState(null, "", `/p/${missingProjectId}`);
+    const client = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false, staleTime: Number.POSITIVE_INFINITY },
+      },
+    });
+    const route = { name: "workbench", projectId: missingProjectId } as const;
+
+    render(
+      <ThemeProvider>
+        <I18nProvider>
+          <QueryClientProvider client={client}>
+            <SessionContext.Provider
+              value={{ ...sessionValue, projectId: missingProjectId }}
+            >
+              <StudioProvider projectScopeKey={missingProjectId}>
+                <StudioStateProbe />
+                <Topbar route={route} onOpenProjects={vi.fn()} />
+              </StudioProvider>
+            </SessionContext.Provider>
+          </QueryClientProvider>
+        </I18nProvider>
+      </ThemeProvider>,
+    );
+
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: "显示或隐藏右侧面板" }),
+      ).toBeNull(),
+    );
+    expect(screen.queryByRole("group", { name: "工作台视图模式" })).toBeNull();
+
+    // Ctrl+I on a missing-project workbench URL where RootWorkbenchPage is not mounted must not toggle inspectorOpen
+    fireEvent.keyDown(window, { key: "i", ctrlKey: true });
+    expect(screen.getByTestId("probe-inspector-open").textContent).toBe(
+      "false",
+    );
+  });
+
+  it("honors explicit inspect target when stream points to a different workspace, restores custom inspector width preference, and toggles Split footer Changes & Checks button cleanly", async () => {
+    window.localStorage.setItem(STUDIO_INSPECTOR_WIDTH_KEY, "41.5");
+    window.history.replaceState(
+      null,
+      "",
+      `/p/${PROJECT_ID}?stream=${ROOT_WS}&inspect=${CHILD_WS}&inspector=1`,
+    );
+    renderWorkbenchShell();
+
+    const inspector = await screen.findByTestId("studio-inspector");
+    expect(await within(inspector).findByText(CHILD_NAME)).toBeTruthy();
+
+    // Enter Split mode -> closes inspector; verify footer "改动与验证" toggles both open AND closed
+    const topbar = screen.getAllByRole("banner")[0];
+    if (topbar === undefined) throw new Error("expected topbar banner");
+    fireEvent.click(within(topbar).getByRole("button", { name: "分屏" }));
+    expect(screen.queryByTestId("studio-inspector")).toBeNull();
+
+    const treePane = within(screen.getByTestId("workbench-layout")).getByRole(
+      "region",
+      { name: "工作区" },
+    );
+    fireEvent.click(within(treePane).getByRole("button", { name: "列表" }));
+    const changesToggleBtn = await within(treePane).findByRole("button", {
+      name: "改动与验证",
+    });
+    expect(changesToggleBtn.getAttribute("aria-pressed")).toBe("false");
+
+    fireEvent.click(changesToggleBtn);
+    expect(await screen.findByTestId("studio-inspector")).toBeTruthy();
+    expect(changesToggleBtn.getAttribute("aria-pressed")).toBe("true");
+
+    fireEvent.click(changesToggleBtn);
+    expect(screen.queryByTestId("studio-inspector")).toBeNull();
+    expect(changesToggleBtn.getAttribute("aria-pressed")).toBe("false");
   });
 });

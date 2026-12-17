@@ -9,20 +9,37 @@ import {
 } from "react";
 import { navigate, parseRoute } from "../api/router.js";
 
-function isEditableOrDialogTarget(target: EventTarget | null): boolean {
+function isEditableTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) {
     return false;
   }
   const tag = target.tagName;
-  if (
+  return (
     tag === "INPUT" ||
     tag === "TEXTAREA" ||
     tag === "SELECT" ||
     target.isContentEditable
-  ) {
-    return true;
+  );
+}
+
+function isBlockingDialogTarget(
+  target: EventTarget | null,
+  allowInspectorSheet = false,
+): boolean {
+  if (!(target instanceof HTMLElement)) {
+    return false;
   }
-  return target.closest('[role="dialog"]') !== null;
+  const dialog = target.closest('[role="dialog"]');
+  if (dialog === null) {
+    return false;
+  }
+  if (
+    allowInspectorSheet &&
+    dialog.getAttribute("data-inspector-sheet") === "true"
+  ) {
+    return false;
+  }
+  return true;
 }
 
 export type StudioCanvasMode = "stream" | "split" | "graph" | "inbox";
@@ -339,7 +356,11 @@ export function StudioProvider({
       const key = event.key.toLowerCase();
       if (key === ",") {
         if (commandPaletteOpen) return;
-        if (!settingsModalOpen && isEditableOrDialogTarget(event.target)) {
+        if (
+          !settingsModalOpen &&
+          (isEditableTarget(event.target) ||
+            isBlockingDialogTarget(event.target))
+        ) {
           return;
         }
         event.preventDefault();
@@ -349,7 +370,8 @@ export function StudioProvider({
       if (
         commandPaletteOpen ||
         settingsModalOpen ||
-        isEditableOrDialogTarget(event.target)
+        isEditableTarget(event.target) ||
+        isBlockingDialogTarget(event.target, true)
       ) {
         return;
       }
@@ -367,13 +389,23 @@ export function StudioProvider({
           : null;
       const onNonWorkbenchRoute =
         currentRoute !== null && currentRoute.name !== "workbench";
+      const onUnmountedWorkbenchRoute =
+        currentRoute !== null &&
+        currentRoute.name === "workbench" &&
+        typeof document !== "undefined" &&
+        document.querySelector('[data-studio-workbench-surface="true"]') ===
+          null;
       const ensureWorkbenchRoute = (): void => {
         if (currentRoute !== null && currentRoute.name !== "workbench") {
           navigate({ name: "workbench", projectId: currentRoute.projectId });
         }
       };
       if (key === "i") {
-        if (onNonWorkbenchRoute || studioMode === "inbox") {
+        if (
+          onNonWorkbenchRoute ||
+          onUnmountedWorkbenchRoute ||
+          studioMode === "inbox"
+        ) {
           return;
         }
         event.preventDefault();

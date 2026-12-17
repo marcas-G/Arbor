@@ -77,3 +77,41 @@ export function useWorkbenchLayoutPreference() {
   }, [layout]);
   return [layout, setLayout] as const;
 }
+
+export const STUDIO_INSPECTOR_WIDTH_KEY = "arbor.studio-inspector-width.v1";
+export const DEFAULT_STUDIO_INSPECTOR_BASIS = 32;
+const MIN_STUDIO_INSPECTOR_BASIS = 15;
+const MAX_STUDIO_INSPECTOR_BASIS = 55;
+
+export const clampStudioInspectorBasis = (value: number): number =>
+  Math.min(
+    MAX_STUDIO_INSPECTOR_BASIS,
+    Math.max(MIN_STUDIO_INSPECTOR_BASIS, Math.round(value * 100) / 100),
+  );
+
+const readStudioInspectorBasis = (): number => {
+  try {
+    const raw = localStorage.getItem(STUDIO_INSPECTOR_WIDTH_KEY);
+    if (raw === null) return DEFAULT_STUDIO_INSPECTOR_BASIS;
+    const parsed = Number(raw);
+    if (!Number.isFinite(parsed)) return DEFAULT_STUDIO_INSPECTOR_BASIS;
+    return clampStudioInspectorBasis(parsed);
+  } catch {
+    return DEFAULT_STUDIO_INSPECTOR_BASIS;
+  }
+};
+
+export function useStudioInspectorWidthPreference() {
+  const [basis, setBasisState] = useState<number>(readStudioInspectorBasis);
+  useEffect(() => {
+    try {
+      localStorage.setItem(STUDIO_INSPECTOR_WIDTH_KEY, String(basis));
+    } catch {
+      // Presentation-only preference.
+    }
+  }, [basis]);
+  const setBasis = (next: number): void => {
+    setBasisState(clampStudioInspectorBasis(next));
+  };
+  return [basis, setBasis] as const;
+}

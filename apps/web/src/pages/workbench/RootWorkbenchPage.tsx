@@ -44,6 +44,7 @@ import {
   DEFAULT_WORKBENCH_LAYOUT,
   MAX_TREE_BASIS,
   MIN_TREE_BASIS,
+  useStudioInspectorWidthPreference,
   useWorkbenchLayoutPreference,
 } from "./layoutPreference.js";
 
@@ -70,6 +71,8 @@ export function RootWorkbenchPage({
   const compact = useCompactLayout();
   const mobileViewport = useCompactLayout(768);
   const [layout, setLayout] = useWorkbenchLayoutPreference();
+  const [inspectorBasis, setInspectorBasis] =
+    useStudioInspectorWidthPreference();
   const [mobilePane, setMobilePane] = useState<"tree" | "conversation">(
     "conversation",
   );
@@ -194,10 +197,13 @@ export function RootWorkbenchPage({
     else setLocalInspectorOpen(false);
   };
 
+  const toggleInspector = (): void => {
+    if (studio.hasProvider) studio.toggleInspector();
+    else setLocalInspectorOpen((prev) => !prev);
+  };
+
   const targetInspectedWorkspaceId =
-    effectiveStudioMode === "graph"
-      ? (selectedWorkspaceId ?? activeStreamWorkspaceId)
-      : (activeStreamWorkspaceId ?? selectedWorkspaceId);
+    selectedWorkspaceId ?? activeStreamWorkspaceId;
   const inspectedNode =
     treeNodes.find((n) => n.workspaceId === targetInspectedWorkspaceId) ??
     projectTreePresented?.root;
@@ -279,10 +285,12 @@ export function RootWorkbenchPage({
       <StudioWorkspacePane
         projectId={route.projectId}
         hiddenOnMobile={mobilePane !== "tree"}
-        selectedId={selectedWorkspaceId}
+        selectedId={selectedWorkspaceId ?? activeStreamWorkspaceId}
+        inspectorOpen={effectiveInspectorOpen}
         onSelectWorkspace={selectWorkspace}
         onDiveWorkspace={diveWorkspace}
         onOpenInspector={openInspector}
+        onToggleInspector={toggleInspector}
       />
     </ErrorBoundary>
   );
@@ -427,7 +435,10 @@ export function RootWorkbenchPage({
     (stripAttention > 0 || stripActionRequired > 0);
 
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-background">
+    <div
+      data-studio-workbench-surface="true"
+      className="flex min-h-0 min-w-0 flex-1 flex-col bg-background"
+    >
       {showStandaloneHeader ? (
         <header className="flex min-h-[28px] flex-wrap items-center justify-between gap-x-ui-4 gap-y-1 border-0 border-b border-solid border-border/55 bg-rail/45 px-ui-3 py-0.5 [&_h1]:m-0 [&_h1]:text-caption [&_h1]:font-medium [&_h1]:text-subtle">
           <div className="flex min-w-0 flex-wrap items-center gap-x-ui-2 gap-y-1">
@@ -686,11 +697,23 @@ export function RootWorkbenchPage({
           }
         />
       ) : (
-        <Group orientation="horizontal" className="min-h-0 flex-1">
+        <Group
+          orientation="horizontal"
+          className="min-h-0 flex-1"
+          onLayoutChanged={(nextLayout, meta) => {
+            if (!meta.isUserInteraction) return;
+            const pct = nextLayout["studio-inspector-panel"];
+            if (typeof pct === "number" && Number.isFinite(pct)) {
+              setInspectorBasis(pct);
+            }
+          }}
+        >
           <Panel
             id="studio-primary-surface"
             defaultSize={
-              effectiveInspectorOpen && !inspectorInSheet ? "68%" : "100%"
+              effectiveInspectorOpen && !inspectorInSheet
+                ? `${String(100 - inspectorBasis)}%`
+                : "100%"
             }
             minSize={320}
             className="flex min-h-0 flex-col"
@@ -731,7 +754,7 @@ export function RootWorkbenchPage({
               <Separator className="relative z-10 w-1 cursor-col-resize bg-transparent transition-colors hover:bg-primary/30 focus-visible:bg-primary focus-visible:outline-none" />
               <Panel
                 id="studio-inspector-panel"
-                defaultSize="32%"
+                defaultSize={`${String(inspectorBasis)}%`}
                 minSize={300}
                 maxSize={520}
               >
@@ -753,6 +776,7 @@ export function RootWorkbenchPage({
           title={t("studio.inspectorLabel")}
           mobileFullscreen={compact}
           flushBody
+          inspectorSheet
           onClose={closeInspector}
         >
           <StudioInspector
