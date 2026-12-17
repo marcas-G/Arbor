@@ -34,6 +34,7 @@ import type {
 import { useDirectCommandSubmit } from "./useDirectCommandSubmit.js";
 
 export {
+  deriveAttentionRowWorkBinding,
   deriveAttentionSelfHealingScenario,
   deriveWorkSelfHealingScenario,
   deriveWorkspaceSelfHealingScenario,
@@ -309,13 +310,29 @@ export function SelfHealingBlockCard({
               <Button
                 type="button"
                 variant="secondary"
-                onClick={() =>
+                onClick={() => {
+                  if (scenario.targetWorkId !== undefined) {
+                    navigate({
+                      name: "work",
+                      projectId,
+                      workspaceId,
+                      workId: scenario.targetWorkId,
+                    });
+                    return;
+                  }
                   navigateToStudio(projectId, {
                     stream: workspaceId,
                     inspect: workspaceId,
                     inspector: true,
-                  })
-                }
+                  });
+                  if (typeof window !== "undefined") {
+                    window.dispatchEvent(
+                      new CustomEvent("arbor:inspector-tab", {
+                        detail: { workspaceId, tab: "responsibility" },
+                      }),
+                    );
+                  }
+                }}
               >
                 {t(
                   "governance.permissionsSelfHeal.selfHeal.outcomeUnknown.openWorkToReconcile",
@@ -397,10 +414,11 @@ export function SelfHealingBlockCard({
                 type="button"
                 variant="quiet"
                 onClick={() =>
-                  navigateToStudio(projectId, {
-                    stream: workspaceId,
-                    inspect: workspaceId,
-                    inspector: true,
+                  navigate({
+                    name: "work",
+                    projectId,
+                    workspaceId,
+                    workId: scenario.targetWorkId as string,
                   })
                 }
               >

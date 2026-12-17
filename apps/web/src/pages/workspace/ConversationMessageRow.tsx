@@ -20,6 +20,50 @@ import { useStudio } from "../../studio/StudioContext.js";
 import { TimeText } from "../../views/shared.js";
 import { HumanTurnCard } from "./HumanTurnCard.js";
 
+function useEnterChildWorkspace(
+  projectId: string | undefined,
+): ((childWorkspaceId: string) => void) | undefined {
+  const studio = useStudio();
+  if (!studio.hasProvider && projectId === undefined) {
+    return undefined;
+  }
+  return (childWorkspaceId: string): void => {
+    const currentRoute =
+      typeof window !== "undefined"
+        ? parseRoute(window.location.pathname)
+        : null;
+    const resolvedProjectId = projectId ?? currentRoute?.projectId;
+    if (
+      currentRoute !== null &&
+      currentRoute.name !== "workbench" &&
+      resolvedProjectId !== undefined
+    ) {
+      if (studio.hasProvider) {
+        studio.setInspectedWorkspaceId(childWorkspaceId);
+        studio.setStreamWorkspaceId(childWorkspaceId);
+        studio.setStudioMode("stream");
+      }
+      navigateToStudio(resolvedProjectId, {
+        stream: childWorkspaceId,
+        mode: "stream",
+      });
+      return;
+    }
+    if (studio.hasProvider) {
+      studio.setInspectedWorkspaceId(childWorkspaceId);
+      studio.setStreamWorkspaceId(childWorkspaceId);
+      if (studio.studioMode !== "stream" && studio.studioMode !== "split") {
+        studio.setStudioMode("stream");
+      }
+    } else if (resolvedProjectId !== undefined) {
+      navigateToStudio(resolvedProjectId, {
+        stream: childWorkspaceId,
+        mode: "stream",
+      });
+    }
+  };
+}
+
 /** The browser displays one server-authoritative longitudinal engineering timeline. */
 export function MessageRow({
   projectId,
@@ -61,47 +105,7 @@ export function MessageRow({
     }
   };
 
-  const enterChildWorkspace =
-    studio.hasProvider || projectId !== undefined
-      ? (childWorkspaceId: string): void => {
-          const currentRoute =
-            typeof window !== "undefined"
-              ? parseRoute(window.location.pathname)
-              : null;
-          const resolvedProjectId = projectId ?? currentRoute?.projectId;
-          if (
-            currentRoute !== null &&
-            currentRoute.name !== "workbench" &&
-            resolvedProjectId !== undefined
-          ) {
-            if (studio.hasProvider) {
-              studio.setInspectedWorkspaceId(childWorkspaceId);
-              studio.setStreamWorkspaceId(childWorkspaceId);
-              studio.setStudioMode("stream");
-            }
-            navigateToStudio(resolvedProjectId, {
-              stream: childWorkspaceId,
-              mode: "stream",
-            });
-            return;
-          }
-          if (studio.hasProvider) {
-            studio.setInspectedWorkspaceId(childWorkspaceId);
-            studio.setStreamWorkspaceId(childWorkspaceId);
-            if (
-              studio.studioMode !== "stream" &&
-              studio.studioMode !== "split"
-            ) {
-              studio.setStudioMode("stream");
-            }
-          } else if (resolvedProjectId !== undefined) {
-            navigateToStudio(resolvedProjectId, {
-              stream: childWorkspaceId,
-              mode: "stream",
-            });
-          }
-        }
-      : undefined;
+  const enterChildWorkspace = useEnterChildWorkspace(projectId);
 
   if (message.role === "human") {
     return (
@@ -504,6 +508,7 @@ export function ResponseStatusPanel({
   readonly onLiveContentGrow?: (() => void) | undefined;
 }) {
   const { locale, t } = useI18n();
+  const enterChildWorkspace = useEnterChildWorkspace(projectId);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const status = message.responseStatus;
   const progress = useConversationProgress(
@@ -601,6 +606,7 @@ export function ResponseStatusPanel({
             steps={progress.steps}
             hasReasoning={progress.hasReasoning}
             isThinkingLive={progress.stage === "thinking" && !hasText}
+            onEnterChildWorkspace={enterChildWorkspace}
           />
         ) : null}
         {progress?.text ? (

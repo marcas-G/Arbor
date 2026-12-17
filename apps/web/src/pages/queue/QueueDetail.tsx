@@ -39,6 +39,7 @@ import type { TranslateFn } from "../../i18n/types.js";
 import {
   deriveAttentionSelfHealingScenario,
   SelfHealingBlockCard,
+  type SelfHealingWorkBinding,
 } from "../../problems/SelfHealingBlockCard.js";
 import type {
   ControlApprovalTarget,
@@ -193,6 +194,8 @@ export const findProposalDetailsInTranscript = (
 export function QueueDetail({
   item,
   workspaceNames,
+  rootWorkspaceId,
+  workBinding,
   projectId,
   actor,
   token,
@@ -205,6 +208,8 @@ export function QueueDetail({
 }: {
   readonly item: QueueItem | null;
   readonly workspaceNames: ReadonlyMap<string, string>;
+  readonly rootWorkspaceId?: string | undefined;
+  readonly workBinding?: SelfHealingWorkBinding | undefined;
   readonly projectId: string;
   readonly actor: string;
   readonly token?: string | undefined;
@@ -624,6 +629,8 @@ export function QueueDetail({
               scenario={attentionSelfHealScenario}
               projectId={projectId}
               workspaceId={item.workspaceId}
+              rootWorkspaceId={rootWorkspaceId}
+              workBinding={workBinding}
               showFailureBadge={false}
             />
           )}

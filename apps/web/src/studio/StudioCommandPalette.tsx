@@ -19,6 +19,7 @@ import {
   DialogPortal,
   DialogTitle,
 } from "../components/ui/dialog.js";
+import { useCompactLayout } from "../components/useCompactLayout.js";
 import { resolveEnumLabel, WORKSPACE_STATUS_MAP } from "../i18n/enumMaps.js";
 import { useI18n } from "../i18n/I18nProvider.js";
 import { useTheme } from "../theme/ThemeProvider.js";
@@ -58,6 +59,7 @@ export function StudioCommandPalette({
 }) {
   const { locale, setLocale, t } = useI18n();
   const { resolvedTheme, setPreference } = useTheme();
+  const mobileViewport = useCompactLayout(768);
   const [searchQuery, setSearchQuery] = useState("");
   const [searchHits, setSearchHits] = useState<
     ReadonlyArray<GlobalSearchHitDto>
@@ -100,6 +102,13 @@ export function StudioCommandPalette({
 
   useEffect(() => {
     const onKeyDown = (event: globalThis.KeyboardEvent): void => {
+      if (
+        event.defaultPrevented ||
+        typeof document === "undefined" ||
+        document.querySelector('[data-model-setup-gate="true"]') !== null
+      ) {
+        return;
+      }
       if (
         (event.metaKey || event.ctrlKey) &&
         !event.altKey &&
@@ -267,31 +276,33 @@ export function StudioCommandPalette({
                     </span>
                   </CommandItem>
 
-                  <CommandItem
-                    onSelect={() =>
-                      runAndClose(() => {
-                        if (
-                          route?.name === "workbench" &&
-                          onSelectStudioMode !== undefined
-                        ) {
-                          onSelectStudioMode("split");
-                        } else {
-                          navigateToStudio(projectId, { mode: "split" });
-                          onSelectStudioMode?.("split");
-                        }
-                      })
-                    }
-                    className={COMMAND_ITEM_CLASS}
-                  >
-                    <span className="inline-flex items-center gap-2">
-                      <Icon
-                        name="workbench"
-                        size={14}
-                        className="text-subtle"
-                      />
-                      <span>{t("studio.cmdSwitchToSplit")}</span>
-                    </span>
-                  </CommandItem>
+                  {mobileViewport ? null : (
+                    <CommandItem
+                      onSelect={() =>
+                        runAndClose(() => {
+                          if (
+                            route?.name === "workbench" &&
+                            onSelectStudioMode !== undefined
+                          ) {
+                            onSelectStudioMode("split");
+                          } else {
+                            navigateToStudio(projectId, { mode: "split" });
+                            onSelectStudioMode?.("split");
+                          }
+                        })
+                      }
+                      className={COMMAND_ITEM_CLASS}
+                    >
+                      <span className="inline-flex items-center gap-2">
+                        <Icon
+                          name="workbench"
+                          size={14}
+                          className="text-subtle"
+                        />
+                        <span>{t("studio.cmdSwitchToSplit")}</span>
+                      </span>
+                    </CommandItem>
+                  )}
 
                   <CommandItem
                     onSelect={() =>

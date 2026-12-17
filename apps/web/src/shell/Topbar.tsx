@@ -18,9 +18,11 @@ import { useShellProjectDirectory } from "./useShellProjectDirectory.js";
 
 export function Topbar({
   route,
+  projectPanelOpen = false,
   onOpenProjects,
 }: {
   readonly route: Route | null;
+  readonly projectPanelOpen?: boolean | undefined;
   readonly onOpenProjects: () => void;
 }) {
   const { t } = useI18n();
@@ -140,6 +142,8 @@ export function Topbar({
               onClick={onOpenProjects}
               title={t("shell.brand.openProjectCenter")}
               aria-label={t("shell.brand.openProjectCenter")}
+              aria-haspopup="dialog"
+              aria-expanded={projectPanelOpen}
             >
               {projectName ?? "Arbor"}
             </button>

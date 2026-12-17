@@ -269,20 +269,15 @@ export function RootWorkbenchPage({
   });
 
   useWorkbenchInspectorTab({
+    treeNodes,
     onOpenInspectorTab: ({ workspaceId, tab }) => {
       if (workspaceId !== undefined) {
-        if (studio.hasProvider) {
-          studio.setInspectedWorkspaceId(workspaceId);
-        } else {
-          setLocalSelectedId(workspaceId);
-        }
+        if (studio.hasProvider) studio.setInspectedWorkspaceId(workspaceId);
+        else setLocalSelectedId(workspaceId);
       }
       if (tab !== undefined) {
-        if (studio.hasProvider) {
-          studio.setInspectorTab(tab);
-        } else {
-          setLocalInspectorTab(tab);
-        }
+        if (studio.hasProvider) studio.setInspectorTab(tab);
+        else setLocalInspectorTab(tab);
       }
       if (studio.hasProvider && studio.studioMode === "inbox") {
         studio.setStudioMode("stream");

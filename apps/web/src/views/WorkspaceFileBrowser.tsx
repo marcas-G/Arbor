@@ -439,6 +439,7 @@ function WorkspaceFileBrowserInner({
             {hiddenCount > 0 || showHidden ? (
               <button
                 type="button"
+                aria-pressed={showHidden}
                 onClick={() => setShowHidden((prev) => !prev)}
                 className="cursor-pointer border-0 bg-transparent p-0 font-sans text-caption text-muted-foreground hover:text-foreground"
               >

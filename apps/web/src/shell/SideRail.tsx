@@ -336,8 +336,15 @@ export function SideRail({
             type="button"
             title={t("studio.commandPaletteButton")}
             aria-label={t("studio.commandPaletteButton")}
+            aria-haspopup="dialog"
+            aria-expanded={studio.commandPaletteOpen}
             onClick={() => studio.setCommandPaletteOpen(true)}
-            className="arbor-ui-ease grid size-7 shrink-0 cursor-pointer place-items-center rounded-md border border-solid border-rail-line/65 bg-transparent text-rail-muted hover:border-border-strong/65 hover:bg-rail-raised hover:text-rail-ink"
+            className={cn(
+              "arbor-ui-ease grid size-7 shrink-0 cursor-pointer place-items-center rounded-md border border-solid",
+              studio.commandPaletteOpen
+                ? "border-border-strong/65 bg-rail-raised text-rail-ink"
+                : "border-rail-line/65 bg-transparent text-rail-muted hover:border-border-strong/65 hover:bg-rail-raised hover:text-rail-ink",
+            )}
           >
             <Icon name="command" size={13} />
           </button>

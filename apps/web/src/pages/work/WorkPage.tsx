@@ -29,6 +29,7 @@ import { InlineApprovalCard } from "../../conversation/InlineApprovalCard.js";
 import { useI18n } from "../../i18n/I18nProvider.js";
 import { ProblemCard } from "../../problems/ProblemCard.js";
 import { useSession } from "../../session/SessionContext.js";
+import { usePassiveCachedView } from "../../shell/usePassiveCachedView.js";
 import { WorkDetailView } from "../../views/WorkDetailView.js";
 import { WorkDiffReviewPanel } from "../../views/WorkDiffReviewPanel.js";
 import { WorkProgressView } from "../../views/WorkProgressView.js";
@@ -110,6 +111,18 @@ export function WorkPage({
     "workspace-detail",
     hasExactWorkDetail ? { workspaceId: workspaceId as never } : null,
   );
+  const cachedTree = usePassiveCachedView("responsibility-tree", projectId);
+  const isDirectRootWorkspace =
+    detail.data?.isolationRoot !== undefined &&
+    (typeof detail.data.isolationRoot === "string"
+      ? detail.data.isolationRoot === "ProjectRootDirect"
+      : detail.data.isolationRoot._tag === "ProjectRootDirect");
+  const rootWorkspaceId = Array.isArray(cachedTree?.nodes)
+    ? cachedTree.nodes.find((node) => node.parentWorkspaceId === null)
+        ?.workspaceId
+    : isDirectRootWorkspace
+      ? workspaceId
+      : undefined;
   const current = detail.data?.currentWork;
   const verification = useViewQuery(
     "verification",
@@ -210,6 +223,7 @@ export function WorkPage({
           <div className="grid grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] items-start gap-ui-4 max-[64rem]:grid-cols-1">
             <WorkDetailView
               view={workDetail.data}
+              rootWorkspaceId={rootWorkspaceId}
               hideObjective
               permissionMode={resolveWorkspacePermissionMode(detail.data)}
               hasActiveExecution={

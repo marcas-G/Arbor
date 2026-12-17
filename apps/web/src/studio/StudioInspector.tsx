@@ -31,6 +31,16 @@ import { WorkspaceVerifyPanel } from "./WorkspaceVerifyPanel.js";
 
 export type { StudioInspectorTab } from "./StudioContext.js";
 
+const VALID_INSPECTOR_TABS: ReadonlySet<string> = new Set<StudioInspectorTab>([
+  "diff",
+  "verify",
+  "files",
+  "memory",
+  "terminal",
+  "responsibility",
+  "preview",
+]);
+
 export function StudioInspector({
   projectId,
   node,
@@ -59,21 +69,36 @@ export function StudioInspector({
     onTabChange ?? (studio.hasProvider ? studio.setInspectorTab : setLocalTab);
   const [acceptOpenForKey, setAcceptOpenForKey] = useState<string | null>(null);
 
+  const currentWorkspaceId = node?.workspaceId;
   useEffect(() => {
     const onSelectTab = (event: Event): void => {
       const detail = (
         event as CustomEvent<{
-          readonly workspaceId?: string;
-          readonly tab?: StudioInspectorTab;
+          readonly workspaceId?: unknown;
+          readonly tab?: unknown;
         }>
       ).detail;
-      if (detail?.tab !== undefined) {
-        setTab(detail.tab);
+      if (
+        detail === undefined ||
+        detail === null ||
+        typeof detail.tab !== "string" ||
+        !VALID_INSPECTOR_TABS.has(detail.tab)
+      ) {
+        return;
       }
+      if (
+        typeof detail.workspaceId === "string" &&
+        detail.workspaceId.length > 0 &&
+        currentWorkspaceId !== undefined &&
+        detail.workspaceId !== currentWorkspaceId
+      ) {
+        return;
+      }
+      setTab(detail.tab as StudioInspectorTab);
     };
     window.addEventListener("arbor:inspector-tab", onSelectTab);
     return () => window.removeEventListener("arbor:inspector-tab", onSelectTab);
-  }, [setTab]);
+  }, [currentWorkspaceId, setTab]);
   const [diffSentNoticeForWorkspace, setDiffSentNoticeForWorkspace] = useState<
     string | null
   >(null);

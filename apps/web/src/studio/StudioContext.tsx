@@ -22,10 +22,29 @@ function isEditableTarget(target: EventTarget | null): boolean {
   );
 }
 
+function hasOpenBlockingDialog(allowInspectorSheet = false): boolean {
+  if (typeof document === "undefined") {
+    return false;
+  }
+  for (const dialog of document.querySelectorAll('[role="dialog"]')) {
+    if (
+      allowInspectorSheet &&
+      dialog.getAttribute("data-inspector-sheet") === "true"
+    ) {
+      continue;
+    }
+    return true;
+  }
+  return false;
+}
+
 function isBlockingDialogTarget(
   target: EventTarget | null,
   allowInspectorSheet = false,
 ): boolean {
+  if (hasOpenBlockingDialog(allowInspectorSheet)) {
+    return true;
+  }
   if (!(target instanceof HTMLElement)) {
     return false;
   }
@@ -357,7 +376,13 @@ export function StudioProvider({
       }
       const key = event.key.toLowerCase();
       if (key === ",") {
-        if (commandPaletteOpen) return;
+        if (
+          commandPaletteOpen ||
+          (typeof document !== "undefined" &&
+            document.querySelector('[data-model-setup-gate="true"]') !== null)
+        ) {
+          return;
+        }
         if (
           !settingsModalOpen &&
           (isEditableTarget(event.target) ||
@@ -432,7 +457,13 @@ export function StudioProvider({
         ensureWorkbenchRoute();
         setStudioMode("inbox");
       } else if (key === "4") {
-        if (projectUnavailable || onUnmountedWorkbenchRoute) return;
+        if (
+          projectUnavailable ||
+          onUnmountedWorkbenchRoute ||
+          (typeof window !== "undefined" && window.innerWidth < 768)
+        ) {
+          return;
+        }
         event.preventDefault();
         ensureWorkbenchRoute();
         setStudioMode("split");

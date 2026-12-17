@@ -35,20 +35,24 @@ const VALID_INSPECTOR_TABS: ReadonlySet<string> = new Set([
   "preview",
 ]);
 
-function isStudioInspectorTab(value: unknown): value is StudioInspectorTab {
+export function isStudioInspectorTab(
+  value: unknown,
+): value is StudioInspectorTab {
   return typeof value === "string" && VALID_INSPECTOR_TABS.has(value);
 }
 
 export function useWorkbenchInspectorTab({
+  treeNodes,
   onOpenInspectorTab,
 }: {
+  readonly treeNodes?: ReadonlyArray<TreeViewNode> | undefined;
   readonly onOpenInspectorTab: (request: {
     readonly workspaceId?: string;
     readonly tab?: StudioInspectorTab;
   }) => void;
 }): void {
-  const callbackRef = useRef(onOpenInspectorTab);
-  callbackRef.current = onOpenInspectorTab;
+  const latestRef = useRef({ treeNodes, onOpenInspectorTab });
+  latestRef.current = { treeNodes, onOpenInspectorTab };
 
   useEffect(() => {
     const onSelectTab = (event: Event): void => {
@@ -65,7 +69,16 @@ export function useWorkbenchInspectorTab({
           : undefined;
       const tab = isStudioInspectorTab(detail.tab) ? detail.tab : undefined;
       if (workspaceId === undefined && tab === undefined) return;
-      callbackRef.current({
+      const current = latestRef.current;
+      if (
+        workspaceId !== undefined &&
+        current.treeNodes !== undefined &&
+        current.treeNodes.length > 0 &&
+        !current.treeNodes.some((node) => node.workspaceId === workspaceId)
+      ) {
+        return;
+      }
+      current.onOpenInspectorTab({
         ...(workspaceId !== undefined ? { workspaceId } : {}),
         ...(tab !== undefined ? { tab } : {}),
       });

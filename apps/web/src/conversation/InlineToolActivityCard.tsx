@@ -156,6 +156,7 @@ function ReasoningBlock({ text }: { readonly text: string }) {
       {isLong ? (
         <button
           type="button"
+          aria-expanded={expandedAll}
           onClick={() => setExpandedAll((prev) => !prev)}
           className="inline-flex w-fit cursor-pointer items-center gap-1 border-0 bg-transparent p-0 font-sans text-caption font-medium text-subtle hover:text-foreground"
         >

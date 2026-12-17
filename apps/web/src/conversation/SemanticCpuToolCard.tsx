@@ -78,6 +78,7 @@ export function BlobPreviewChip({
         <Button
           type="button"
           variant="quiet"
+          aria-expanded={open}
           className="h-6 min-h-6 px-2 py-0 text-caption text-primary"
           onClick={() => void handleToggle()}
         >

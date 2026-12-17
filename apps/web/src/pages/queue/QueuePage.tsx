@@ -26,6 +26,7 @@ import {
 import { useI18n } from "../../i18n/I18nProvider.js";
 import { cn } from "../../lib/utils.js";
 import { ProblemCard } from "../../problems/ProblemCard.js";
+import { deriveAttentionRowWorkBinding } from "../../problems/SelfHealingBlockCard.js";
 import {
   type ControlApprovalTarget,
   type ExecutableApprovalTarget,
@@ -590,6 +591,21 @@ export function QueuePage({
                     workspaces.map((node) => [node.workspaceId, node.name]),
                   )
                 }
+                rootWorkspaceId={
+                  workspaces.find((node) => node.parentWorkspaceId === null)
+                    ?.workspaceId
+                }
+                workBinding={
+                  selectedItem?.type === "attention-action"
+                    ? deriveAttentionRowWorkBinding(
+                        selectedItem.row,
+                        workspaces.find(
+                          (node) =>
+                            node.workspaceId === selectedItem.workspaceId,
+                        )?.currentWork,
+                      )
+                    : undefined
+                }
                 projectId={projectId}
                 actor={actor ?? ""}
                 token={token ?? undefined}
@@ -617,6 +633,20 @@ export function QueuePage({
               item={selectedItem}
               workspaceNames={
                 new Map(workspaces.map((node) => [node.workspaceId, node.name]))
+              }
+              rootWorkspaceId={
+                workspaces.find((node) => node.parentWorkspaceId === null)
+                  ?.workspaceId
+              }
+              workBinding={
+                selectedItem?.type === "attention-action"
+                  ? deriveAttentionRowWorkBinding(
+                      selectedItem.row,
+                      workspaces.find(
+                        (node) => node.workspaceId === selectedItem.workspaceId,
+                      )?.currentWork,
+                    )
+                  : undefined
               }
               projectId={projectId}
               actor={actor ?? ""}

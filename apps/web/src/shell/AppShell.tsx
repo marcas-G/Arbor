@@ -213,18 +213,37 @@ export function AppShell({
   useEffect(() => {
     if (!connected) return;
     const onKeyDown = (event: globalThis.KeyboardEvent): void => {
-      if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) {
+      if (
+        event.defaultPrevented ||
+        !(event.metaKey || event.ctrlKey) ||
+        event.altKey ||
+        event.shiftKey
+      ) {
         return;
       }
       if (event.key.toLowerCase() !== "o") return;
+      if (
+        typeof document !== "undefined" &&
+        document.querySelector('[data-model-setup-gate="true"]') !== null
+      ) {
+        return;
+      }
       const target = event.target;
       if (
         target instanceof HTMLElement &&
         (target.tagName === "INPUT" ||
           target.tagName === "TEXTAREA" ||
           target.tagName === "SELECT" ||
-          target.isContentEditable ||
-          target.closest('[role="dialog"]') !== null)
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (
+        !projectPanelOpen &&
+        typeof document !== "undefined" &&
+        document.querySelector(
+          '[role="dialog"]:not([data-inspector-sheet="true"])',
+        ) !== null
       ) {
         return;
       }
@@ -233,7 +252,7 @@ export function AppShell({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [connected]);
+  }, [connected, projectPanelOpen]);
 
   const isWorkbenchFlush =
     connected &&
@@ -257,6 +276,7 @@ export function AppShell({
         <div className={styles.main}>
           <Topbar
             route={route}
+            projectPanelOpen={projectPanelOpen}
             onOpenProjects={() => setProjectPanelOpen(true)}
           />
           <DisconnectedBanner />
