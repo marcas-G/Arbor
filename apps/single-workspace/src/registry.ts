@@ -597,7 +597,10 @@ export const makeSingleWorkspaceCommandHandlerRegistryLive = (
               AcceptanceRepositoryService,
               "insert" | "findByWorkRevision"
             >,
-            changesetMerge: makeProductionChangesetMergePort({ workspaces }),
+            changesetMerge: makeProductionChangesetMergePort({
+              workspaces,
+              sql,
+            }),
             onWorkspaceFrontierAdvance,
             buildChildChangeset: ({ childWorkspaceId }) =>
               Effect.gen(function* () {

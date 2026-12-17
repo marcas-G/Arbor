@@ -211,6 +211,7 @@ const childWorkspaceProposal = object({
   ),
   rationale: string,
   initialPrompt: optional(boundedString(1, 8192)),
+  requireVerification: optional(boolean),
   initialWork: optional(
     object({
       objective: string,

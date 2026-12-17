@@ -96,7 +96,10 @@ import {
   type W2WActionDependencies,
 } from "./control-actions/w2w.js";
 import { escalateHandler } from "./control-actions/w2w-escalate.js";
-import { mergeChildHandler } from "./control-actions/w2w-merge-child.js";
+import {
+  type MergeChildActionDependencies,
+  mergeChildHandler,
+} from "./control-actions/w2w-merge-child.js";
 import {
   type AcceptResultDependencies,
   acceptResultHandler,
@@ -214,6 +217,7 @@ export const makeSingleWorkspaceControlActionHandlers = (
     > &
     Partial<{
       waitVerifications: VerificationWaitEligibilityDependencies["verifications"];
+      mergeVerifications: MergeChildActionDependencies["verifications"];
     }> &
     Partial<
       Pick<
@@ -253,6 +257,12 @@ export const makeSingleWorkspaceControlActionHandlers = (
     escalateHandler(dependencies),
     mergeChildHandler({
       workspaces: dependencies.workspaces,
+      ...(dependencies.placement === undefined
+        ? {}
+        : { placement: dependencies.placement }),
+      ...(dependencies.mergeVerifications === undefined
+        ? {}
+        : { verifications: dependencies.mergeVerifications }),
       tx: dependencies.tx,
       blobs: dependencies.blobs,
       sql: dependencies.sql,
@@ -704,6 +714,7 @@ const makeSingleWorkspaceControlActionHandlersLayer = (
           inbox,
           verifications,
           waitVerifications: verifications,
+          mergeVerifications: verifications,
           sessions,
           sessionWrites: sessions,
           ...(Option.isSome(blockers) ? { blockers: blockers.value } : {}),

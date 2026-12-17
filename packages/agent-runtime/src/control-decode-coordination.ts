@@ -248,6 +248,7 @@ export const decodeChildWorkspaceProposal = (
         "responsibilityScope",
         "resourceOwnershipDelegation",
         "initialPrompt",
+        "requireVerification",
         "initialWork",
         "formationDepthHint",
         "plannedSubdivisions",
@@ -432,6 +433,16 @@ export const decodeChildWorkspaceProposal = (
       }
       initialPrompt = object.initialPrompt;
     }
+    let requireVerification: boolean | undefined;
+    if (object.requireVerification !== undefined) {
+      if (typeof object.requireVerification !== "boolean") {
+        return yield* invalidControlArguments(
+          invocation.toolName,
+          "requireVerification must be a boolean",
+        );
+      }
+      requireVerification = object.requireVerification;
+    }
     const initialWork = yield* decodeProposalInitialWork(
       invocation.toolName,
       object.initialWork,
@@ -453,6 +464,7 @@ export const decodeChildWorkspaceProposal = (
         ? {}
         : { resourceOwnershipDelegation }),
       ...(initialPrompt === undefined ? {} : { initialPrompt }),
+      ...(requireVerification === undefined ? {} : { requireVerification }),
       ...(initialWork === undefined ? {} : { initialWork }),
       ...(formationDepthHint === undefined ? {} : { formationDepthHint }),
       ...(plannedSubdivisions === undefined ? {} : { plannedSubdivisions }),

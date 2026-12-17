@@ -23,6 +23,7 @@ import { Effect } from "effect";
 import { describe, expect } from "vitest";
 import {
   completeAgentLoopStep,
+  DELIVER_INBOX_NUDGE_KIND,
   WORK_CONTINUATION_NUDGE_KIND,
   WORK_CONTINUATION_NUDGE_OBSERVATION,
 } from "../src/agent-loop-step-completion.js";
@@ -244,5 +245,67 @@ describe("Work-mode anti-stall nudge in completeAgentLoopStep", () => {
       });
       expect(appended).toHaveLength(0);
     }),
+  );
+
+  it.effect(
+    "appends deliver_inbox_nudge and continues on turn 0 when InboxEpisode has unhandled child Deliver (V3.1-D4)",
+    () =>
+      Effect.gen(function* () {
+        const { appended, tx, sessions, now } = makeHarness();
+        const turn0 = yield* completeAgentLoopStep({
+          input: {
+            execution: makeExecution({
+              _tag: "InboxEpisode",
+              entryKey: "msg:deliver-1",
+              inputKind: "Message",
+            }),
+            context,
+          },
+          decodedOutput: textOnlyOutput,
+          observations: [],
+          conversation: false,
+          deliverInboxPending: true,
+          turn: 0,
+          tx,
+          sessions,
+          now,
+        });
+
+        expect(turn0).toEqual({ _tag: "Continue" });
+        expect(appended).toHaveLength(1);
+        expect(appended[0]?.payload).toMatchObject({
+          source: "Runtime",
+          kind: DELIVER_INBOX_NUDGE_KIND,
+        });
+
+        const turn1 = yield* completeAgentLoopStep({
+          input: {
+            execution: makeExecution({
+              _tag: "InboxEpisode",
+              entryKey: "msg:deliver-1",
+              inputKind: "Message",
+            }),
+            context,
+          },
+          decodedOutput: textOnlyOutput,
+          observations: [],
+          conversation: false,
+          deliverInboxPending: true,
+          turn: 1,
+          tx,
+          sessions,
+          now,
+        });
+        expect(turn1).toEqual({
+          _tag: "Settle",
+          settlement: {
+            _tag: "Completed",
+            result: {
+              _tag: "InboxInputHandled",
+              entryKey: "msg:deliver-1",
+            },
+          },
+        });
+      }),
   );
 });

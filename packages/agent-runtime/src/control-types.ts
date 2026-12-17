@@ -187,8 +187,11 @@ export type AgentAction =
     }
   | {
       readonly _tag: "MergeChild";
-      readonly childWorkspaceId: WorkspaceId;
+      readonly childWorkspaceRef?: string;
+      readonly childWorkspaceId?: WorkspaceId;
       readonly allowOutOfScope?: boolean;
+      readonly requireVerification?: boolean;
+      readonly overrideUnverified?: boolean;
     }
   | {
       readonly _tag: "Escalate";
@@ -280,6 +283,7 @@ export type AgentAction =
           readonly addresses: ReadonlyArray<ResourceAddress>;
         };
         readonly initialPrompt?: string;
+        readonly requireVerification?: boolean;
         readonly formationDepthHint?: "Single" | "Recursive";
         readonly plannedSubdivisions?: ReadonlyArray<string>;
         readonly supersedesProposalIds?: ReadonlyArray<string>;

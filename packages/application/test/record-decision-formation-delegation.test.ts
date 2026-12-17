@@ -286,10 +286,7 @@ describe("Wave A: formation consumer L1->L2 relative anchoring, Blocked fulfillm
       ),
     );
 
-    expect(executedWithEnv).toEqual([
-      "CreateChildWorkspace",
-      "SubmitHumanMessage",
-    ]);
+    expect(executedWithEnv).toEqual(["CreateChildWorkspace", "AssignWork"]);
     expect(resolvedInputs[1]).toEqual([
       { _tag: "FileTree", path: `${l1RootPath}/packages/auth/tokens` },
     ]);
@@ -318,10 +315,7 @@ describe("Wave A: formation consumer L1->L2 relative anchoring, Blocked fulfillm
         projectId,
       ),
     );
-    expect(executedFallback).toEqual([
-      "CreateChildWorkspace",
-      "SubmitHumanMessage",
-    ]);
+    expect(executedFallback).toEqual(["CreateChildWorkspace", "AssignWork"]);
   });
 
   it("marks FormationFulfillment Blocked with FormationBoundaryOutsideParentCeiling on traversal or out-of-ceiling paths", async () => {

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import {
-  Actor,
+  type Actor,
   type ChildWorkspaceProposal,
   CommandId,
   ContextEpochNumber,
@@ -8,7 +8,7 @@ import {
   type FormationProposalRecord,
   MessageId,
   makeWorkspacePolicy,
-  Principal,
+  type Principal,
   type ProjectId,
   parse,
   type ResourceAddress,
@@ -157,7 +157,11 @@ export const formationCreatePlan = (args: {
     },
     resourceBoundaryRevision: parse(ResourceBoundaryRevision)(1),
     agentBinding: responsibilityBound(args.ids.workspaceId),
-    workspacePolicy: makeWorkspacePolicy(),
+    workspacePolicy: makeWorkspacePolicy(
+      args.snapshot.proposal.requireVerification === true
+        ? { requireVerification: true }
+        : {},
+    ),
     workspacePolicyRevision: parse(Revision)(0),
     revision: parse(Revision)(0),
     ...(args.snapshot.proposal.responsibilityScope === undefined
@@ -210,8 +214,20 @@ export interface FormationAssignPlan {
   readonly authority: VerifiedCommandAuthority;
 }
 
-/** DID v1.26 VDC: formation preserves the Parent-authored verification
- * mission exactly; Runtime must never invent acceptance criteria. */
+/** V3.1-D1: Whether a formation proposal carries an initial structured Work
+ * (either explicit `initialWork` or an `initialPrompt` auto-wrapped into Work). */
+export const hasFormationInitialWork = (proposal: {
+  readonly initialWork?: unknown;
+  readonly initialPrompt?: string | undefined;
+}): boolean =>
+  proposal.initialWork !== undefined ||
+  (typeof proposal.initialPrompt === "string" &&
+    proposal.initialPrompt.trim().length > 0);
+
+/** DID v1.26 VDC + V3.1-D1: formation preserves Parent-authored `initialWork`
+ * verbatim; when only `initialPrompt` is supplied, automatically wraps it into
+ * a structured `Work` (`WorkEpisode`) contract so child execution always runs
+ * with GoalDirected anti-stall discipline and traceable changeset review. */
 export const formationAssignPlan = (args: {
   readonly snapshot: FormationProposalRecord;
   readonly ids: FormationIds;
@@ -219,19 +235,68 @@ export const formationAssignPlan = (args: {
   readonly actor: PendingDomainEvent["actor"];
   readonly principal: Principal;
 }): FormationAssignPlan | null => {
-  const initialWork = args.snapshot.proposal.initialWork;
-  if (initialWork === undefined) {
+  const proposal = args.snapshot.proposal;
+  const initialWork = proposal.initialWork;
+  const trimmedPrompt =
+    typeof proposal.initialPrompt === "string"
+      ? proposal.initialPrompt.trim()
+      : "";
+  if (initialWork === undefined && trimmedPrompt.length === 0) {
     return null;
   }
+  const synthesizedConstraints: ReadonlyArray<string> = [
+    ...proposal.responsibilityDraft.excludes.map(
+      (excluded) => `Do not modify excluded path: ${excluded}`,
+    ),
+    ...(proposal.responsibilityScope !== undefined
+      ? [
+          `Stay within allowedWriteGlobs: ${proposal.responsibilityScope.allowedWriteGlobs.join(", ")}`,
+        ]
+      : []),
+    ...(proposal.requireVerification === true
+      ? ["Independent Verification PASS required before parent merge."]
+      : []),
+  ];
+  const synthesizedGoal =
+    trimmedPrompt.length > 240
+      ? `${trimmedPrompt.slice(0, 237)}...`
+      : trimmedPrompt;
+  const effectiveWork =
+    initialWork !== undefined
+      ? initialWork
+      : {
+          objective: trimmedPrompt,
+          why:
+            proposal.rationale.trim().length > 0
+              ? proposal.rationale.trim()
+              : `Execute delegated mission for child workspace "${proposal.name}".`,
+          constraints: synthesizedConstraints,
+          completionExpectation:
+            "Complete the delegated mission inside this Workspace boundary, verify locally with tests/checks, and claim completion with concrete observed evidence.",
+          verificationMission: {
+            goal: `Verify completion of ${proposal.name}: ${synthesizedGoal}`,
+            criteria: [
+              {
+                criterionId: "crit-delegated-mission",
+                requirement: trimmedPrompt,
+                required: true,
+              },
+            ],
+            riskRequirements:
+              proposal.requireVerification === true
+                ? ["Independent Verification PASS required before merge."]
+                : [],
+          },
+        };
   const payload = {
     workId: args.ids.workId,
     workspaceId: args.ids.workspaceId,
     expectedWorkspaceRevision: parse(Revision)(0),
-    objective: initialWork.objective,
-    why: initialWork.why,
-    constraints: initialWork.constraints,
-    completionExpectation: initialWork.completionExpectation,
-    verificationMission: initialWork.verificationMission,
+    objective: effectiveWork.objective,
+    why: effectiveWork.why,
+    constraints: effectiveWork.constraints,
+    completionExpectation: effectiveWork.completionExpectation,
+    verificationMission: effectiveWork.verificationMission,
     provenance: {
       predecessorWorkId: null,
       reason: `formation:${args.snapshot.proposalId}`,
@@ -268,53 +333,13 @@ export interface FormationInitialPromptPlan {
   readonly authority: VerifiedCommandAuthority;
 }
 
-/** Unified conversation formation kickoff: when `initialPrompt` is present and
- * legacy `initialWork` is omitted, dispatches the parent's initial directive
- * directly into the new Child Workspace's unified conversation stream with
- * `workspace:<parentWorkspaceId>` provenance. */
-export const formationInitialPromptPlan = (args: {
+/** @deprecated V3.1-D1 unified child delegation onto structured `Work` via
+ * `formationAssignPlan`. Retained as a no-op export for read-only callers. */
+export const formationInitialPromptPlan = (_args: {
   readonly snapshot: FormationProposalRecord;
   readonly ids: FormationIds;
   readonly projectId: ProjectId;
-}): FormationInitialPromptPlan | null => {
-  if (args.snapshot.proposal.initialWork !== undefined) {
-    return null;
-  }
-  const initialPrompt = args.snapshot.proposal.initialPrompt;
-  if (typeof initialPrompt !== "string" || initialPrompt.trim().length === 0) {
-    return null;
-  }
-  const parentIdentity = `workspace:${String(args.snapshot.parentWorkspaceId)}`;
-  const principal = parse(Principal)(parentIdentity);
-  const actor = parse(Actor)(parentIdentity);
-  const payload = {
-    messageId: args.ids.initialPromptMessageId,
-    targetWorkspaceId: args.ids.workspaceId,
-    bodyRef: initialPrompt,
-  };
-  return {
-    payload,
-    principal,
-    actor,
-    authority: {
-      _tag: "SubmitHumanMessageAuthority",
-      submissionOrigin: "System",
-      senderWorkspaceId: args.snapshot.parentWorkspaceId,
-      principal,
-      commandId: args.ids.initialPromptCommandId,
-      semanticRequestFingerprint: semanticRequestFingerprint({
-        commandType: "SubmitHumanMessage",
-        projectId: args.projectId,
-        actor,
-        schemaVersion: "1",
-        payload,
-      }),
-      projectId: args.projectId,
-      targetWorkspaceId: args.ids.workspaceId,
-      messageId: args.ids.initialPromptMessageId,
-    },
-  };
-};
+}): FormationInitialPromptPlan | null => null;
 
 /** P6 `01` §4: deterministic depth computation — pure structure, no model.
  * `FirstLayer` means the proposer IS the root workspace (S1.4 step 4). */
@@ -479,6 +504,9 @@ export const isChildWorkspaceProposal = (
     (typeof candidate.initialPrompt === "string" &&
       candidate.initialPrompt.trim().length > 0 &&
       candidate.initialPrompt.length <= 8192);
+  const validRequireVerification =
+    candidate.requireVerification === undefined ||
+    typeof candidate.requireVerification === "boolean";
   const validResponsibilityScope = (() => {
     if (candidate.responsibilityScope === undefined) return true;
     if (
@@ -527,6 +555,7 @@ export const isChildWorkspaceProposal = (
     typeof candidate.resourceBoundaryDraft === "object" &&
     candidate.resourceBoundaryDraft !== null &&
     validInitialPrompt &&
+    validRequireVerification &&
     validInitialWork &&
     validOwnershipDelegation &&
     validResponsibilityScope &&

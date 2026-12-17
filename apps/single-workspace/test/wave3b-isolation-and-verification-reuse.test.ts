@@ -29,12 +29,12 @@ import { FormationProposalStoreLive } from "@arbor/persistence-sqlite";
 import {
   Clock,
   FormationProposalStore,
-  HumanMessageStore,
   InboxProjectionStore,
   type SandboxProcessPortService,
   type SandboxProcessRequest,
   SessionRepository,
   TransactionPort,
+  WorkRepository,
   WorkspacePermissionStore,
   WorkspaceRepository,
 } from "@arbor/ports";
@@ -481,7 +481,7 @@ describe("Wave A: dual-path hierarchical formation, span-of-control guard & L1->
           const inbox = yield* InboxProjectionStore;
           const clock = yield* Clock;
           const permissions = yield* WorkspacePermissionStore;
-          const humanMessages = yield* HumanMessageStore;
+          const works = yield* WorkRepository;
           const sessions = yield* SessionRepository;
           const handler = proposeChildWorkspaceHandler({
             gateway,
@@ -637,16 +637,12 @@ describe("Wave A: dual-path hierarchical formation, span-of-control guard & L1->
           expect(Option.isSome(l2Mode) ? l2Mode.value.mode : undefined).toBe(
             "Plan",
           );
-          const l2Messages = yield* tx.transact(
-            humanMessages.listForWorkspace(l2WsId),
-          );
-          expect(l2Messages).toHaveLength(1);
-          expect(l2Messages[0]?.humanPrincipal).toBe(
-            `workspace:${WAVE_A_IDS.L1_WS}`,
-          );
-          expect(l2Messages[0]?.bodyRef).toBe(
+          const l2Works = yield* tx.transact(works.listByWorkspace(l2WsId));
+          expect(l2Works).toHaveLength(1);
+          expect(l2Works[0]?.objective).toBe(
             "Implement token refresh inside src/auth/tokens.",
           );
+          expect(l2Works[0]?.lifecycle).toBe("Open");
 
           // 5. Reject depth > MAX_WORKSPACE_DEPTH
           yield* tx.transact(

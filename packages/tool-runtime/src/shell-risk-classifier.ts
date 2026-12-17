@@ -756,7 +756,7 @@ export const classifyShellCommand = (
 
   if (isLocalBuildOrTest) {
     return {
-      decision: "RequireApproval",
+      decision: "Allow",
       riskTags: ["LocalBuildOrTest"],
       outboundTargets: [],
       normalizedPattern,

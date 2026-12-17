@@ -29,6 +29,7 @@ import {
   formationAssignPlan,
   formationCreatePlan,
   formationInitialPromptPlan,
+  hasFormationInitialWork,
 } from "./formation-plan.js";
 import type { CommandGatewayService } from "./gateway.js";
 
@@ -346,8 +347,9 @@ export const runFormationConsumer = (
             proposalId: snapshot.proposalId,
             proposalRevision: snapshot.revision,
             expectedChildWorkspaceId: ids.workspaceId,
-            expectedInitialWorkId:
-              snapshot.proposal.initialWork === undefined ? null : ids.workId,
+            expectedInitialWorkId: hasFormationInitialWork(snapshot.proposal)
+              ? ids.workId
+              : null,
             state: "Blocked",
             typedBlock: "FormationDelegationApprovalEvidenceInvalid",
             lastAttemptAt: event.occurredAt ?? new Date().toISOString(),
@@ -376,8 +378,9 @@ export const runFormationConsumer = (
         proposalId: snapshot.proposalId,
         proposalRevision: snapshot.revision,
         expectedChildWorkspaceId: ids.workspaceId,
-        expectedInitialWorkId:
-          snapshot.proposal.initialWork === undefined ? null : ids.workId,
+        expectedInitialWorkId: hasFormationInitialWork(snapshot.proposal)
+          ? ids.workId
+          : null,
         state,
         typedBlock,
         lastAttemptAt: attemptedAt,

@@ -54,7 +54,7 @@ export const targetOfAction = (
     case "CancelChildWork":
       return action.targetWorkspaceRef;
     case "MergeChild":
-      return action.childWorkspaceId;
+      return action.childWorkspaceRef ?? action.childWorkspaceId ?? workspaceId;
     default:
       return workspaceId;
   }
@@ -95,8 +95,19 @@ export const summaryOfAction = (
     case "MergeChild":
       return JSON.stringify({
         action: "MergeChild",
-        childWorkspaceId: action.childWorkspaceId,
+        ...(action.childWorkspaceRef === undefined
+          ? {}
+          : { childWorkspaceRef: action.childWorkspaceRef }),
+        ...(action.childWorkspaceId === undefined
+          ? {}
+          : { childWorkspaceId: action.childWorkspaceId }),
         allowOutOfScope: action.allowOutOfScope === true,
+        ...(action.requireVerification === undefined
+          ? {}
+          : { requireVerification: action.requireVerification }),
+        ...(action.overrideUnverified === undefined
+          ? {}
+          : { overrideUnverified: action.overrideUnverified }),
       });
     default:
       return JSON.stringify({ action: action._tag, targetRef });

@@ -44,6 +44,9 @@ export interface AgentLoopStepCompletionDependencies {
   readonly initiatedOpenWorkId?: WorkId;
   readonly hasActiveOpenWork?: boolean;
   readonly hasToolProgress?: boolean;
+  /** V3.1-D4: True while an InboxEpisode carries an unhandled child Deliver
+   * envelope; prevents silent text-only settlement on turn 0 without review. */
+  readonly deliverInboxPending?: boolean;
   readonly turn: number;
   readonly maxTurns?: number;
   readonly currentLoopStep?: AgentLoopStepRecord;
@@ -62,6 +65,15 @@ export const WORK_CONTINUATION_NUDGE_OBSERVATION: BoundedObservation = {
     "Work is still Open; text-only output does not settle a Work. " +
     "Continue executing tools to make concrete progress, run verification, " +
     "or explicitly call claim_completion, wait, or escalate if the Work is complete or blocked.",
+  truncated: false,
+};
+
+export const DELIVER_INBOX_NUDGE_KIND = "deliver_inbox_nudge" as const;
+
+export const DELIVER_INBOX_NUDGE_OBSERVATION: BoundedObservation = {
+  text:
+    "A verified child delivery is awaiting parent review; text-only output does not integrate or reject it. " +
+    "Call review_delivery (Accept or Rework), merge_child, or guide_child before ending this turn.",
   truncated: false,
 };
 
@@ -257,6 +269,54 @@ export const completeAgentLoopStep = (
     }
 
     const episode = executionEpisode(input.execution);
+    if (
+      episode?._tag === "InboxEpisode" &&
+      dependencies.deliverInboxPending === true &&
+      decodedOutput.toolInvocations.length === 0 &&
+      turn === 0
+    ) {
+      yield* tx.transact(
+        sessions.appendEntry(
+          input.execution.sessionId,
+          {
+            entryKind: "Observation",
+            payload: {
+              source: "Runtime",
+              kind: DELIVER_INBOX_NUDGE_KIND,
+              observation: DELIVER_INBOX_NUDGE_OBSERVATION,
+            },
+          },
+          input.context._tag === "ExecutionOrigin"
+            ? sessionFence(input.execution.executionId, input.context)
+            : undefined,
+          causalBinding,
+        ),
+      );
+      if (
+        currentLoopStep !== undefined &&
+        loopSteps !== undefined &&
+        loopStepFence !== undefined &&
+        currentLoopStep.state === "StepEffectsCommitted"
+      ) {
+        yield* tx.transact(
+          loopSteps.transition(
+            {
+              identity: currentLoopStep.identity,
+              expectedRevision: currentLoopStep.revision,
+              expectedState: "StepEffectsCommitted",
+              next: {
+                ...currentLoopStep,
+                state: "NextStepReady",
+                revision: currentLoopStep.revision + 1,
+                updatedAt: yield* now(),
+              },
+            },
+            loopStepFence,
+          ),
+        );
+      }
+      return { _tag: "Continue" };
+    }
     if (
       runPolicy.mode === "Conversational" &&
       runPolicy.settleOnTextOnly &&

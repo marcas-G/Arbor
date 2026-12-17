@@ -24,9 +24,14 @@ export interface ChildWorkspaceProposal {
     | ResourceOwnershipDelegation
     | undefined;
   readonly rationale: string;
-  /** Preferred initial prompt dispatched directly into the new Child
-   * Workspace's unified conversation stream with ParentWorkspace provenance. */
+  /** Initial child directive; automatically wrapped into an initial structured
+   * Work contract (WorkEpisode) when explicit `initialWork` is omitted (V3.1-D1). */
   readonly initialPrompt?: string | undefined;
+  /** Employer-controlled independent verification requirement for this child
+   * Workspace before parent merge (V3.1-D2). Defaults to `false` (fine-grained
+   * children run local self-tests and merge into Parent for unified verification;
+   * set `true` for major/high-risk children requiring independent child PASS). */
+  readonly requireVerification?: boolean | undefined;
   readonly initialWork?:
     | {
         readonly objective: string;
