@@ -4,6 +4,7 @@ import {
   readBootModelName,
   requestModelSetupDialog,
 } from "../../api/modelConfigurationEvents.js";
+import { navigate, parseRoute } from "../../api/router.js";
 import { FormFeedback } from "../../commands/forms/FormFeedback.js";
 import { useCommandSubmission } from "../../commands/useCommandSubmission.js";
 import { ArborLogo } from "../../components/ArborLogo.js";
@@ -21,10 +22,12 @@ import { HumanTurnCard } from "./HumanTurnCard.js";
 
 /** The browser displays one server-authoritative longitudinal engineering timeline. */
 export function MessageRow({
+  projectId,
   message,
   workspaceId,
   canInteract,
 }: {
+  readonly projectId?: string | undefined;
   readonly message: ConversationMessage;
   readonly workspaceId: string;
   readonly canInteract: boolean;
@@ -102,13 +105,30 @@ export function MessageRow({
   };
 
   const openVerificationInspector = (): void => {
-    studio.setInspectedWorkspaceId(workspaceId);
-    studio.setInspectorOpen(true);
     window.dispatchEvent(
       new CustomEvent("arbor:inspector-tab", {
         detail: { workspaceId, tab: "verify" },
       }),
     );
+    const currentRoute =
+      typeof window !== "undefined"
+        ? parseRoute(window.location.pathname)
+        : null;
+    if (currentRoute !== null && currentRoute.name !== "workbench") {
+      navigate({
+        name: "workspace",
+        projectId: projectId ?? currentRoute.projectId,
+        workspaceId,
+        tab: "verification",
+      });
+      return;
+    }
+    studio.setInspectedWorkspaceId(workspaceId);
+    studio.setInspectorTab("verify");
+    if (studio.studioMode === "inbox") {
+      studio.setStudioMode("stream");
+    }
+    studio.setInspectorOpen(true);
   };
 
   return (

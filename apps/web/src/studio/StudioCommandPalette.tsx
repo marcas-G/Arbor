@@ -249,10 +249,7 @@ export function StudioCommandPalette({
                         ) {
                           onSelectStudioMode("graph");
                         } else {
-                          navigateToStudio(projectId, {
-                            mode: "graph",
-                            inspector: true,
-                          });
+                          navigateToStudio(projectId, { mode: "graph" });
                           onSelectStudioMode?.("graph");
                         }
                       })

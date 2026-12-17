@@ -583,6 +583,7 @@ export function ConversationTab({
                 <div className="mx-auto w-full max-w-[64rem]">
                   <ErrorBoundary variant="inline" resetKey={message.key}>
                     <MessageRow
+                      projectId={projectId}
                       message={message}
                       workspaceId={workspaceId}
                       canInteract={canInteract}

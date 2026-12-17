@@ -188,9 +188,6 @@ export function Topbar({
                 value={topbarCanvasToggleValue}
                 onChange={(nextMode) => {
                   studio.setStudioMode(nextMode);
-                  if (nextMode === "graph") {
-                    studio.setInspectorOpen(true);
-                  }
                 }}
                 options={[
                   {
@@ -219,21 +216,23 @@ export function Topbar({
                 ]}
               />
             </div>
-            <button
-              type="button"
-              title={t("studio.toggleInspector")}
-              aria-label={t("studio.toggleInspector")}
-              aria-pressed={studio.inspectorOpen}
-              onClick={studio.toggleInspector}
-              className={cn(
-                "arbor-ui-ease grid size-7 cursor-pointer place-items-center rounded-md border border-solid",
-                studio.inspectorOpen
-                  ? "border-border/70 bg-surface-subtle text-foreground"
-                  : "border-transparent bg-transparent text-muted-foreground hover:bg-surface-subtle/80 hover:text-foreground",
-              )}
-            >
-              <Icon name="panel-right" size={14} />
-            </button>
+            {studio.studioMode !== "inbox" ? (
+              <button
+                type="button"
+                title={t("studio.toggleInspector")}
+                aria-label={t("studio.toggleInspector")}
+                aria-pressed={studio.inspectorOpen}
+                onClick={studio.toggleInspector}
+                className={cn(
+                  "arbor-ui-ease grid size-7 cursor-pointer place-items-center rounded-md border border-solid",
+                  studio.inspectorOpen
+                    ? "border-border/70 bg-surface-subtle text-foreground"
+                    : "border-transparent bg-transparent text-muted-foreground hover:bg-surface-subtle/80 hover:text-foreground",
+                )}
+              >
+                <Icon name="panel-right" size={14} />
+              </button>
+            ) : null}
           </>
         ) : null}
       </div>

@@ -99,9 +99,6 @@ function StudioGlobalOverlays({
           studio.setSettingsModalOpen(false);
           onCloseProjects();
           studio.setStudioMode(mode);
-          if (mode === "graph") {
-            studio.setInspectorOpen(true);
-          }
         }}
         onDiveWorkspace={(workspaceId) => {
           studio.setSettingsModalOpen(false);
