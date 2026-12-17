@@ -12,7 +12,7 @@
 2. **禁止兄弟私聊与跨兄弟依赖声明**：模块间协调或契约冲突一律通过 `Escalate` 上报共同的直接父工作区裁决与统筹（父节点可选择通过 `Guide` / `initialPrompt` / `Assign` 改派并通过基线同步分发结果）；新写路径不再向模型暴露兄弟间 `send_message` 或跨兄弟 `declare_dependency`。
 3. **结构化子 `Work` 统一委派（默认路径，确保自动验证与 Diff 闭环）**：
    - **L0→L1 架构审批边界始终保留**：无论工作区处于 `Plan`、`Ask` 或 `Bypass` 模式，L0 根工作区调用 `propose_workspace` 始终生成 `FormationProposal` 交由人类 `RecordDecision(Approve)` 审批；已批准的 L1+ 子工作区可在自身责任范围与权限上限内自主拆分 L2+。
-   - **子工作区委派一律绑定结构化 `Work` 契约与灵活防重复验证**：`propose_workspace` 激活后与父级委派统一创建/绑定结构化 `Work`（`WorkEpisode`；若调用方传入 `initialPrompt` 则自动封装为初始 `Work` 契约以保持向后兼容），确保子工作区天然享有 `GoalDirected` 防停摆、超轮次自动续跑、工作区内写文件免弹窗与 `readyResults` 结构化 Diff 交付；父工作区可按模块重要性通过 `requireVerification` 显式决定该子任务必须在子层先过 `verify`（`Pass` 凭证按 `changesetDigest` 绑定，避免父级重复验）还是先合入父工作区后再由父级统一集成 `verify`；
+   - **子工作区委派一律绑定结构化 `Work` 契约与雇主控制防重复验证**：`propose_workspace` 激活后与父级委派统一创建/绑定结构化 `Work`（`WorkEpisode`；若调用方传入 `initialPrompt` 则自动封装为初始 `Work` 契约以保持向后兼容），确保子工作区天然享有 `GoalDirected` 防停摆、超轮次自动续跑、工作区内写文件免弹窗与 `readyResults` 结构化 Diff 交付；父工作区作为雇主通过 `requireVerification` 显式决定该子任务是在子层独立验收（`true`，验证失败留在子层返工，`Pass` 凭证按 `changesetDigest` 绑定避免父级重复验）还是默认合入父工作区后由父级统一集成验收（`false`）；
    - 父工作区调用 `guide_child` 时，对存在活跃 `Open Work` 的子工作区走 `SteerWork`（`ReplyOrGuidance` 保持 `WorkRevision` 不变；`ContractAmendment` 推进 `WorkRevision + 1`），对无活跃 `Open Work` 的子工作区自动建立/启动新结构化 `Work` 并同步父基线；
    - **受控合入与基线同步**：`review_delivery(Accept)` 经 `AcceptWorkOutcome` 在校验范围与验证要求后原子合入父工作区并同步推进子工作区 Git `baseCommitSha`；`merge_child` 接受不透明 `wref_...`（兼容 `ws_...`）并在目标任务要求验证时校验 `changeset_digest` 权威 `Pass` 记录（允许人类显式覆盖）；遇到合并冲突时向父工作区暴露结构化冲突摘要以便返工对齐。
 4. **组织治理动作与通信协议解耦**：创建/退役工作区（`propose_workspace` / `RetireChildWorkspace`）与分配沙箱上限（`allocate_workspace_sandbox`）属于组织结构与权限治理，不属于工作区通信消息原语；其中 `allocate_workspace_sandbox` 严格拒绝已过期或非法的 `expiresAt`（避免静默写入失效授权）。
@@ -82,6 +82,6 @@
 ## 6. 2B 模型控制工具面与历史只读兼容
 
 1. **面向模型的新写控制面收口**：
-   - `Planner`（主对话与主任务）及 `WorkspaceInput` 统一暴露清晰强类型的原生 W2W 与独立验证核控制工具：`propose_workspace`、`assign_work`、`guide_child`、`review_delivery`、`merge_child`、`cancel_child_work`、`verify`、`wait_external`、`escalate`（对 `Root Workspace` 隐藏）。
+   - `Planner`（主对话与主任务）及 `WorkspaceInput` 统一暴露清晰强类型的原生 W2W 控制工具：`propose_workspace`、`assign_work`、`guide_child`、`review_delivery`、`merge_child`、`cancel_child_work`、`wait_external`、`escalate`（对 `Root Workspace` 隐藏）；外部独立验收 Agent 严格位于工作区 Semantic-CPU 之外，不作为 Planner 工具暴露。
    - `send_message`、`accept_result`、`produce_deliverable`、`deliver`、`declare_dependency` 与 `resolve_work_blocker` 从面向模型的新写工具目录退休。
 2. **只读历史回放保证**：旧版指令名、事件负载与命令编解码器作为历史兼容与审计只读路径完整保留，不得破坏现有 SQLite Schema 59 → 60 历史记录。
