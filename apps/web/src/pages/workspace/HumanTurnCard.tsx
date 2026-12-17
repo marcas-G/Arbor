@@ -273,6 +273,7 @@ export function HumanTurnCard({
         {isLongPrompt ? (
           <button
             type="button"
+            aria-expanded={promptExpanded}
             onClick={() => setPromptExpanded((prev) => !prev)}
             className="mt-1.5 inline-flex cursor-pointer items-center gap-1 border-0 bg-transparent p-0 font-sans text-caption font-medium text-muted-foreground hover:text-foreground"
           >

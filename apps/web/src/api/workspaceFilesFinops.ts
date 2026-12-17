@@ -53,7 +53,32 @@ export const uploadWorkspaceAttachment = async (
         body: JSON.stringify(input),
       },
     );
-    return unwrap<UploadedAttachmentDto>(response);
+    const dto = await unwrap<
+      UploadedAttachmentDto & {
+        readonly sizeBytes?: number;
+        readonly bytes?: number;
+      }
+    >(response);
+    if (
+      dto === null ||
+      typeof dto.ref !== "string" ||
+      dto.ref.length === 0 ||
+      typeof dto.filename !== "string"
+    ) {
+      return null;
+    }
+    const byteSize =
+      typeof dto.byteSize === "number" && Number.isFinite(dto.byteSize)
+        ? dto.byteSize
+        : typeof dto.sizeBytes === "number" && Number.isFinite(dto.sizeBytes)
+          ? dto.sizeBytes
+          : typeof dto.bytes === "number" && Number.isFinite(dto.bytes)
+            ? dto.bytes
+            : 0;
+    return {
+      ...dto,
+      byteSize,
+    };
   } catch {
     return null;
   }

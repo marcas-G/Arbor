@@ -105,6 +105,7 @@ export function FinOpsBudgetCard({
         <Button
           type="button"
           variant={expanded ? "quiet" : "secondary"}
+          aria-expanded={expanded}
           onClick={() => setExpanded((prev) => !prev)}
         >
           {expanded

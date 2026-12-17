@@ -1,6 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
 import type { Route } from "../api/router.js";
-import { fetchProjectDirectory } from "../api/transport.js";
 import { FreshnessChip } from "../components/FreshnessChip.js";
 import { Icon } from "../components/Icon.js";
 import { RefreshingStatus } from "../components/RefreshingStatus.js";
@@ -16,28 +14,24 @@ import {
   usePassiveCachedView,
   usePassiveProjectInboxCount,
 } from "./usePassiveCachedView.js";
+import { useShellProjectDirectory } from "./useShellProjectDirectory.js";
 
 export function Topbar({
   route,
+  projectPanelOpen = false,
   onOpenProjects,
 }: {
   readonly route: Route | null;
+  readonly projectPanelOpen?: boolean | undefined;
   readonly onOpenProjects: () => void;
 }) {
   const { t } = useI18n();
   const freshness = useFreshness();
   const session = useSession();
   const studio = useStudio();
-  const directory = useQuery({
-    queryKey: ["project-directory"],
-    staleTime: 30_000,
-    queryFn: () =>
-      fetchProjectDirectory({
-        token: session.token,
-        onUnauthenticated: session.reportUnauthenticated,
-      }),
-    enabled: session.token !== null,
-  });
+  const { currentProject, projectUnavailable } = useShellProjectDirectory(
+    route?.projectId ?? null,
+  );
   const treeData = usePassiveCachedView(
     "responsibility-tree",
     route !== null ? route.projectId : null,
@@ -45,13 +39,6 @@ export function Topbar({
   const treeNodes = Array.isArray(treeData?.nodes) ? treeData.nodes : [];
   const topbarInboxCount = usePassiveProjectInboxCount(
     route !== null ? route.projectId : null,
-  );
-  const projects =
-    directory.data?.ok === true && Array.isArray(directory.data.dto?.projects)
-      ? directory.data.dto.projects
-      : [];
-  const currentProject = projects.find(
-    (project) => project.projectId === route?.projectId,
   );
   const projectName = currentProject?.name;
   const projectDirectoryPath = currentProject?.directoryPath;
@@ -133,7 +120,12 @@ export function Topbar({
             aria-label={t("studio.toggleLeftRail")}
             aria-pressed={!studio.leftRailCollapsed}
             onClick={studio.toggleLeftRail}
-            className="arbor-ui-ease grid size-7 shrink-0 cursor-pointer place-items-center rounded-md border-0 bg-transparent text-muted-foreground hover:bg-surface-subtle/80 hover:text-foreground max-[47.99rem]:hidden"
+            className={cn(
+              "arbor-ui-ease grid size-7 shrink-0 cursor-pointer place-items-center rounded-md border border-solid max-[47.99rem]:hidden",
+              !studio.leftRailCollapsed
+                ? "border-border/70 bg-surface-subtle text-foreground"
+                : "border-transparent bg-transparent text-muted-foreground hover:bg-surface-subtle/80 hover:text-foreground",
+            )}
           >
             <Icon name="panel-left" size={14} />
           </button>
@@ -150,6 +142,8 @@ export function Topbar({
               onClick={onOpenProjects}
               title={t("shell.brand.openProjectCenter")}
               aria-label={t("shell.brand.openProjectCenter")}
+              aria-haspopup="dialog"
+              aria-expanded={projectPanelOpen}
             >
               {projectName ?? "Arbor"}
             </button>
@@ -179,7 +173,7 @@ export function Topbar({
         (freshness.state === "stale" || freshness.state === "offline") ? (
           <FreshnessChip state={freshness.state} />
         ) : null}
-        {route?.name === "workbench" ? (
+        {route?.name === "workbench" && !projectUnavailable ? (
           <>
             <div className="max-[47.99rem]:hidden">
               <SegmentedControl<"stream" | "split" | "graph" | "inbox">
@@ -188,9 +182,6 @@ export function Topbar({
                 value={topbarCanvasToggleValue}
                 onChange={(nextMode) => {
                   studio.setStudioMode(nextMode);
-                  if (nextMode === "graph") {
-                    studio.setInspectorOpen(true);
-                  }
                 }}
                 options={[
                   {
@@ -219,21 +210,23 @@ export function Topbar({
                 ]}
               />
             </div>
-            <button
-              type="button"
-              title={t("studio.toggleInspector")}
-              aria-label={t("studio.toggleInspector")}
-              aria-pressed={studio.inspectorOpen}
-              onClick={studio.toggleInspector}
-              className={cn(
-                "arbor-ui-ease grid size-7 cursor-pointer place-items-center rounded-md border border-solid",
-                studio.inspectorOpen
-                  ? "border-border/70 bg-surface-subtle text-foreground"
-                  : "border-transparent bg-transparent text-muted-foreground hover:bg-surface-subtle/80 hover:text-foreground",
-              )}
-            >
-              <Icon name="panel-right" size={14} />
-            </button>
+            {studio.studioMode !== "inbox" ? (
+              <button
+                type="button"
+                title={t("studio.toggleInspector")}
+                aria-label={t("studio.toggleInspector")}
+                aria-pressed={studio.inspectorOpen}
+                onClick={studio.toggleInspector}
+                className={cn(
+                  "arbor-ui-ease grid size-7 cursor-pointer place-items-center rounded-md border border-solid",
+                  studio.inspectorOpen
+                    ? "border-border/70 bg-surface-subtle text-foreground"
+                    : "border-transparent bg-transparent text-muted-foreground hover:bg-surface-subtle/80 hover:text-foreground",
+                )}
+              >
+                <Icon name="panel-right" size={14} />
+              </button>
+            ) : null}
           </>
         ) : null}
       </div>

@@ -26,6 +26,7 @@ import {
 import { useI18n } from "../../i18n/I18nProvider.js";
 import { cn } from "../../lib/utils.js";
 import { ProblemCard } from "../../problems/ProblemCard.js";
+import { deriveAttentionRowWorkBinding } from "../../problems/SelfHealingBlockCard.js";
 import {
   type ControlApprovalTarget,
   type ExecutableApprovalTarget,
@@ -302,6 +303,7 @@ export function QueuePage({
       : null;
   const selectedItem =
     items.find((item) => item.id === selectedId) ?? items[0] ?? null;
+  const activeItemId = compact ? selectedId : (selectedItem?.id ?? null);
   const selectedReceipt =
     selectedItem === null
       ? null
@@ -517,7 +519,7 @@ export function QueuePage({
                   <button
                     type="button"
                     className={styles.itemButton}
-                    aria-pressed={item.id === selectedItem?.id}
+                    aria-pressed={item.id === activeItemId}
                     onClick={() => {
                       setSelectedId(item.id);
                       setAcceptanceOpenFor(null);
@@ -589,6 +591,21 @@ export function QueuePage({
                     workspaces.map((node) => [node.workspaceId, node.name]),
                   )
                 }
+                rootWorkspaceId={
+                  workspaces.find((node) => node.parentWorkspaceId === null)
+                    ?.workspaceId
+                }
+                workBinding={
+                  selectedItem?.type === "attention-action"
+                    ? deriveAttentionRowWorkBinding(
+                        selectedItem.row,
+                        workspaces.find(
+                          (node) =>
+                            node.workspaceId === selectedItem.workspaceId,
+                        )?.currentWork,
+                      )
+                    : undefined
+                }
                 projectId={projectId}
                 actor={actor ?? ""}
                 token={token ?? undefined}
@@ -616,6 +633,20 @@ export function QueuePage({
               item={selectedItem}
               workspaceNames={
                 new Map(workspaces.map((node) => [node.workspaceId, node.name]))
+              }
+              rootWorkspaceId={
+                workspaces.find((node) => node.parentWorkspaceId === null)
+                  ?.workspaceId
+              }
+              workBinding={
+                selectedItem?.type === "attention-action"
+                  ? deriveAttentionRowWorkBinding(
+                      selectedItem.row,
+                      workspaces.find(
+                        (node) => node.workspaceId === selectedItem.workspaceId,
+                      )?.currentWork,
+                    )
+                  : undefined
               }
               projectId={projectId}
               actor={actor ?? ""}

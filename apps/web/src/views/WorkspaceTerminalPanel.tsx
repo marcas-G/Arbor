@@ -15,10 +15,12 @@ export function WorkspaceTerminalPanel({
   workspaceId,
   token,
   compact = false,
+  disabled = false,
 }: {
   readonly workspaceId: string;
   readonly token?: string | null;
   readonly compact?: boolean | undefined;
+  readonly disabled?: boolean | undefined;
 }) {
   const { t } = useI18n();
   const queryClient = useContext(QueryClientContext);
@@ -145,6 +147,7 @@ export function WorkspaceTerminalPanel({
   };
 
   const handleCiteOutput = (): void => {
+    if (disabled) return;
     const trimmed = outputLog.trim();
     if (trimmed.length === 0) return;
     const excerpt = trimmed.length > 2000 ? `${trimmed.slice(-2000)}` : trimmed;
@@ -176,6 +179,7 @@ export function WorkspaceTerminalPanel({
       <div className="grid shrink-0 grid-cols-2 gap-1 rounded-lg bg-rail-raised/80 p-0.5">
         <button
           type="button"
+          aria-pressed={activeTab === "terminal"}
           onClick={() => setActiveTab("terminal")}
           className={cn(
             "cursor-pointer rounded-md border-0 py-1.5 text-center font-sans text-caption transition-colors",
@@ -188,6 +192,7 @@ export function WorkspaceTerminalPanel({
         </button>
         <button
           type="button"
+          aria-pressed={activeTab === "processes"}
           onClick={() => {
             setActiveTab("processes");
             void refreshProcesses();
@@ -285,14 +290,16 @@ export function WorkspaceTerminalPanel({
 
             {outputLog.length > 0 ? (
               <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={handleCiteOutput}
-                  className="inline-flex cursor-pointer items-center gap-1 rounded border-0 bg-transparent px-1.5 py-0.5 font-sans text-caption text-primary hover:bg-surface-subtle"
-                >
-                  <Icon name="quote" size={11} />
-                  <span>{t("studio.termInsertIntoChat")}</span>
-                </button>
+                {!disabled ? (
+                  <button
+                    type="button"
+                    onClick={handleCiteOutput}
+                    className="inline-flex cursor-pointer items-center gap-1 rounded border-0 bg-transparent px-1.5 py-0.5 font-sans text-caption text-primary hover:bg-surface-subtle"
+                  >
+                    <Icon name="quote" size={11} />
+                    <span>{t("studio.termInsertIntoChat")}</span>
+                  </button>
+                ) : null}
                 <button
                   type="button"
                   onClick={() => void handleCopyOutput()}

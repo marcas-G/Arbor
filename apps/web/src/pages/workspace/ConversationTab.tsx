@@ -160,21 +160,32 @@ export function ConversationTab({
     );
   }, [conversation.messages, normalizedSearch, searchOpen]);
 
+  const hasSearchableMessages = conversation.messages.length > 0;
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
       if (
-        (event.metaKey || event.ctrlKey) &&
-        event.shiftKey &&
-        event.key.toLowerCase() === "f"
+        event.defaultPrevented ||
+        !hasSearchableMessages ||
+        !(event.metaKey || event.ctrlKey) ||
+        !event.shiftKey ||
+        event.altKey ||
+        event.key.toLowerCase() !== "f"
       ) {
-        event.preventDefault();
-        setSearchOpen(true);
-        queueMicrotask(() => searchInputRef.current?.focus());
+        return;
       }
+      if (
+        typeof document !== "undefined" &&
+        document.querySelector('[role="dialog"]') !== null
+      ) {
+        return;
+      }
+      event.preventDefault();
+      setSearchOpen(true);
+      queueMicrotask(() => searchInputRef.current?.focus());
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+  }, [hasSearchableMessages]);
 
   const virtuosoComponents = useMemo(
     () => ({
@@ -583,6 +594,7 @@ export function ConversationTab({
                 <div className="mx-auto w-full max-w-[64rem]">
                   <ErrorBoundary variant="inline" resetKey={message.key}>
                     <MessageRow
+                      projectId={projectId}
                       message={message}
                       workspaceId={workspaceId}
                       canInteract={canInteract}

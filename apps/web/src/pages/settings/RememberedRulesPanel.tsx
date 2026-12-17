@@ -251,8 +251,22 @@ export function RememberedRulesPanel({
           modeDto?.effectiveMode ??
           modeDto?.permissionMode ??
           (current.profile === "ReadOnly" ? "Plan" : "Ask");
+        const ceiling = detail?.permissionCeiling;
+        const ceilingRank = ceiling === "Plan" ? 0 : ceiling === "Ask" ? 1 : 2;
+        const modeRank: Readonly<Record<WorkspacePermissionModeTier, number>> =
+          {
+            Plan: 0,
+            Ask: 1,
+            Bypass: 2,
+          };
+        const baseModes: ReadonlyArray<WorkspacePermissionModeTier> =
+          current.profile === "ReadOnly"
+            ? ["Plan"]
+            : (["Plan", "Ask", "Bypass"] as const).filter(
+                (tier) => modeRank[tier] <= ceilingRank,
+              );
         const allowedModes: ReadonlyArray<WorkspacePermissionModeTier> =
-          current.profile === "ReadOnly" ? ["Plan"] : ["Plan", "Ask", "Bypass"];
+          node.status === "retired" ? [] : baseModes;
         out.push({
           workspaceId: node.workspaceId,
           workspaceName: node.name,

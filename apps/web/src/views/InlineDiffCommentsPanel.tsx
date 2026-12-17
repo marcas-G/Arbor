@@ -202,7 +202,14 @@ export function InlineDiffCommentsPanel({
           }}
           className="min-w-44 flex-1 rounded-md border border-solid border-border/75 bg-card px-2.5 py-1 text-caption text-foreground focus-visible:outline-2 focus-visible:outline-ring"
         />
-        <Button type="button" variant="quiet" onClick={addComment}>
+        <Button
+          type="button"
+          variant="quiet"
+          disabled={
+            commentText.trim().length === 0 || effectivePath.length === 0
+          }
+          onClick={addComment}
+        >
           <Icon name="plus" size={12} />
           <span>{t("studio.diffCommentsAdd")}</span>
         </Button>

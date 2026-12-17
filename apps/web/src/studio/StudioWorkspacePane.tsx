@@ -27,16 +27,20 @@ export function StudioWorkspacePane({
   projectId,
   hiddenOnMobile,
   selectedId,
+  inspectorOpen = false,
   onSelectWorkspace,
   onDiveWorkspace,
   onOpenInspector,
+  onToggleInspector,
 }: {
   readonly projectId: string;
   readonly hiddenOnMobile: boolean;
   readonly selectedId: string | null;
+  readonly inspectorOpen?: boolean | undefined;
   readonly onSelectWorkspace: (workspaceId: string) => void;
   readonly onDiveWorkspace: (workspaceId: string) => void;
   readonly onOpenInspector: () => void;
+  readonly onToggleInspector?: (() => void) | undefined;
 }) {
   const { t } = useI18n();
   const [viewMode, setViewMode] = useState<"graph" | "list">("graph");
@@ -255,9 +259,10 @@ export function StudioWorkspacePane({
                 </strong>
                 <div className="flex items-center gap-1">
                   <Button
-                    variant="quiet"
+                    variant={inspectorOpen ? "secondary" : "quiet"}
+                    aria-pressed={inspectorOpen}
                     className="min-h-6 h-6 px-2 py-0 text-caption"
-                    onClick={onOpenInspector}
+                    onClick={onToggleInspector ?? onOpenInspector}
                   >
                     {t("studio.openChangesAndVerify")}
                   </Button>

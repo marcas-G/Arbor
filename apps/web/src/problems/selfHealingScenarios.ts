@@ -1,5 +1,6 @@
 import type {
   AttentionRow,
+  CurrentWorkSummary,
   WorkDetailRes,
   WorkspaceDetailRes,
 } from "@arbor/api-contracts";
@@ -11,6 +12,7 @@ export type SelfHealingScenario =
       readonly executionId?: string | undefined;
       readonly actionId?: string | undefined;
       readonly actionSummary?: string | undefined;
+      readonly targetWorkId?: string | undefined;
     }
   | {
       readonly kind: "provider-blocked";
@@ -112,7 +114,7 @@ export function deriveAttentionSelfHealingScenario(
     case "ReconciliationEscalated":
     case "F18VerificationSignalReconciliation":
     case "VerificationSignalReconciliation":
-      return { kind: "outcome-unknown" };
+      return { kind: "outcome-unknown", targetWorkId: row.workId };
     case "TerminalProviderFailure":
       return {
         kind: "provider-blocked",
@@ -148,4 +150,28 @@ export function deriveWorkspaceSelfHealingScenario(
     return { kind: "sealed-readonly", targetType: "work" };
   }
   return null;
+}
+
+export function deriveAttentionRowWorkBinding(
+  row: AttentionRow,
+  currentWork: CurrentWorkSummary | null | undefined,
+): SelfHealingWorkBinding | undefined {
+  const explicitWorkId = row.terminalProviderFailure?.workId ?? row.workId;
+  const explicitRevision =
+    row.terminalProviderFailure?.workRevision ?? row.targetWorkRevision;
+  if (explicitWorkId !== undefined && explicitRevision !== undefined) {
+    return {
+      workId: explicitWorkId,
+      expectedWorkRevision: explicitRevision,
+      objective: currentWork?.objective ?? "",
+    };
+  }
+  if (currentWork?.workId !== undefined) {
+    return {
+      workId: currentWork.workId,
+      expectedWorkRevision: currentWork.revision,
+      objective: currentWork.objective,
+    };
+  }
+  return undefined;
 }

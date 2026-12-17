@@ -19,6 +19,7 @@ import {
   DialogPortal,
   DialogTitle,
 } from "../components/ui/dialog.js";
+import { useCompactLayout } from "../components/useCompactLayout.js";
 import { resolveEnumLabel, WORKSPACE_STATUS_MAP } from "../i18n/enumMaps.js";
 import { useI18n } from "../i18n/I18nProvider.js";
 import { useTheme } from "../theme/ThemeProvider.js";
@@ -35,25 +36,30 @@ export function StudioCommandPalette({
   open,
   onOpenChange,
   route,
+  projectUnavailable = false,
   token,
   workspaces,
   onOpenProjects,
   onOpenSettingsModal,
   onSelectStudioMode,
   onDiveWorkspace,
+  onDismissOverlays,
 }: {
   readonly open: boolean;
   readonly onOpenChange: (next: boolean) => void;
   readonly route: Route | null;
+  readonly projectUnavailable?: boolean | undefined;
   readonly token?: string | null | undefined;
   readonly workspaces: ReadonlyArray<TreeViewNode>;
   readonly onOpenProjects: () => void;
   readonly onOpenSettingsModal: () => void;
   readonly onSelectStudioMode?: ((mode: StudioCanvasMode) => void) | undefined;
   readonly onDiveWorkspace?: ((workspaceId: string) => void) | undefined;
+  readonly onDismissOverlays?: (() => void) | undefined;
 }) {
   const { locale, setLocale, t } = useI18n();
   const { resolvedTheme, setPreference } = useTheme();
+  const mobileViewport = useCompactLayout(768);
   const [searchQuery, setSearchQuery] = useState("");
   const [searchHits, setSearchHits] = useState<
     ReadonlyArray<GlobalSearchHitDto>
@@ -82,7 +88,7 @@ export function StudioCommandPalette({
     const timer = setTimeout(() => {
       void queryGlobalSearchApi(trimmed, projectId ?? undefined, token)
         .then((res) => {
-          if (active) setSearchHits(res.hits);
+          if (active) setSearchHits(Array.isArray(res.hits) ? res.hits : []);
         })
         .finally(() => {
           if (active) setSearching(false);
@@ -96,6 +102,13 @@ export function StudioCommandPalette({
 
   useEffect(() => {
     const onKeyDown = (event: globalThis.KeyboardEvent): void => {
+      if (
+        event.defaultPrevented ||
+        typeof document === "undefined" ||
+        document.querySelector('[data-model-setup-gate="true"]') !== null
+      ) {
+        return;
+      }
       if (
         (event.metaKey || event.ctrlKey) &&
         !event.altKey &&
@@ -117,6 +130,7 @@ export function StudioCommandPalette({
 
   const openSearchHit = (hit: GlobalSearchHitDto): void => {
     runAndClose(() => {
+      onDismissOverlays?.();
       if (hit.workspaceId !== undefined) {
         if (
           route?.name === "workbench" &&
@@ -209,7 +223,7 @@ export function StudioCommandPalette({
                 </>
               ) : null}
 
-              {projectId !== null ? (
+              {projectId !== null && !projectUnavailable ? (
                 <CommandGroup
                   heading={t("studio.commandGroupNavigation")}
                   className={COMMAND_GROUP_CLASS}
@@ -249,10 +263,7 @@ export function StudioCommandPalette({
                         ) {
                           onSelectStudioMode("graph");
                         } else {
-                          navigateToStudio(projectId, {
-                            mode: "graph",
-                            inspector: true,
-                          });
+                          navigateToStudio(projectId, { mode: "graph" });
                           onSelectStudioMode?.("graph");
                         }
                       })
@@ -265,31 +276,33 @@ export function StudioCommandPalette({
                     </span>
                   </CommandItem>
 
-                  <CommandItem
-                    onSelect={() =>
-                      runAndClose(() => {
-                        if (
-                          route?.name === "workbench" &&
-                          onSelectStudioMode !== undefined
-                        ) {
-                          onSelectStudioMode("split");
-                        } else {
-                          navigateToStudio(projectId, { mode: "split" });
-                          onSelectStudioMode?.("split");
-                        }
-                      })
-                    }
-                    className={COMMAND_ITEM_CLASS}
-                  >
-                    <span className="inline-flex items-center gap-2">
-                      <Icon
-                        name="workbench"
-                        size={14}
-                        className="text-subtle"
-                      />
-                      <span>{t("studio.cmdSwitchToSplit")}</span>
-                    </span>
-                  </CommandItem>
+                  {mobileViewport ? null : (
+                    <CommandItem
+                      onSelect={() =>
+                        runAndClose(() => {
+                          if (
+                            route?.name === "workbench" &&
+                            onSelectStudioMode !== undefined
+                          ) {
+                            onSelectStudioMode("split");
+                          } else {
+                            navigateToStudio(projectId, { mode: "split" });
+                            onSelectStudioMode?.("split");
+                          }
+                        })
+                      }
+                      className={COMMAND_ITEM_CLASS}
+                    >
+                      <span className="inline-flex items-center gap-2">
+                        <Icon
+                          name="workbench"
+                          size={14}
+                          className="text-subtle"
+                        />
+                        <span>{t("studio.cmdSwitchToSplit")}</span>
+                      </span>
+                    </CommandItem>
+                  )}
 
                   <CommandItem
                     onSelect={() =>
@@ -315,7 +328,9 @@ export function StudioCommandPalette({
                 </CommandGroup>
               ) : null}
 
-              {projectId !== null && workspaces.length > 0 ? (
+              {projectId !== null &&
+              !projectUnavailable &&
+              workspaces.length > 0 ? (
                 <>
                   <CommandSeparator className="my-1.5 h-px bg-border/60" />
                   <CommandGroup
@@ -341,6 +356,7 @@ export function StudioCommandPalette({
                           value={`${ws.name} ${ws.currentWork?.objective ?? ""}`}
                           onSelect={() =>
                             runAndClose(() => {
+                              onDismissOverlays?.();
                               if (
                                 route?.name === "workbench" &&
                                 onDiveWorkspace !== undefined
@@ -380,7 +396,7 @@ export function StudioCommandPalette({
                 </>
               ) : null}
 
-              {projectId !== null ? (
+              {projectId !== null && !projectUnavailable ? (
                 <CommandSeparator className="my-1.5 h-px bg-border/60" />
               ) : null}
               <CommandGroup

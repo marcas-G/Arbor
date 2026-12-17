@@ -9,23 +9,68 @@ import {
 } from "react";
 import { navigate, parseRoute } from "../api/router.js";
 
-function isEditableOrDialogTarget(target: EventTarget | null): boolean {
+function isEditableTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) {
     return false;
   }
   const tag = target.tagName;
-  if (
+  return (
     tag === "INPUT" ||
     tag === "TEXTAREA" ||
     tag === "SELECT" ||
     target.isContentEditable
-  ) {
+  );
+}
+
+function hasOpenBlockingDialog(allowInspectorSheet = false): boolean {
+  if (typeof document === "undefined") {
+    return false;
+  }
+  for (const dialog of document.querySelectorAll('[role="dialog"]')) {
+    if (
+      allowInspectorSheet &&
+      dialog.getAttribute("data-inspector-sheet") === "true"
+    ) {
+      continue;
+    }
     return true;
   }
-  return target.closest('[role="dialog"]') !== null;
+  return false;
+}
+
+function isBlockingDialogTarget(
+  target: EventTarget | null,
+  allowInspectorSheet = false,
+): boolean {
+  if (hasOpenBlockingDialog(allowInspectorSheet)) {
+    return true;
+  }
+  if (!(target instanceof HTMLElement)) {
+    return false;
+  }
+  const dialog = target.closest('[role="dialog"]');
+  if (dialog === null) {
+    return false;
+  }
+  if (
+    allowInspectorSheet &&
+    dialog.getAttribute("data-inspector-sheet") === "true"
+  ) {
+    return false;
+  }
+  return true;
 }
 
 export type StudioCanvasMode = "stream" | "split" | "graph" | "inbox";
+
+export type StudioInspectorTab =
+  | "diff"
+  | "verify"
+  | "files"
+  | "memory"
+  | "terminal"
+  | "responsibility"
+  | "preview";
 
 const VALID_STUDIO_MODES: ReadonlySet<string> = new Set<StudioCanvasMode>([
   "stream",
@@ -79,7 +124,8 @@ function readStudioUrlSnapshot(
     rawInspect !== null && WORKSPACE_PARAM_RE.test(rawInspect)
       ? rawInspect
       : null;
-  const inspectorOpen = params.get("inspector") === "1";
+  const inspectorOpen =
+    studioMode !== "inbox" && params.get("inspector") === "1";
   return {
     studioMode,
     inspectedWorkspaceId,
@@ -105,7 +151,7 @@ function buildStudioUrl(snapshot: StudioUrlSnapshot): string {
   } else {
     params.set("inspect", snapshot.inspectedWorkspaceId);
   }
-  if (snapshot.inspectorOpen) {
+  if (snapshot.inspectorOpen && snapshot.studioMode !== "inbox") {
     params.set("inspector", "1");
   } else {
     params.delete("inspector");
@@ -121,6 +167,8 @@ export interface StudioContextValue {
   readonly inspectorOpen: boolean;
   readonly setInspectorOpen: (next: boolean) => void;
   readonly toggleInspector: () => void;
+  readonly inspectorTab: StudioInspectorTab;
+  readonly setInspectorTab: (next: StudioInspectorTab) => void;
   readonly studioMode: StudioCanvasMode;
   readonly setStudioMode: (next: StudioCanvasMode) => void;
   readonly inspectedWorkspaceId: string | null;
@@ -140,6 +188,8 @@ const DEFAULT_STUDIO_CONTEXT: StudioContextValue = {
   inspectorOpen: false,
   setInspectorOpen: () => undefined,
   toggleInspector: () => undefined,
+  inspectorTab: "diff",
+  setInspectorTab: () => undefined,
   studioMode: "stream",
   setStudioMode: () => undefined,
   inspectedWorkspaceId: null,
@@ -156,9 +206,11 @@ const StudioContext = createContext<StudioContextValue>(DEFAULT_STUDIO_CONTEXT);
 
 export function StudioProvider({
   projectScopeKey,
+  projectUnavailable = false,
   children,
 }: {
   readonly projectScopeKey: string | null;
+  readonly projectUnavailable?: boolean | undefined;
   readonly children: ReactNode;
 }) {
   const [leftRailCollapsed, setLeftRailCollapsed] = useState(false);
@@ -169,6 +221,7 @@ export function StudioProvider({
   const [inspectorOpen, setInspectorOpen] = useState(
     () => initialSnapshotRef.current?.inspectorOpen ?? false,
   );
+  const [inspectorTab, setInspectorTab] = useState<StudioInspectorTab>("diff");
   const [scopedSelection, setScopedSelection] = useState<{
     readonly scope: string | null;
     readonly studioMode: StudioCanvasMode;
@@ -323,8 +376,18 @@ export function StudioProvider({
       }
       const key = event.key.toLowerCase();
       if (key === ",") {
-        if (commandPaletteOpen) return;
-        if (!settingsModalOpen && isEditableOrDialogTarget(event.target)) {
+        if (
+          commandPaletteOpen ||
+          (typeof document !== "undefined" &&
+            document.querySelector('[data-model-setup-gate="true"]') !== null)
+        ) {
+          return;
+        }
+        if (
+          !settingsModalOpen &&
+          (isEditableTarget(event.target) ||
+            isBlockingDialogTarget(event.target))
+        ) {
           return;
         }
         event.preventDefault();
@@ -334,11 +397,15 @@ export function StudioProvider({
       if (
         commandPaletteOpen ||
         settingsModalOpen ||
-        isEditableOrDialogTarget(event.target)
+        isEditableTarget(event.target) ||
+        isBlockingDialogTarget(event.target, true)
       ) {
         return;
       }
       if (key === "b") {
+        if (typeof window !== "undefined" && window.innerWidth < 768) {
+          return;
+        }
         event.preventDefault();
         setLeftRailCollapsed((prev) => !prev);
         return;
@@ -346,29 +413,57 @@ export function StudioProvider({
       if (projectScopeKey === null) {
         return;
       }
+      const currentRoute =
+        typeof window !== "undefined"
+          ? parseRoute(window.location.pathname)
+          : null;
+      const onNonWorkbenchRoute =
+        currentRoute !== null && currentRoute.name !== "workbench";
+      const onUnmountedWorkbenchRoute =
+        currentRoute !== null &&
+        currentRoute.name === "workbench" &&
+        typeof document !== "undefined" &&
+        document.querySelector('[data-studio-workbench-surface="true"]') ===
+          null;
       const ensureWorkbenchRoute = (): void => {
-        const current = parseRoute(window.location.pathname);
-        if (current !== null && current.name !== "workbench") {
-          navigate({ name: "workbench", projectId: current.projectId });
+        if (currentRoute !== null && currentRoute.name !== "workbench") {
+          navigate({ name: "workbench", projectId: currentRoute.projectId });
         }
       };
       if (key === "i") {
+        if (
+          projectUnavailable ||
+          onNonWorkbenchRoute ||
+          onUnmountedWorkbenchRoute ||
+          studioMode === "inbox"
+        ) {
+          return;
+        }
         event.preventDefault();
         setInspectorOpen((prev) => !prev);
       } else if (key === "1") {
+        if (projectUnavailable || onUnmountedWorkbenchRoute) return;
         event.preventDefault();
         ensureWorkbenchRoute();
         setStudioMode("stream");
       } else if (key === "2") {
+        if (projectUnavailable || onUnmountedWorkbenchRoute) return;
         event.preventDefault();
         ensureWorkbenchRoute();
         setStudioMode("graph");
-        setInspectorOpen(true);
       } else if (key === "3") {
+        if (projectUnavailable || onUnmountedWorkbenchRoute) return;
         event.preventDefault();
         ensureWorkbenchRoute();
         setStudioMode("inbox");
       } else if (key === "4") {
+        if (
+          projectUnavailable ||
+          onUnmountedWorkbenchRoute ||
+          (typeof window !== "undefined" && window.innerWidth < 768)
+        ) {
+          return;
+        }
         event.preventDefault();
         ensureWorkbenchRoute();
         setStudioMode("split");
@@ -376,7 +471,14 @@ export function StudioProvider({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [commandPaletteOpen, projectScopeKey, setStudioMode, settingsModalOpen]);
+  }, [
+    commandPaletteOpen,
+    projectScopeKey,
+    projectUnavailable,
+    setStudioMode,
+    settingsModalOpen,
+    studioMode,
+  ]);
 
   const value = useMemo<StudioContextValue>(
     () => ({
@@ -385,7 +487,14 @@ export function StudioProvider({
       toggleLeftRail: () => setLeftRailCollapsed((prev) => !prev),
       inspectorOpen,
       setInspectorOpen,
-      toggleInspector: () => setInspectorOpen((prev) => !prev),
+      toggleInspector: () => {
+        if (studioMode === "inbox") {
+          return;
+        }
+        setInspectorOpen((prev) => !prev);
+      },
+      inspectorTab,
+      setInspectorTab,
       studioMode,
       setStudioMode,
       inspectedWorkspaceId,
@@ -416,6 +525,7 @@ export function StudioProvider({
       commandPaletteOpen,
       inspectedWorkspaceId,
       inspectorOpen,
+      inspectorTab,
       leftRailCollapsed,
       projectScopeKey,
       setStudioMode,

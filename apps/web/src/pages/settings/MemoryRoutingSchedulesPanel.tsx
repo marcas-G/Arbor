@@ -252,6 +252,7 @@ export function MemoryRoutingSchedulesPanel({
               <Button
                 type="button"
                 variant="primary"
+                disabled={memContent.trim().length === 0}
                 onClick={() => void handleSaveMemory()}
               >
                 {t("settings.automation.saveMemoryAction")}
@@ -432,6 +433,9 @@ export function MemoryRoutingSchedulesPanel({
               <Button
                 type="button"
                 variant="secondary"
+                disabled={
+                  cronExpr.trim().length === 0 || cronPrompt.trim().length === 0
+                }
                 onClick={() => void handleSaveSchedule()}
               >
                 {t("settings.automation.addScheduleAction")}

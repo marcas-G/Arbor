@@ -6,32 +6,44 @@ import { useSession } from "../session/SessionContext.js";
 import { useStudio } from "../studio/StudioContext.js";
 import styles from "./shell.styles.js";
 import { usePassiveProjectInboxCount } from "./usePassiveCachedView.js";
+import { useShellProjectDirectory } from "./useShellProjectDirectory.js";
 
 export function MobileTabbar({
   route,
+  projectPanelOpen,
   onOpenProjects,
 }: {
   readonly route: Route | null;
+  readonly projectPanelOpen?: boolean | undefined;
   readonly onOpenProjects?: (() => void) | undefined;
 }) {
   const { t } = useI18n();
   const session = useSession();
   const studio = useStudio();
   const inboxCount = usePassiveProjectInboxCount(route?.projectId ?? null);
+  const { projectUnavailable } = useShellProjectDirectory(
+    route?.projectId ?? null,
+  );
   if (session.token === null) {
     return null;
   }
 
+  const workbenchUnavailable = route === null || projectUnavailable;
   const isChatActive =
-    route?.name === "workbench" &&
+    !workbenchUnavailable &&
+    route.name === "workbench" &&
     (studio.studioMode === "stream" || studio.studioMode === "split");
   const isGraphActive =
-    route?.name === "workbench" && studio.studioMode === "graph";
+    !workbenchUnavailable &&
+    route.name === "workbench" &&
+    studio.studioMode === "graph";
   const isInboxActive =
-    route?.name === "workbench" && studio.studioMode === "inbox";
+    !workbenchUnavailable &&
+    route.name === "workbench" &&
+    studio.studioMode === "inbox";
 
   const openWorkbenchMode = (mode: "stream" | "graph" | "inbox"): void => {
-    if (route === null) return;
+    if (workbenchUnavailable) return;
     if (route.name !== "workbench") {
       navigate({ name: "workbench", projectId: route.projectId });
     }
@@ -45,11 +57,11 @@ export function MobileTabbar({
     >
       <button
         type="button"
-        disabled={route === null}
+        disabled={workbenchUnavailable}
         className={cn(
           styles.tabItem,
           isChatActive && styles.tabItemActive,
-          route === null && "pointer-events-none opacity-45",
+          workbenchUnavailable && "pointer-events-none opacity-45",
         )}
         aria-current={isChatActive ? "page" : undefined}
         onClick={() => openWorkbenchMode("stream")}
@@ -59,11 +71,11 @@ export function MobileTabbar({
       </button>
       <button
         type="button"
-        disabled={route === null}
+        disabled={workbenchUnavailable}
         className={cn(
           styles.tabItem,
           isGraphActive && styles.tabItemActive,
-          route === null && "pointer-events-none opacity-45",
+          workbenchUnavailable && "pointer-events-none opacity-45",
         )}
         aria-current={isGraphActive ? "page" : undefined}
         onClick={() => openWorkbenchMode("graph")}
@@ -73,11 +85,11 @@ export function MobileTabbar({
       </button>
       <button
         type="button"
-        disabled={route === null}
+        disabled={workbenchUnavailable}
         className={cn(
           styles.tabItem,
           isInboxActive && styles.tabItemActive,
-          route === null && "pointer-events-none opacity-45",
+          workbenchUnavailable && "pointer-events-none opacity-45",
         )}
         aria-current={isInboxActive ? "page" : undefined}
         onClick={() => openWorkbenchMode("inbox")}
@@ -94,7 +106,9 @@ export function MobileTabbar({
       </button>
       <button
         type="button"
-        className={styles.tabItem}
+        aria-haspopup="dialog"
+        aria-expanded={projectPanelOpen}
+        className={cn(styles.tabItem, projectPanelOpen && styles.tabItemActive)}
         onClick={() => onOpenProjects?.()}
       >
         <Icon name="folder-open" size={18} />
@@ -102,7 +116,13 @@ export function MobileTabbar({
       </button>
       <button
         type="button"
-        className={styles.tabItem}
+        aria-haspopup="dialog"
+        aria-expanded={studio.settingsModalOpen}
+        className={cn(
+          styles.tabItem,
+          (studio.settingsModalOpen || route?.name === "settings") &&
+            styles.tabItemActive,
+        )}
         onClick={() => studio.setSettingsModalOpen(true)}
       >
         <Icon name="settings" size={18} />

@@ -1,11 +1,7 @@
 import type { TreeViewNode } from "@arbor/api-contracts";
-import { useQuery } from "@tanstack/react-query";
 import { type CSSProperties, useMemo, useState } from "react";
 import { navigate, type Route } from "../api/router.js";
-import {
-  fetchProjectDirectory,
-  type ProjectDirectoryEntry,
-} from "../api/transport.js";
+import type { ProjectDirectoryEntry } from "../api/transport.js";
 import { ArborLogo } from "../components/ArborLogo.js";
 import { Icon } from "../components/Icon.js";
 import { useI18n } from "../i18n/I18nProvider.js";
@@ -28,6 +24,7 @@ import {
   usePassiveCachedView,
   usePassiveProjectInboxCount,
 } from "./usePassiveCachedView.js";
+import { useShellProjectDirectory } from "./useShellProjectDirectory.js";
 
 function isHiddenByCollapsedAncestor(
   workspaceId: string,
@@ -192,9 +189,11 @@ function SideRailWorkspaceRow({
 
 function ProjectSwitcher({
   current,
+  expanded,
   onOpen,
 }: {
   readonly current: ProjectDirectoryEntry | undefined;
+  readonly expanded?: boolean | undefined;
   readonly onOpen: () => void;
 }) {
   const { t } = useI18n();
@@ -203,6 +202,7 @@ function ProjectSwitcher({
       type="button"
       className={styles.projectSwitch}
       aria-haspopup="dialog"
+      aria-expanded={expanded}
       title={current?.name ?? t("shell.projectSwitcher.selectProject")}
       onClick={onOpen}
     >
@@ -224,9 +224,11 @@ function ProjectSwitcher({
 
 export function SideRail({
   route,
+  projectPanelOpen,
   onOpenProjects,
 }: {
   readonly route: Route | null;
+  readonly projectPanelOpen?: boolean | undefined;
   readonly onOpenProjects: () => void;
 }) {
   const { locale, setLocale, t } = useI18n();
@@ -236,22 +238,8 @@ export function SideRail({
   const [collapsedIds, setCollapsedIds] = useState<ReadonlySet<string>>(
     () => new Set(),
   );
-  const directory = useQuery({
-    queryKey: ["project-directory"],
-    staleTime: 30_000,
-    queryFn: () =>
-      fetchProjectDirectory({
-        token: session.token,
-        onUnauthenticated: session.reportUnauthenticated,
-      }),
-    enabled: session.token !== null,
-  });
-  const allProjects =
-    directory.data?.ok === true && Array.isArray(directory.data.dto?.projects)
-      ? directory.data.dto.projects
-      : [];
-  const currentProject = allProjects.find(
-    (p) => p.projectId === route?.projectId,
+  const { currentProject, projectUnavailable } = useShellProjectDirectory(
+    route?.projectId ?? null,
   );
   const currentProjectName = currentProject?.name;
   const attentionData = usePassiveCachedView(
@@ -306,7 +294,11 @@ export function SideRail({
     });
   };
 
-  const showSidebarWorkspaceTree = route !== null && treeNodes.length > 0;
+  const showSidebarWorkspaceTree =
+    route !== null &&
+    !projectUnavailable &&
+    session.unauthenticatedProblem === null &&
+    treeNodes.length > 0;
 
   const treePresented = showSidebarWorkspaceTree
     ? presentResponsibilityTree(treeNodes)
@@ -344,17 +336,28 @@ export function SideRail({
             type="button"
             title={t("studio.commandPaletteButton")}
             aria-label={t("studio.commandPaletteButton")}
+            aria-haspopup="dialog"
+            aria-expanded={studio.commandPaletteOpen}
             onClick={() => studio.setCommandPaletteOpen(true)}
-            className="arbor-ui-ease grid size-7 shrink-0 cursor-pointer place-items-center rounded-md border border-solid border-rail-line/65 bg-transparent text-rail-muted hover:border-border-strong/65 hover:bg-rail-raised hover:text-rail-ink"
+            className={cn(
+              "arbor-ui-ease grid size-7 shrink-0 cursor-pointer place-items-center rounded-md border border-solid",
+              studio.commandPaletteOpen
+                ? "border-border-strong/65 bg-rail-raised text-rail-ink"
+                : "border-rail-line/65 bg-transparent text-rail-muted hover:border-border-strong/65 hover:bg-rail-raised hover:text-rail-ink",
+            )}
           >
             <Icon name="command" size={13} />
           </button>
         ) : null}
       </div>
 
-      <ProjectSwitcher current={currentProject} onOpen={onOpenProjects} />
+      <ProjectSwitcher
+        current={currentProject}
+        expanded={projectPanelOpen}
+        onOpen={onOpenProjects}
+      />
 
-      {route !== null ? (
+      {route !== null && !projectUnavailable ? (
         <div className={styles.navSection}>
           <button
             type="button"
@@ -450,7 +453,7 @@ export function SideRail({
       ) : null}
 
       <div className="mt-auto flex flex-col gap-1 border-t border-solid border-rail-line/60 pt-2">
-        {totalTokens > 0 ? (
+        {!projectUnavailable && totalTokens > 0 ? (
           <div className="flex items-center justify-between px-2.5 pb-0.5 font-sans text-caption text-rail-muted tabular-nums">
             <span className="truncate">
               {t("studio.railTokensUsed", {
@@ -462,7 +465,14 @@ export function SideRail({
         <div className="flex items-center gap-1">
           <button
             type="button"
-            className={cn(styles.navItem, "min-w-0 flex-1")}
+            aria-haspopup="dialog"
+            aria-expanded={studio.settingsModalOpen}
+            className={cn(
+              styles.navItem,
+              "min-w-0 flex-1",
+              (studio.settingsModalOpen || route?.name === "settings") &&
+                styles.navItemActive,
+            )}
             onClick={() => studio.setSettingsModalOpen(true)}
           >
             <Icon name="settings" size={14} className="shrink-0" />

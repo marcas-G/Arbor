@@ -1,5 +1,6 @@
 import { type ReactNode, useRef } from "react";
 import { useI18n } from "../i18n/I18nProvider.js";
+import { cn } from "../lib/utils.js";
 import { Icon } from "./Icon.js";
 import {
   Dialog,
@@ -16,12 +17,16 @@ export function Sheet({
   title,
   onClose,
   mobileFullscreen = false,
+  flushBody = false,
+  inspectorSheet = false,
   children,
 }: {
   readonly open: boolean;
   readonly title: string;
   readonly onClose: () => void;
   readonly mobileFullscreen?: boolean | undefined;
+  readonly flushBody?: boolean | undefined;
+  readonly inspectorSheet?: boolean | undefined;
   readonly children: ReactNode;
 }) {
   const { t } = useI18n();
@@ -35,7 +40,12 @@ export function Sheet({
         <DialogContent
           aria-label={title}
           aria-describedby={undefined}
-          className="arbor-thin-scroll fixed inset-y-0 right-0 z-[1001] h-full w-[min(32rem,100%)] overflow-y-auto border-0 border-l border-solid border-border/70 bg-popover text-popover-foreground shadow-float max-[48rem]:top-auto max-[48rem]:h-auto max-[48rem]:max-h-[75dvh] max-[48rem]:w-full max-[48rem]:rounded-t-lg max-[48rem]:border-l-0 max-[48rem]:border-t max-[48rem]:data-[mobile-fullscreen=true]:top-0 max-[48rem]:data-[mobile-fullscreen=true]:h-full max-[48rem]:data-[mobile-fullscreen=true]:max-h-none max-[48rem]:data-[mobile-fullscreen=true]:rounded-none max-[48rem]:data-[mobile-fullscreen=true]:border-t-0"
+          className={cn(
+            "fixed inset-y-0 right-0 z-[1001] h-full w-[min(32rem,100%)] border-0 border-l border-solid border-border/70 bg-popover text-popover-foreground shadow-float max-[48rem]:top-auto max-[48rem]:h-auto max-[48rem]:max-h-[75dvh] max-[48rem]:w-full max-[48rem]:rounded-t-lg max-[48rem]:border-l-0 max-[48rem]:border-t max-[48rem]:data-[mobile-fullscreen=true]:top-0 max-[48rem]:data-[mobile-fullscreen=true]:h-full max-[48rem]:data-[mobile-fullscreen=true]:max-h-none max-[48rem]:data-[mobile-fullscreen=true]:rounded-none max-[48rem]:data-[mobile-fullscreen=true]:border-t-0",
+            flushBody
+              ? "flex flex-col overflow-hidden"
+              : "arbor-thin-scroll overflow-y-auto",
+          )}
           onOpenAutoFocus={(event) => {
             const active = document.activeElement;
             openerRef.current = active instanceof HTMLElement ? active : null;
@@ -47,6 +57,7 @@ export function Sheet({
             openerRef.current?.focus();
           }}
           data-mobile-fullscreen={mobileFullscreen ? "true" : undefined}
+          data-inspector-sheet={inspectorSheet ? "true" : undefined}
         >
           <header className="sticky top-0 z-10 flex items-center justify-between gap-3 border-0 border-b border-solid border-border/65 bg-card/95 px-ui-5 py-3 backdrop-blur-sm">
             <DialogTitle className="m-0 text-title font-semibold tracking-[-0.01em] text-foreground">
@@ -63,7 +74,15 @@ export function Sheet({
               </button>
             </DialogClose>
           </header>
-          <div className="p-ui-5">{children}</div>
+          <div
+            className={
+              flushBody
+                ? "flex min-h-0 flex-1 flex-col overflow-hidden"
+                : "p-ui-5"
+            }
+          >
+            {children}
+          </div>
         </DialogContent>
       </DialogPortal>
     </Dialog>

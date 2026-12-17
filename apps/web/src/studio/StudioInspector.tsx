@@ -22,55 +22,83 @@ import { LocalPreviewCard } from "../views/LocalPreviewCard.js";
 import { WorkDiffReviewPanel } from "../views/WorkDiffReviewPanel.js";
 import { WorkspaceFileBrowser } from "../views/WorkspaceFileBrowser.js";
 import { WorkspaceTerminalPanel } from "../views/WorkspaceTerminalPanel.js";
+import { type StudioInspectorTab, useStudio } from "./StudioContext.js";
 import { StudioOverviewTab } from "./StudioOverviewTab.js";
 import { deriveWorkspaceDotState, StudioStatusDot } from "./StudioStatusDot.js";
 import { WorkspaceMemoryPanel } from "./WorkspaceMemoryPanel.js";
 import { WorkspaceMergeToParentCard } from "./WorkspaceMergeToParentCard.js";
 import { WorkspaceVerifyPanel } from "./WorkspaceVerifyPanel.js";
 
-export type StudioInspectorTab =
-  | "diff"
-  | "verify"
-  | "files"
-  | "memory"
-  | "terminal"
-  | "responsibility"
-  | "preview";
+export type { StudioInspectorTab } from "./StudioContext.js";
+
+const VALID_INSPECTOR_TABS: ReadonlySet<string> = new Set<StudioInspectorTab>([
+  "diff",
+  "verify",
+  "files",
+  "memory",
+  "terminal",
+  "responsibility",
+  "preview",
+]);
 
 export function StudioInspector({
   projectId,
   node,
   nodes,
+  controlledTab,
+  onTabChange,
   onClose,
   inSheet = false,
 }: {
   readonly projectId: string;
   readonly node: TreeViewNode | undefined;
   readonly nodes?: ReadonlyArray<TreeViewNode> | undefined;
+  readonly controlledTab?: StudioInspectorTab | undefined;
+  readonly onTabChange?: ((next: StudioInspectorTab) => void) | undefined;
   readonly onClose: () => void;
   readonly inSheet?: boolean | undefined;
 }) {
   const { t } = useI18n();
   const { actor, token, reportUnauthenticated } = useSession();
+  const studio = useStudio();
   const queryClient = useQueryClient();
-  const [tab, setTab] = useState<StudioInspectorTab>("diff");
+  const [localTab, setLocalTab] = useState<StudioInspectorTab>("diff");
+  const tab =
+    controlledTab ?? (studio.hasProvider ? studio.inspectorTab : localTab);
+  const setTab =
+    onTabChange ?? (studio.hasProvider ? studio.setInspectorTab : setLocalTab);
   const [acceptOpenForKey, setAcceptOpenForKey] = useState<string | null>(null);
 
+  const currentWorkspaceId = node?.workspaceId;
   useEffect(() => {
     const onSelectTab = (event: Event): void => {
       const detail = (
         event as CustomEvent<{
-          readonly workspaceId?: string;
-          readonly tab?: StudioInspectorTab;
+          readonly workspaceId?: unknown;
+          readonly tab?: unknown;
         }>
       ).detail;
-      if (detail?.tab !== undefined) {
-        setTab(detail.tab);
+      if (
+        detail === undefined ||
+        detail === null ||
+        typeof detail.tab !== "string" ||
+        !VALID_INSPECTOR_TABS.has(detail.tab)
+      ) {
+        return;
       }
+      if (
+        typeof detail.workspaceId === "string" &&
+        detail.workspaceId.length > 0 &&
+        currentWorkspaceId !== undefined &&
+        detail.workspaceId !== currentWorkspaceId
+      ) {
+        return;
+      }
+      setTab(detail.tab as StudioInspectorTab);
     };
     window.addEventListener("arbor:inspector-tab", onSelectTab);
     return () => window.removeEventListener("arbor:inspector-tab", onSelectTab);
-  }, []);
+  }, [currentWorkspaceId, setTab]);
   const [diffSentNoticeForWorkspace, setDiffSentNoticeForWorkspace] = useState<
     string | null
   >(null);
@@ -89,6 +117,9 @@ export function StudioInspector({
           (candidate) => candidate.workspaceId === node.parentWorkspaceId,
         )?.name
       : undefined;
+  const rootWorkspaceId = nodes?.find(
+    (candidate) => candidate.parentWorkspaceId === null,
+  )?.workspaceId;
 
   const diffSendToChat = useCommandSubmission({
     actor: actor ?? "",
@@ -211,7 +242,7 @@ export function StudioInspector({
       <header
         className={cn(
           "flex shrink-0 items-center justify-between gap-2 border-0 border-b border-solid border-border/60",
-          inSheet ? "pb-2.5" : "min-h-10 px-3 py-1",
+          inSheet ? "px-3.5 py-2" : "min-h-10 px-3 py-1",
         )}
       >
         <div className="arbor-thin-scroll min-w-0 flex-1 overflow-x-auto">
@@ -409,12 +440,15 @@ export function StudioInspector({
               key={node.workspaceId}
               workspaceId={node.workspaceId}
               token={token}
+              disabled={node.status === "retired"}
               compact
             />
           ) : activeTab === "responsibility" ? (
             <StudioOverviewTab
               projectId={projectId}
               workspaceId={node.workspaceId}
+              rootWorkspaceId={rootWorkspaceId}
+              isRetired={node.status === "retired"}
               detail={detail.data}
               detailPending={detail.isPending}
               detailError={

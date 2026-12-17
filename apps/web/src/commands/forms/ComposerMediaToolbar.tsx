@@ -206,6 +206,7 @@ export function ComposerAttachmentChips({
 export function ComposerMediaToolbar({
   token,
   onAttach,
+  onAttachFiles,
   effort,
   onEffortChange,
   onVoiceTranscript,
@@ -220,6 +221,9 @@ export function ComposerMediaToolbar({
   readonly token?: string | null | undefined;
   readonly attachments?: ReadonlyArray<ComposerAttachmentItem> | undefined;
   readonly onAttach: (item: ComposerAttachmentItem) => void;
+  readonly onAttachFiles?:
+    | ((files: ReadonlyArray<File>) => Promise<void>)
+    | undefined;
   readonly onRemoveAttachment?: ((ref: string) => void) | undefined;
   readonly effort: ReasoningEffortLevel;
   readonly onEffortChange: (next: ReasoningEffortLevel) => void;
@@ -259,7 +263,12 @@ export function ComposerMediaToolbar({
   const handleFiles = async (files: FileList | ReadonlyArray<File>) => {
     setUploading(true);
     try {
-      for (const file of Array.from(files)) {
+      const list = Array.from(files);
+      if (onAttachFiles !== undefined) {
+        await onAttachFiles(list);
+        return;
+      }
+      for (const file of list) {
         const uploaded = await uploadComposerAttachmentFile(file, token);
         if (uploaded !== null) onAttach(uploaded);
       }

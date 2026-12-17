@@ -226,8 +226,16 @@ export function ModelServicesPanel({
     setStatusBanner(null);
     setBusyAction(`${action}:${deploymentId}`);
     try {
+      const targetDeployment =
+        modelsQuery.data?.ok === true && modelsQuery.data.mode === "multi-model"
+          ? modelsQuery.data.deployments.find(
+              (item) => item.deploymentId === deploymentId,
+            )
+          : undefined;
       const outcome = await mutateHostModelsConfig(
-        { action, deploymentId },
+        action === "set-default"
+          ? { action, deploymentId, deployment: targetDeployment }
+          : { action, deploymentId },
         requestOptions,
       );
       if (!outcome.ok) {

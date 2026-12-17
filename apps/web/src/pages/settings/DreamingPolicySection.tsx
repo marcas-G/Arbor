@@ -48,15 +48,19 @@ export function DreamingPolicySection({
       baseline.maxDailyAutoRunsPerWorkspace;
 
   const handleSave = async (): Promise<void> => {
+    if (!isDirty) return;
     setSaving(true);
     setSavedNotice(false);
-    const saved = await saveDreamingPolicy(policy, token);
-    if (saved !== null) {
-      setPolicy(saved);
-      setBaseline(saved);
-      setSavedNotice(true);
+    try {
+      const saved = await saveDreamingPolicy(policy, token);
+      if (saved !== null) {
+        setPolicy(saved);
+        setBaseline(saved);
+        setSavedNotice(true);
+      }
+    } finally {
+      setSaving(false);
     }
-    setSaving(false);
   };
 
   return (
@@ -149,7 +153,7 @@ export function DreamingPolicySection({
         <Button
           type="button"
           variant={isDirty ? "primary" : "secondary"}
-          disabled={saving}
+          disabled={saving || !isDirty}
           onClick={() => void handleSave()}
         >
           {t("studio.dreamingPolicySaveCta")}
