@@ -36,10 +36,29 @@ export const modelErrorKey: Readonly<Record<string, MessageKey>> = {
   "model-setup/connection-failed": "shell.modelSetup.errors.connectionFailed",
   "model-setup/invalid-endpoint": "shell.modelSetup.errors.invalidEndpoint",
   "model-setup/invalid-input": "shell.modelSetup.errors.invalidInput",
+  "model-setup/invalid-provider-response":
+    "settings.modelServices.gate.invalidProtocolResponse",
   "model-setup/local-configuration-required":
     "settings.modelServices.gate.localConfigurationRequired",
   "local-configuration-required":
     "settings.modelServices.gate.localConfigurationRequired",
+};
+
+export interface HostModelFormFailure {
+  readonly message: string;
+  readonly code: string | null;
+}
+
+export const resolveHostModelActionFailure = (
+  code: string,
+  fallbackKey: MessageKey,
+  t: (key: MessageKey) => string,
+): HostModelFormFailure => {
+  const mapped = modelErrorKey[code];
+  return {
+    message: t(mapped ?? fallbackKey),
+    code: code || null,
+  };
 };
 
 export interface ModelSetupSubmitPayload {

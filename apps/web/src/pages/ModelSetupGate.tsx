@@ -487,7 +487,7 @@ export function ModelSetupGate({ children }: { readonly children: ReactNode }) {
           <DialogOverlay className="arbor-scrim fixed inset-0 z-[1100] backdrop-blur-[3px]" />
           <DialogContent
             aria-describedby={undefined}
-            className="arbor-thin-scroll fixed top-1/2 left-1/2 z-[1101] flex max-h-[88vh] w-[min(35rem,calc(100%-2rem))] -translate-1/2 flex-col gap-ui-4 overflow-y-auto rounded-lg border border-solid border-border/75 bg-card p-6 text-foreground shadow-float focus:outline-none"
+            className="arbor-thin-scroll fixed top-1/2 left-1/2 z-[1101] flex max-h-[88vh] w-[min(35rem,calc(100%-2rem))] -translate-1/2 flex-col gap-ui-4 overflow-y-auto rounded-lg border border-solid border-border/75 bg-card p-6 text-foreground shadow-float max-sm:p-4 focus:outline-none"
           >
             <div className="flex items-start justify-between gap-ui-3">
               <div className="min-w-0">

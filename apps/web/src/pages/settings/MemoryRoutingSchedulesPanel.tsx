@@ -189,8 +189,35 @@ export function MemoryRoutingSchedulesPanel({
           </Button>
         </div>
       ) : (
-        <div className="flex flex-col divide-y divide-border/60 text-small">
-          <div className="flex flex-col gap-3 pb-5">
+        <div
+          className={
+            defaultExpanded
+              ? "flex flex-col divide-y divide-border/60 text-small"
+              : "flex flex-col divide-y divide-border/60 rounded-lg border border-solid border-border/65 bg-card p-4 text-small"
+          }
+        >
+          {!defaultExpanded ? (
+            <div className="flex flex-wrap items-center justify-between gap-3 pb-3.5">
+              <span className="text-caption text-muted-foreground">
+                {t("studio.settingsAutomationDesc")}
+              </span>
+              <Button
+                type="button"
+                variant="quiet"
+                className="h-7 min-h-7 px-2.5 text-caption"
+                onClick={() => setExpanded(false)}
+              >
+                {t("settings.budget.collapseAction")}
+              </Button>
+            </div>
+          ) : null}
+          <div
+            className={
+              defaultExpanded
+                ? "flex flex-col gap-3 pb-5"
+                : "flex flex-col gap-3 py-4"
+            }
+          >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="m-0 font-sans text-small font-semibold text-foreground">
                 {t("settings.automation.memoriesHeading", {

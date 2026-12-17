@@ -63,7 +63,7 @@ export const modelServicesZhCN: ModelServicesMessages = {
     intro: "管理模型配置、API 密钥与可选联网搜索。",
     loadingStatus: "正在读取模型与服务状态…",
     unavailableNotice:
-      "暂时无法连接本机服务，请确认 Arbor 守护进程正在运行后重试。",
+      "暂时无法连接本机服务，请确认本地 Arbor 服务已启动后重试。",
     retryLoad: "重新加载",
     legacySingleModelBanner:
       "当前服务仅支持单模型配置；升级后可在此直接管理多个模型部署。",
@@ -100,8 +100,7 @@ export const modelServicesZhCN: ModelServicesMessages = {
     cardTitle: "联网搜索（选配）",
     fetchOnlyNotice: "未配置搜索密钥时，仅启用公开网页只读抓取。",
     enabledNotice: "已启用联网搜索，访问结果链接前会自动校验目标地址。",
-    legacyHostNotice:
-      "当前守护进程暂不支持在线搜索配置，目前仅启用内置公开只读 fetch。",
+    legacyHostNotice: "当前服务暂不支持在线搜索配置，仅启用公开网页只读抓取。",
     providerLabel: "搜索服务商",
     providerTavily: "Tavily Search",
     providerBrave: "Brave Search",

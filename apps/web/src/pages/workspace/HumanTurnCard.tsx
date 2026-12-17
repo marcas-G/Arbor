@@ -2,6 +2,11 @@ import { useState } from "react";
 import { Badge } from "../../components/Badge.js";
 import { Icon } from "../../components/Icon.js";
 import { MarkdownContent } from "../../components/MarkdownContent.js";
+import { parseClarificationFollowUpPrefix } from "../../conversation/ClarificationCard.js";
+import {
+  type ParsedProposalFollowUpHeader,
+  parseProposalFollowUpPrefix,
+} from "../../conversation/ProposalFollowUpThread.js";
 import type { ConversationMessage } from "../../conversation/useConversation.js";
 import { useI18n } from "../../i18n/I18nProvider.js";
 import { cn } from "../../lib/utils.js";
@@ -17,9 +22,14 @@ interface ParsedHumanContextBlock {
   readonly content: string;
 }
 
+type ParsedHumanFollowUpTag =
+  | { readonly kind: "clarification" }
+  | Exclude<ParsedProposalFollowUpHeader, never>;
+
 export function parseHumanMessageBody(raw: string): {
   readonly attachments: ReadonlyArray<ParsedHumanAttachment>;
   readonly contextBlocks: ReadonlyArray<ParsedHumanContextBlock>;
+  readonly followUpTag: ParsedHumanFollowUpTag | null;
   readonly promptText: string;
 } {
   let rest = raw;
@@ -66,9 +76,23 @@ export function parseHumanMessageBody(raw: string): {
     }
   }
 
+  let followUpTag: ParsedHumanFollowUpTag | null = null;
+  const clarificationFollowUp = parseClarificationFollowUpPrefix(rest);
+  if (clarificationFollowUp !== null) {
+    followUpTag = { kind: "clarification" };
+    rest = clarificationFollowUp.promptText;
+  } else {
+    const proposalFollowUp = parseProposalFollowUpPrefix(rest);
+    if (proposalFollowUp !== null) {
+      followUpTag = proposalFollowUp;
+      rest = proposalFollowUp.promptText;
+    }
+  }
+
   return {
     attachments,
     contextBlocks,
+    followUpTag,
     promptText: rest,
   };
 }
@@ -171,8 +195,25 @@ export function HumanTurnCard({
           <Badge tone="sky">{parentBadgeText}</Badge>
         </header>
       ) : null}
-      {parsed.attachments.length > 0 || parsed.contextBlocks.length > 0 ? (
+      {parsed.followUpTag !== null ||
+      parsed.attachments.length > 0 ||
+      parsed.contextBlocks.length > 0 ? (
         <div className="flex flex-wrap items-center gap-1.5 px-0.5">
+          {parsed.followUpTag !== null ? (
+            <Badge tone="muted">
+              {parsed.followUpTag.kind === "clarification"
+                ? t("studio.humanTurnClarificationBadge")
+                : parsed.followUpTag.kind === "batch"
+                  ? t("studio.humanTurnBatchProposalBadge", {
+                      count: parsed.followUpTag.count,
+                    })
+                  : parsed.followUpTag.proposalName !== null
+                    ? t("studio.humanTurnProposalBadge", {
+                        name: parsed.followUpTag.proposalName,
+                      })
+                    : t("studio.humanTurnProposalBadgeFallback")}
+            </Badge>
+          ) : null}
           {parsed.attachments.map((att, idx) => (
             <span
               key={`att-${String(idx)}-${att.filename}`}

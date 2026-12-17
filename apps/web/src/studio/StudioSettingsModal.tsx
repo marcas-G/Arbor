@@ -492,6 +492,7 @@ export function StudioSettingsModal({
                 <ModelServicesPanel
                   projectId={projectId ?? "__host__"}
                   token={token}
+                  inModal
                 />
               ) : effectiveSection === "permissions" &&
                 projectId !== null &&

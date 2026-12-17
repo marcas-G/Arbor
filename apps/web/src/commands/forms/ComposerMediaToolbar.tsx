@@ -340,7 +340,7 @@ export function ComposerMediaToolbar({
             aria-label={t("studio.composerAddContext")}
             title={t("studio.composerAddContext")}
             className={cn(
-              "arbor-ui-ease inline-flex size-7.5 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-solid border-border/80 bg-surface-subtle text-muted-foreground hover:border-border-strong hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50",
+              "arbor-ui-ease inline-flex size-7.5 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-solid border-border/80 bg-surface-subtle text-muted-foreground hover:border-border-strong hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50 max-sm:size-7",
               listening && "border-primary bg-accent text-primary",
             )}
           >
@@ -454,7 +454,7 @@ export function ComposerMediaToolbar({
           <button
             type="button"
             aria-label="Reasoning effort"
-            className="arbor-ui-ease inline-flex h-7.5 min-h-7.5 shrink-0 cursor-pointer items-center gap-1 rounded-lg border-0 bg-transparent px-2.5 py-0 font-sans text-small text-muted-foreground hover:bg-surface-subtle hover:text-foreground data-[state=open]:bg-surface-subtle data-[state=open]:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring max-sm:px-1.5"
+            className="arbor-ui-ease inline-flex h-7.5 min-h-7.5 shrink-0 cursor-pointer items-center gap-1 rounded-lg border-0 bg-transparent px-2.5 py-0 font-sans text-small text-muted-foreground hover:bg-surface-subtle hover:text-foreground data-[state=open]:bg-surface-subtle data-[state=open]:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring max-sm:px-1"
           >
             <span>
               <span className="max-sm:hidden">

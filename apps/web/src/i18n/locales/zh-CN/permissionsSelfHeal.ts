@@ -81,8 +81,8 @@ export const permissionsSelfHealZhCN: PermissionsSelfHealMessages = {
     providerBlocked: {
       label: "流程：模型服务阻断",
       explanation:
-        "模型提供方拒绝或中断了本轮请求，当前工作已暂停，系统不会自动重试。",
-      next: "检查模型与服务配置后，通过纠偏显式恢复这项工作。",
+        "模型服务拒绝或中断了本轮请求，当前工作已暂停，不会自动重试。",
+      next: "检查模型与服务配置后，通过纠偏恢复推进。",
     },
     episodeBlocked: {
       label: "流程：执行受阻",

@@ -10,10 +10,21 @@ import {
 } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { buildComposerCommandCatalog } from "../src/commands/forms/slashCommandParser.js";
+import { SubmitHumanMessageForm } from "../src/commands/forms/SubmitHumanMessageForm.js";
+import {
+  buildComposerCommandCatalog,
+  parseComposerSlashInput,
+} from "../src/commands/forms/slashCommandParser.js";
 import { BatchProposalActionBar } from "../src/conversation/BatchProposalActionBar.js";
-import { ClarificationCard } from "../src/conversation/ClarificationCard.js";
-import { ProposalFollowUpThread } from "../src/conversation/ProposalFollowUpThread.js";
+import {
+  ClarificationCard,
+  formatClarificationFollowUpMessage,
+} from "../src/conversation/ClarificationCard.js";
+import {
+  formatBatchProposalFollowUpMessage,
+  formatProposalFollowUpMessage,
+  ProposalFollowUpThread,
+} from "../src/conversation/ProposalFollowUpThread.js";
 import { I18nProvider } from "../src/i18n/I18nProvider.js";
 import { enMessages } from "../src/i18n/locales/en/index.js";
 import { zhCNMessages } from "../src/i18n/locales/zh-CN/index.js";
@@ -24,11 +35,18 @@ import {
 } from "../src/pages/ModelSetupGate.js";
 import { McpAndPluginsPanel } from "../src/pages/settings/McpAndPluginsPanel.js";
 import { MemoryRoutingSchedulesPanel } from "../src/pages/settings/MemoryRoutingSchedulesPanel.js";
+import { ModelServicesPanel } from "../src/pages/settings/ModelServicesPanel.js";
+import { SettingsPage } from "../src/pages/settings/SettingsPage.js";
 import { ResponseStatusPanel } from "../src/pages/workspace/ConversationMessageRow.js";
+import { HumanTurnCard } from "../src/pages/workspace/HumanTurnCard.js";
 import {
   SessionContext,
   type SessionContextValue,
 } from "../src/session/SessionContext.js";
+import { Topbar } from "../src/shell/Topbar.js";
+import { StudioProvider } from "../src/studio/StudioContext.js";
+import { StudioInspector } from "../src/studio/StudioInspector.js";
+import { StudioModelSwitcher } from "../src/studio/StudioModelSwitcher.js";
 import { StudioSettingsModal } from "../src/studio/StudioSettingsModal.js";
 import { ThemeProvider } from "../src/theme/ThemeProvider.js";
 
@@ -444,5 +462,270 @@ describe("Round 2 Frontend Aesthetic, Copy Restraint & i18n Unification", () => 
     expect(
       screen.getByRole("heading", { name: "Memory & Automation" }),
     ).toBeTruthy();
+  });
+
+  it("forbids hardcoded CJK UI literals outside i18n dictionaries (except wire-tag parsers and status token normalizers)", () => {
+    const srcDir = join(process.cwd(), "src");
+    const files = collectTsFiles(srcDir);
+    const allowedCjkFiles = new Set([
+      "conversation/ClarificationCard.tsx",
+      "conversation/ProposalFollowUpThread.tsx",
+      "studio/StudioStatusDot.tsx",
+      "tokens.ts",
+      "views/TranscriptView.tsx",
+    ]);
+    const cjkViolations: string[] = [];
+
+    for (const file of files) {
+      const rel = relative(srcDir, file).replace(/\\/g, "/");
+      if (rel.startsWith("i18n/") || allowedCjkFiles.has(rel)) continue;
+      const source = readFileSync(file, "utf8");
+      const withoutBlockComments = source.replace(/\/\*[\s\S]*?\*\//g, "");
+      withoutBlockComments.split("\n").forEach((line, idx) => {
+        const withoutLineComment = line.replace(/\/\/.*$/, "");
+        if (/[\u4e00-\u9fff]/u.test(withoutLineComment)) {
+          cjkViolations.push(`${rel}:${idx + 1}: ${line.trim()}`);
+        }
+      });
+    }
+
+    expect(cjkViolations).toEqual([]);
+  });
+
+  it("strips raw Chinese follow-up protocol tags and internal IDs from HumanTurnCard in both en and zh-CN", () => {
+    const clarificationBody = formatClarificationFollowUpMessage(
+      "clr_0195a8f3-4d12-7890-abcd-ef1234567890",
+      "Should verification cover mobile viewports too?",
+    );
+    const proposalBody = formatProposalFollowUpMessage({
+      proposalId: "fpr_0195a8f3-1111-7000-8000-abcdef123456",
+      proposalName: "auth-domain",
+      proposalRevision: 2,
+      message: "Move packages/ports out before splitting",
+    });
+    const batchBody = formatBatchProposalFollowUpMessage({
+      proposals: [
+        { proposalId: "fpr_0195a1", label: "auth-domain" },
+        { proposalId: "fpr_0195a2", label: "api-layer" },
+      ],
+      message: "Merge both into core-backend",
+    });
+
+    const onCopy = vi.fn();
+    const enView = wrap(
+      <div>
+        <HumanTurnCard
+          workspaceId="ws_root"
+          canInteract
+          copied={false}
+          onCopy={onCopy}
+          message={{
+            key: "m1",
+            messageId: "m1",
+            role: "human",
+            body: clarificationBody,
+            occurredAt: "2026-12-17T09:00:00Z",
+          }}
+        />
+        <HumanTurnCard
+          workspaceId="ws_root"
+          canInteract
+          copied={false}
+          onCopy={onCopy}
+          message={{
+            key: "m2",
+            messageId: "m2",
+            role: "human",
+            body: proposalBody,
+            occurredAt: "2026-12-17T09:01:00Z",
+          }}
+        />
+        <HumanTurnCard
+          workspaceId="ws_root"
+          canInteract
+          copied={false}
+          onCopy={onCopy}
+          message={{
+            key: "m3",
+            messageId: "m3",
+            role: "human",
+            body: batchBody,
+            occurredAt: "2026-12-17T09:02:00Z",
+          }}
+        />
+      </div>,
+      "en",
+    );
+
+    const text = enView.container.textContent ?? "";
+    expect(text).toContain("Clarification follow-up");
+    expect(text).toContain("Proposal follow-up · auth-domain");
+    expect(text).toContain("Batch proposal revision (2)");
+    expect(text).toContain("Should verification cover mobile viewports too?");
+    expect(text).toContain("Move packages/ports out before splitting");
+    expect(text).toContain("Merge both into core-backend");
+    expect(text).not.toContain("clr_0195a8f3");
+    expect(text).not.toContain("fpr_0195");
+    expect(text).not.toContain("针对澄清问题");
+    expect(text).not.toContain("待办提案");
+
+    const firstCopyBtn = within(enView.container).getAllByRole("button", {
+      name: "Copy",
+    })[0];
+    if (firstCopyBtn === undefined) throw new Error("expected Copy button");
+    fireEvent.click(firstCopyBtn);
+    expect(onCopy).toHaveBeenCalledWith(
+      "Should verification cover mobile viewports too?",
+    );
+    enView.unmount();
+  });
+
+  it("keeps Topbar inspector toggle accessible on mobile viewports and compacts mobile composer controls", () => {
+    const view = wrap(
+      <StudioProvider projectScopeKey="prj_r2">
+        <Topbar
+          route={{ name: "workbench", projectId: "prj_r2" }}
+          onOpenProjects={vi.fn()}
+        />
+        <SubmitHumanMessageForm
+          actor="user:local"
+          token="tok_r2"
+          projectId="prj_r2"
+          targetWorkspaceId="ws_root"
+          isResponseRunning
+          leadingToolbar={
+            <StudioModelSwitcher
+              token="tok_r2"
+              hostModels={{
+                ok: true,
+                mode: "multi-model",
+                activeDeploymentId: "dep_1",
+                deployments: [
+                  {
+                    deploymentId: "dep_1",
+                    label: "Claude",
+                    protocol: "anthropic-messages",
+                    endpoint: "https://api.anthropic.com/v1/messages",
+                    model: "claude-sonnet-4-5-20250929",
+                    isDefault: true,
+                    hasConfiguredKey: true,
+                    qualification: "Verified",
+                    lastCheckStatus: "ok",
+                  },
+                ],
+              }}
+              onOpenModelSettings={vi.fn()}
+            />
+          }
+          stopAction={{
+            label: "Stop",
+            onStop: vi.fn(),
+          }}
+        />
+      </StudioProvider>,
+      "en",
+    );
+
+    const inspectorBtn = screen.getByRole("button", {
+      name: enMessages.studio.toggleInspector,
+    });
+    expect(inspectorBtn.className).not.toContain("max-[47.99rem]:hidden");
+
+    // Stop button stays icon-sized (max-sm:size-8) on mobile even before typing a queued message
+    const stopBtn = screen.getByRole("button", { name: "Stop" });
+    expect(stopBtn.className).toContain("max-sm:size-8");
+    view.unmount();
+
+    const inspectorView = wrap(
+      <StudioInspector
+        projectId="prj_r2"
+        node={undefined}
+        onClose={vi.fn()}
+        inSheet
+      />,
+      "en",
+    );
+    const tabsGroup = within(inspectorView.container).getByRole("group", {
+      name: enMessages.studio.inspectorTabsAria,
+    });
+    expect(tabsGroup.parentElement?.className).toContain("overflow-x-auto");
+    inspectorView.unmount();
+  });
+
+  it("supports collapsing expanded SettingsPage panels, renders maintenance section heading, aligns standalone ModelServicesPanel, and aliases /auto", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () =>
+          new Response(
+            JSON.stringify({
+              ok: true,
+              projects: [
+                {
+                  projectId: "prj_r2",
+                  name: "Arbor",
+                  lifecycle: "Open",
+                  revision: 1,
+                  rootWorkspaceId: "ws_root",
+                },
+              ],
+              servers: [],
+              discoveredTools: [],
+              memories: [],
+              schedules: [],
+            }),
+            {
+              status: 200,
+              headers: { "content-type": "application/json" },
+            },
+          ),
+      ),
+    );
+
+    const view = wrap(
+      <div>
+        <McpAndPluginsPanel token="tok_r2" showCollapsedHeading={false} />
+        <MemoryRoutingSchedulesPanel
+          token="tok_r2"
+          showCollapsedHeading={false}
+        />
+        <ModelServicesPanel projectId="prj_r2" token="tok_r2" />
+        <SettingsPage route={{ name: "settings", projectId: "prj_r2" }} />
+      </div>,
+      "zh-CN",
+    );
+
+    const manageBtns = screen.getAllByRole("button", { name: "展开管理" });
+    if (manageBtns[0] === undefined) throw new Error("expected manage button");
+    fireEvent.click(manageBtns[0]);
+    const collapseBtn = await screen.findByRole("button", { name: "收起" });
+    expect(collapseBtn).toBeTruthy();
+    fireEvent.click(collapseBtn);
+
+    const maintenanceSection = view.container.querySelector(
+      "#settings-maintenance",
+    );
+    expect(maintenanceSection?.querySelector("h2")?.textContent).toBe(
+      "数据与版本",
+    );
+
+    // Standalone ModelServicesPanel does not indent header by pr-12
+    const modelSection = screen.getAllByLabelText("模型与外部服务")[0];
+    if (modelSection === undefined) throw new Error("expected model section");
+    expect(modelSection.firstElementChild?.className).not.toContain("pr-12");
+
+    // /auto aliases /bypass and slash descriptions remove redundant (Bypass)/(Plan)/(Ask)
+    expect(parseComposerSlashInput("/auto", [], [])).toEqual({
+      kind: "permission-mode",
+      mode: "Bypass",
+    });
+    expect(zhCNMessages.studio.slashDescAuto).not.toContain("Bypass");
+    expect(enMessages.studio.slashDescAuto).not.toContain("Bypass");
+    expect(zhCNMessages.views.workDetail.blockedHint).not.toContain("治理动作");
+    expect(
+      zhCNMessages.settings.modelServices.websearch.legacyHostNotice,
+    ).not.toContain("守护进程");
+
+    view.unmount();
   });
 });
