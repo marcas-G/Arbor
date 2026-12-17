@@ -44,7 +44,11 @@ export interface ConversationProgressState {
   readonly attemptNo: number | null;
 }
 
-const initialState = (): ConversationProgressState => ({
+interface InternalConversationProgressState extends ConversationProgressState {
+  readonly lastDeltaTurnId: string | null;
+}
+
+const initialState = (): InternalConversationProgressState => ({
   text: "",
   stage: "connecting",
   hasReasoning: false,
@@ -53,7 +57,31 @@ const initialState = (): ConversationProgressState => ({
   reasoningSummaries: [],
   steps: [],
   attemptNo: null,
+  lastDeltaTurnId: null,
 });
+
+const appendTurnSeparatedDelta = (
+  currentText: string,
+  deltaText: string,
+  previousTurnId: string | null,
+  nextTurnId: string | null,
+): string => {
+  if (deltaText.length === 0) return currentText;
+  const isNewTurn =
+    previousTurnId !== null &&
+    nextTurnId !== null &&
+    previousTurnId !== nextTurnId;
+  if (!isNewTurn || currentText.trim().length === 0) {
+    return currentText + deltaText;
+  }
+  if (currentText.endsWith("\n\n") || deltaText.startsWith("\n\n")) {
+    return currentText + deltaText;
+  }
+  if (currentText.endsWith("\n") || deltaText.startsWith("\n")) {
+    return `${currentText}\n${deltaText}`;
+  }
+  return `${currentText}\n\n${deltaText}`;
+};
 
 const markRunningToolsDone = (
   events: ReadonlyArray<InlineToolEventSummary>,
@@ -100,7 +128,9 @@ function useProgressStream(
   const token = session?.token ?? null;
   const reportUnauthenticated = session?.reportUnauthenticated;
   const queryClient = useContext(QueryClientContext);
-  const [state, setState] = useState<ConversationProgressState | null>(null);
+  const [state, setState] = useState<InternalConversationProgressState | null>(
+    null,
+  );
 
   useEffect(() => {
     if (!enabled || streamUrl === undefined || token === null) {
@@ -165,14 +195,29 @@ function useProgressStream(
               hasReasoning: true,
               attemptNo: event.attemptNo,
             };
-          case "delta":
+          case "delta": {
+            const nextTurnId =
+              typeof event.providerTurnId === "string" &&
+              event.providerTurnId.length > 0
+                ? event.providerTurnId
+                : null;
             return {
               ...current,
               stage: "answering",
               attemptNo: event.attemptNo,
-              text: current.text + event.text,
+              text: appendTurnSeparatedDelta(
+                current.text,
+                event.text,
+                current.lastDeltaTurnId,
+                nextTurnId,
+              ),
+              lastDeltaTurnId:
+                event.text.length > 0 && nextTurnId !== null
+                  ? nextTurnId
+                  : current.lastDeltaTurnId,
               toolEvents: markRunningToolsDone(current.toolEvents),
             };
+          }
           case "tool-started": {
             const nextToolIndex = current.toolEvents.length;
             return {
@@ -300,6 +345,7 @@ function useProgressStream(
               reasoningSummaries: [],
               steps: [],
               stage: "thinking",
+              lastDeltaTurnId: null,
             };
           default:
             return current;
@@ -453,7 +499,11 @@ function useProgressStream(
     };
   }, [enabled, streamUrl, queryClient, reportUnauthenticated, token]);
 
-  return useMemo(() => state, [state]);
+  return useMemo(() => {
+    if (state === null) return null;
+    const { lastDeltaTurnId: _omit, ...publicState } = state;
+    return publicState;
+  }, [state]);
 }
 
 /** Presentation-only SSE preview for one human conversation message. */

@@ -388,4 +388,187 @@ describe("Arbor v3.0 Stage 2 — Live Planner -> Warm Executor Bridge E2E", () =
       "Create v3-semantic-cpu.txt through Warm Executor",
     );
   }, 60_000);
+
+  it("keeps WarmMain A0 system prompt byte-identical across changing scopes and exposes 32768 output ceiling", async () => {
+    if (fixture === undefined) throw new Error("fixture missing");
+    const capturedRequests: PortableModelRequest[] = [];
+
+    // Turn 0 (Planner): dispatch_executor with scope ["src/a.ts"]
+    // Turn 1 (WarmMain dispatch #1): finishes cleanly
+    // Turn 2 (Planner): dispatch_executor with DIFFERENT scope ["src/b.ts"]
+    // Turn 3 (WarmMain dispatch #2): finishes cleanly
+    // Turn 4 (Planner): final human reply
+    const turns: ReadonlyArray<ReadonlyArray<CanonicalProviderEvent>> = [
+      [
+        {
+          _tag: "ToolCallProposed",
+          callRef: "p_disp_scope_1",
+          toolName: "dispatch_executor",
+          argumentsJson: JSON.stringify({
+            mode: "WarmMain",
+            goal: "Inspect module A",
+            scope: ["src/a.ts"],
+          }),
+        },
+        { _tag: "TurnCompleted", finishReason: "ToolCall" },
+      ],
+      [
+        { _tag: "TextDelta", text: "Module A checked." },
+        { _tag: "TurnCompleted", finishReason: "Stop" },
+      ],
+      [
+        {
+          _tag: "ToolCallProposed",
+          callRef: "p_disp_scope_2",
+          toolName: "dispatch_executor",
+          argumentsJson: JSON.stringify({
+            mode: "WarmMain",
+            goal: "Inspect module B",
+            scope: ["src/b.ts"],
+          }),
+        },
+        { _tag: "TurnCompleted", finishReason: "ToolCall" },
+      ],
+      [
+        { _tag: "TextDelta", text: "Module B checked." },
+        { _tag: "TurnCompleted", finishReason: "Stop" },
+      ],
+      [
+        { _tag: "TextDelta", text: "Both modules checked cleanly." },
+        { _tag: "TurnCompleted", finishReason: "Stop" },
+      ],
+    ];
+
+    const app = composeSingleWorkspaceLayerWithOptions(
+      {
+        databaseFile: fixture.databaseFilename,
+        projectId: PROJECT_ID,
+        projectResourceProfiles: makeProjectResourceProfilePort(
+          projectResourceProfilesFromEnvironment({
+            ARBOR_PROJECT_ROOT: dirname(fixture.databaseFilename),
+            ARBOR_PROJECT_PROFILE_VERSION: "1",
+          }),
+        ),
+      },
+      {
+        providerLayer: makeCapturingProviderLayer(turns, capturedRequests),
+      },
+    );
+
+    await Effect.runPromise(
+      Effect.provide(
+        Effect.gen(function* () {
+          const boundary = yield* TransportBoundary;
+          const daemon = yield* ProductionDaemonService;
+
+          yield* boundary.submission.submit(
+            HUMAN,
+            { _tag: "External", principal: HUMAN },
+            {
+              commandType: "CreateProject",
+              commandId: "cmd_01960000-0000-7000-8000-00000000e301",
+              projectId: PROJECT_ID,
+              actor: "user:local",
+              issuedAt: "2026-12-17T02:00:00.000Z",
+              payload: {
+                name: "v3-scope-cache-project",
+                revision: 0,
+                projectPolicy: {},
+                projectPolicyRevision: 0,
+                defaultConfiguration: {},
+                environmentRef: "env:local",
+                rootWorkspaceId: ROOT_WS,
+                primarySession: {
+                  sessionId: "ses_01960000-0000-7000-8000-00000000e302",
+                  contextEpoch: 0,
+                },
+                rootWorkspace: {
+                  name: "root",
+                  responsibilityDefinition: {
+                    purpose: "Verify cross-dispatch WarmMain KV cache prefix",
+                    ownedResponsibilities: [],
+                    obligations: [],
+                    includes: [],
+                    excludes: [],
+                    interfaces: [],
+                  },
+                  responsibilityRevision: 0,
+                  resourceSelection: {
+                    _tag: "Profile",
+                    resourceProfileRef: "project-root",
+                    version: "1",
+                  },
+                  agentBinding: {
+                    _tag: "ResponsibilityBoundAgentBinding",
+                    workspaceId: ROOT_WS,
+                  },
+                  workspacePolicy: {},
+                  workspacePolicyRevision: 0,
+                  revision: 0,
+                },
+              },
+            },
+          );
+
+          yield* boundary.submission.submit(
+            HUMAN,
+            { _tag: "External", principal: HUMAN },
+            {
+              commandType: "SubmitHumanMessage",
+              commandId: "cmd_01960000-0000-7000-8000-00000000e303",
+              projectId: PROJECT_ID,
+              actor: "user:local",
+              issuedAt: "2026-12-17T02:00:01.000Z",
+              payload: {
+                messageId: "msg_01960000-0000-7000-8000-00000000e303",
+                targetWorkspaceId: ROOT_WS,
+                bodyRef: "Check modules A and B sequentially.",
+              },
+            },
+          );
+
+          yield* daemon.daemon.conversationTick;
+        }),
+        app,
+      ),
+    );
+
+    expect(capturedRequests).toHaveLength(5);
+    const plannerTurn0 = capturedRequests[0];
+    const execDispatch1 = capturedRequests[1];
+    const execDispatch2 = capturedRequests[3];
+    if (
+      plannerTurn0?.requestVersion !== 2 ||
+      execDispatch1?.requestVersion !== 2 ||
+      execDispatch2?.requestVersion !== 2
+    ) {
+      throw new Error("Expected PortableModelRequestV2");
+    }
+
+    // 1. Both Planner and WarmMain get full 32768 output ceiling headroom (no 8192/16384 truncation).
+    expect(plannerTurn0.budget.maxOutputTokens).toBe(32768);
+    expect(execDispatch1.budget.maxOutputTokens).toBe(32768);
+    expect(execDispatch2.budget.maxOutputTokens).toBe(32768);
+
+    // 2. WarmMain A0 system instruction is 100% byte-identical across dispatches with different scopes.
+    expect(execDispatch1.instructions).toEqual(execDispatch2.instructions);
+    expect(execDispatch1.instructions[0]?.text).not.toContain("src/a.ts");
+    expect(execDispatch2.instructions[0]?.text).not.toContain("src/b.ts");
+    expect(execDispatch2.promptCacheKey).toBe(execDispatch1.promptCacheKey);
+
+    // 3. Dispatch 2 strictly extends Dispatch 1's append-only inputItems prefix and carries scope in user message.
+    expect(
+      execDispatch2.inputItems.slice(0, execDispatch1.inputItems.length),
+    ).toEqual(execDispatch1.inputItems);
+    const dispatch1Prompt = execDispatch1.inputItems[0];
+    const dispatch2Prompt = execDispatch2.inputItems.at(-1);
+    expect(
+      dispatch1Prompt?._tag === "Message" &&
+        dispatch1Prompt.text.includes("Focus scope: src/a.ts"),
+    ).toBe(true);
+    expect(
+      dispatch2Prompt?._tag === "Message" &&
+        dispatch2Prompt.text.includes("Focus scope: src/b.ts"),
+    ).toBe(true);
+  }, 60_000);
 });

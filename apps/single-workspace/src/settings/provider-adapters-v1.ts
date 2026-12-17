@@ -299,7 +299,7 @@ export const V1_NATIVE_MODEL_CATALOG: ModelCatalog = {
       "provider-openai-responses",
       "openai-responses",
       200000,
-      16384,
+      32768,
       true,
     ),
     prof(
@@ -307,10 +307,10 @@ export const V1_NATIVE_MODEL_CATALOG: ModelCatalog = {
       "provider-anthropic",
       "anthropic",
       200000,
-      16384,
+      32768,
       true,
     ),
-    prof("model-gemini", "provider-gemini", "gemini", 1000000, 16384, true),
+    prof("model-gemini", "provider-gemini", "gemini", 1000000, 32768, true),
   ],
 };
 export const v1ProtocolFamilyFromModelRef = (

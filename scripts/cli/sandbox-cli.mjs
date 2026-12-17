@@ -1,6 +1,17 @@
+import { execFileSync } from "node:child_process";
+import { statSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { EXIT_CODES } from "./cli-parser.mjs";
+
+const pathExists = (targetPath) => {
+  try {
+    statSync(targetPath);
+    return true;
+  } catch {
+    return false;
+  }
+};
 
 const CASE_NAMES_ZH = {
   "artifact-drift": "安装组件完整性",
@@ -241,4 +252,133 @@ export const runSandboxCli = async ({
       : "Sandbox checks failed; command execution remains unavailable.\n",
   );
   return EXIT_CODES.ENV_NOT_READY;
+};
+
+/**
+ * First-run Linux sandbox qualification for any fresh data directory.
+ * Runs automatically even when the user already has a model config so newly
+ * created data directories do not silently degrade to `Disabled` mode.
+ */
+export const ensureFirstRunLinuxSandbox = async ({
+  root,
+  cliEntryPath,
+  databaseFile,
+  locale = "en",
+  json = false,
+  quiet = false,
+  platform = process.platform,
+  env = process.env,
+  stderr = (text) => process.stderr.write(text),
+  loadDeps,
+  runSetup,
+}) => {
+  if (platform !== "linux" || pathExists(databaseFile)) {
+    return { status: "skipped", exitCode: EXIT_CODES.SUCCESS };
+  }
+  const deps =
+    typeof loadDeps === "function"
+      ? await loadDeps()
+      : await (async () => {
+          const [providerConfigMod, authorityDefaultMod, capabilityMod] =
+            await Promise.all([
+              import(
+                pathToFileURL(
+                  resolve(
+                    root,
+                    "apps/single-workspace/dist/settings/provider-config.js",
+                  ),
+                ).href
+              ),
+              import(
+                pathToFileURL(
+                  resolve(
+                    root,
+                    "apps/single-workspace/dist/sandbox/sandbox-authority-default.js",
+                  ),
+                ).href
+              ),
+              import(
+                pathToFileURL(
+                  resolve(
+                    root,
+                    "apps/single-workspace/dist/sandbox/sandbox-linux-capability.js",
+                  ),
+                ).href
+              ),
+            ]);
+          return {
+            findArborConfigFile: providerConfigMod.findArborConfigFile,
+            isExplicitlyDisabledOverride:
+              providerConfigMod.isExplicitlyDisabledOverride,
+            defaultSandboxAuthoritySource:
+              authorityDefaultMod.defaultSandboxAuthoritySource,
+            defaultSandboxAuthorityPaths:
+              authorityDefaultMod.defaultSandboxAuthorityPaths,
+            probeInstalledLinuxSandbox:
+              capabilityMod.probeInstalledLinuxSandbox,
+          };
+        })();
+
+  const configResult = deps.findArborConfigFile(databaseFile);
+  if (
+    configResult?.ok === true &&
+    deps.isExplicitlyDisabledOverride(configResult.config)
+  ) {
+    return { status: "explicitly-disabled", exitCode: EXIT_CODES.SUCCESS };
+  }
+
+  const capability = await deps.probeInstalledLinuxSandbox(
+    deps.defaultSandboxAuthoritySource(),
+  );
+  if (capability.status === "Supported") {
+    return { status: "already-supported", exitCode: EXIT_CODES.SUCCESS };
+  }
+
+  const paths = deps.defaultSandboxAuthorityPaths();
+  if (pathExists(paths.protectedRoot)) {
+    stderr(
+      locale === "zh-CN"
+        ? "已有隔离执行环境与当前安装不匹配；原配置和检查记录已保留。请运行 arbor sandbox setup --force 重新资格化。\n"
+        : "Existing sandbox authority does not match this installation. Run `arbor sandbox setup --force`.\n",
+    );
+    return { status: "drift", exitCode: EXIT_CODES.ENV_NOT_READY };
+  }
+
+  if (!quiet) {
+    stderr(
+      locale === "zh-CN"
+        ? "首次初始化数据目录：正在检查并安装 Linux 隔离执行环境，约需 3 分钟…\n"
+        : "First-run setup: checking and installing Linux sandbox (~3 minutes)...\n",
+    );
+  }
+  try {
+    if (typeof runSetup === "function") {
+      await runSetup({ dataDir: dirname(databaseFile), quiet: json || quiet });
+    } else {
+      execFileSync(
+        process.execPath,
+        [
+          cliEntryPath,
+          "sandbox",
+          "setup",
+          "--data-dir",
+          dirname(databaseFile),
+          ...(json || quiet ? ["--quiet"] : []),
+        ],
+        {
+          cwd: root,
+          env,
+          stdio: json ? ["ignore", "ignore", "inherit"] : "inherit",
+        },
+      );
+    }
+    return { status: "installed", exitCode: EXIT_CODES.SUCCESS };
+  } catch {
+    stderr(
+      locale === "zh-CN"
+        ? "警告：首次命令隔离环境初始化未完成，Arbor 将以降级只读（Disabled）模式继续启动；可稍后运行 arbor sandbox setup 重试。\n"
+        : "Warning: Initial sandbox setup did not complete; Arbor will continue in degraded Disabled mode. Retry with `arbor sandbox setup`.\n",
+    );
+    return { status: "degraded", exitCode: EXIT_CODES.SUCCESS };
+  }
 };

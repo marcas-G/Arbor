@@ -15,6 +15,7 @@ import { EXIT_CODES, parseCliArgs } from "./cli-parser.mjs";
 import { runConfigCli } from "./config-cli.mjs";
 import { runLogsCli } from "./daemon-cli.mjs";
 import { formatCliHelp, shouldUseColor } from "./i18n-cli.mjs";
+import { ensureFirstRunLinuxSandbox } from "./sandbox-cli.mjs";
 import { resolveUserRuntimeContext } from "./user-runtime.mjs";
 
 const root = resolve(fileURLToPath(new URL("../..", import.meta.url)));
@@ -332,5 +333,119 @@ describe("logs dual-path and end-to-end start-user.mjs CLI contracts", () => {
     );
     assert.equal(badEnvPort.status, EXIT_CODES.USAGE_ERROR);
     assert.equal(JSON.parse(badEnvPort.stdout).ok, false);
+  });
+});
+
+describe("ensureFirstRunLinuxSandbox", () => {
+  it("runs sandbox setup on a fresh data dir even when arbor.config.json already exists", async () => {
+    const dir = makeTempDir("arbor-first-run-sandbox-");
+    const dbFile = join(dir, "arbor.db");
+    const setupCalls = [];
+
+    const result = await ensureFirstRunLinuxSandbox({
+      root,
+      cliEntryPath: startUserPath,
+      databaseFile: dbFile,
+      locale: "en",
+      platform: "linux",
+      stderr: () => undefined,
+      loadDeps: async () => ({
+        findArborConfigFile: () => ({
+          ok: true,
+          config: { version: 1, provider: { name: "openai" } },
+        }),
+        isExplicitlyDisabledOverride: () => false,
+        defaultSandboxAuthoritySource: () => undefined,
+        defaultSandboxAuthorityPaths: () => ({
+          protectedRoot: join(dir, "sandbox-authority"),
+        }),
+        probeInstalledLinuxSandbox: async () => ({ status: "Unavailable" }),
+      }),
+      runSetup: async (args) => {
+        setupCalls.push(args);
+      },
+    });
+
+    assert.equal(result.status, "installed");
+    assert.equal(result.exitCode, EXIT_CODES.SUCCESS);
+    assert.equal(setupCalls.length, 1);
+    assert.equal(setupCalls[0].dataDir, dir);
+  });
+
+  it("skips sandbox setup when config explicitly sets Disabled override", async () => {
+    const dir = makeTempDir("arbor-first-run-disabled-");
+    const dbFile = join(dir, "arbor.db");
+    let setupCalled = false;
+
+    const result = await ensureFirstRunLinuxSandbox({
+      root,
+      cliEntryPath: startUserPath,
+      databaseFile: dbFile,
+      locale: "en",
+      platform: "linux",
+      loadDeps: async () => ({
+        findArborConfigFile: () => ({
+          ok: true,
+          config: { runtime: { processExecutionMode: "Disabled" } },
+        }),
+        isExplicitlyDisabledOverride: () => true,
+        defaultSandboxAuthoritySource: () => undefined,
+        defaultSandboxAuthorityPaths: () => ({
+          protectedRoot: join(dir, "sandbox-authority"),
+        }),
+        probeInstalledLinuxSandbox: async () => ({ status: "Unavailable" }),
+      }),
+      runSetup: async () => {
+        setupCalled = true;
+      },
+    });
+
+    assert.equal(result.status, "explicitly-disabled");
+    assert.equal(result.exitCode, EXIT_CODES.SUCCESS);
+    assert.equal(setupCalled, false);
+  });
+
+  it("fails closed on drifted authority directory and skips when database already exists", async () => {
+    const dir = makeTempDir("arbor-first-run-drift-");
+    const dbFile = join(dir, "arbor.db");
+    const authorityDir = join(dir, "sandbox-authority");
+    mkdirSync(authorityDir, { recursive: true });
+    let setupCalled = false;
+
+    const driftResult = await ensureFirstRunLinuxSandbox({
+      root,
+      cliEntryPath: startUserPath,
+      databaseFile: dbFile,
+      locale: "en",
+      platform: "linux",
+      stderr: () => undefined,
+      loadDeps: async () => ({
+        findArborConfigFile: () => undefined,
+        isExplicitlyDisabledOverride: () => false,
+        defaultSandboxAuthoritySource: () => undefined,
+        defaultSandboxAuthorityPaths: () => ({
+          protectedRoot: authorityDir,
+        }),
+        probeInstalledLinuxSandbox: async () => ({ status: "Unavailable" }),
+      }),
+      runSetup: async () => {
+        setupCalled = true;
+      },
+    });
+
+    assert.equal(driftResult.status, "drift");
+    assert.equal(driftResult.exitCode, EXIT_CODES.ENV_NOT_READY);
+    assert.equal(setupCalled, false);
+
+    writeFileSync(dbFile, "existing");
+    const existingResult = await ensureFirstRunLinuxSandbox({
+      root,
+      cliEntryPath: startUserPath,
+      databaseFile: dbFile,
+      locale: "en",
+      platform: "linux",
+    });
+    assert.equal(existingResult.status, "skipped");
+    assert.equal(existingResult.exitCode, EXIT_CODES.SUCCESS);
   });
 });
