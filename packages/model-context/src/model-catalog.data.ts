@@ -40,7 +40,7 @@ export const DEFAULT_MODEL_CATALOG: ModelCatalog = {
         modelRef: "model-openai",
         family: "openai-responses",
         contextWindow: 200000,
-        outputCeiling: 32768,
+        outputCeiling: 16384,
         toolProtocol: "json",
         portableRequestCompatibility: {
           operationKinds: ["Inference", "CompactionSummary"],
