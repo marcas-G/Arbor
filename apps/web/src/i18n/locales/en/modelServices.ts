@@ -68,7 +68,7 @@ export const modelServicesEn: ModelServicesMessages = {
       "Unable to reach the local service. Confirm Arbor is running and retry.",
     retryLoad: "Reload",
     legacySingleModelBanner:
-      "This daemon currently supports single-model setup; multi-model management activates when host settings are available.",
+      "This service currently supports single-model setup; multi-model management activates when host settings are available.",
     unconfiguredNotice: "No model configured yet.",
     activeBadge: "Active Default",
     keyConfiguredBadge: "Key Saved",
@@ -109,7 +109,7 @@ export const modelServicesEn: ModelServicesMessages = {
     enabledNotice:
       "Web search is enabled. Result URLs are still verified before fetching.",
     legacyHostNotice:
-      "This daemon does not support web search settings yet; only built-in public read-only fetch is active.",
+      "Web search settings are not available on this service yet; public read-only web fetch remains active.",
     providerLabel: "Search Provider",
     providerTavily: "Tavily Search",
     providerBrave: "Brave Search",

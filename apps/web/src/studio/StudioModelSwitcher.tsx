@@ -185,11 +185,11 @@ export function StudioModelSwitcher({
             size={13}
             className={
               isConfigured
-                ? "shrink-0 text-accent-foreground"
+                ? "shrink-0 text-accent-foreground max-sm:hidden"
                 : "shrink-0 text-primary"
             }
           />
-          <span className="max-w-40 truncate max-sm:max-w-[6.75rem]">
+          <span className="max-w-40 truncate max-sm:max-w-[4.25rem]">
             {activeModelLabel ?? t("studio.dockModelConfigure")}
           </span>
           <Icon name="chevron-down" size={12} className="shrink-0 opacity-65" />

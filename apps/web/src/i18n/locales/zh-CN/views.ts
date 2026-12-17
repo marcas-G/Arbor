@@ -53,11 +53,11 @@ export const viewsZhCN: ViewsMessages = {
     providerFailureLabel: "模型提供方失败",
     providerFailureHeading: "模型提供方调用受阻",
     providerFailureHint:
-      "工作仍保持进行中，系统不会自动重试。检查提供方配置或请求兼容性后，请显式恢复工作继续推进。",
+      "当前工作已暂停，不会自动重试。检查模型服务配置后，可手动恢复继续推进。",
     blockedLabel: "工作受阻",
     blockedHeading: "本轮执行已阻断",
     blockedHint:
-      "工作仍保持进行中；系统不会自动重试、完成或验收。可以在上方治理动作中提供新指导。",
+      "当前工作已暂停，不会自动重试或完成。可在上方操作区补充新指示后继续。",
     executionRecord: "执行记录",
     needsAction: "需要处理",
     unresolvedDenials: "未解决的拒绝动作",

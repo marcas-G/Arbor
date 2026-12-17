@@ -167,7 +167,8 @@ function ProjectSection({
               onChange={setName}
             />
             <Button
-              variant="quiet"
+              variant="secondary"
+              className="self-start"
               disabled={name.trim().length === 0 || renameLocked}
               onClick={submitRename}
             >
@@ -465,7 +466,7 @@ export function SettingsPage({
     { id: "settings-automation", label: t("studio.settingsNavAutomation") },
     {
       id: "settings-maintenance",
-      label: t("devtoolsOps.versionCheck.cardTitle"),
+      label: t("studio.settingsNavMaintenance"),
     },
   ];
 
@@ -548,14 +549,18 @@ export function SettingsPage({
             />
             <FinOpsBudgetCard token={token} />
           </section>
-          <div
+          <section
             id="settings-maintenance"
+            aria-label={t("studio.settingsNavMaintenance")}
             className="flex scroll-mt-16 flex-col gap-ui-4"
           >
+            <h2 className={styles.sectionTitle}>
+              {t("studio.settingsNavMaintenance")}
+            </h2>
             <BackupRestorePanel />
             <VersionCheckPanel />
             <SessionSection />
-          </div>
+          </section>
         </div>
       </div>
     </div>

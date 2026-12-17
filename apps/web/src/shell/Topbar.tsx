@@ -226,7 +226,7 @@ export function Topbar({
               aria-pressed={studio.inspectorOpen}
               onClick={studio.toggleInspector}
               className={cn(
-                "arbor-ui-ease grid size-7 cursor-pointer place-items-center rounded-md border border-solid max-[47.99rem]:hidden",
+                "arbor-ui-ease grid size-7 cursor-pointer place-items-center rounded-md border border-solid",
                 studio.inspectorOpen
                   ? "border-border/70 bg-surface-subtle text-foreground"
                   : "border-transparent bg-transparent text-muted-foreground hover:bg-surface-subtle/80 hover:text-foreground",

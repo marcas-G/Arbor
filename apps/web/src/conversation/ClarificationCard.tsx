@@ -11,11 +11,28 @@ import { Icon } from "../components/Icon.js";
 import { useI18n } from "../i18n/I18nProvider.js";
 import { SessionContext } from "../session/SessionContext.js";
 
+const CLARIFICATION_FOLLOWUP_PREFIX_RE =
+  /^\s*\[针对澄清问题\s*\(([^)]+)\)\s*的追问\]\s*\r?\n?/u;
+
 export function formatClarificationFollowUpMessage(
   requestId: string,
   text: string,
 ): string {
   return `[针对澄清问题 (${requestId}) 的追问]\n${text.trim()}`;
+}
+
+export function parseClarificationFollowUpPrefix(raw: string): {
+  readonly requestId: string;
+  readonly promptText: string;
+} | null {
+  const match = CLARIFICATION_FOLLOWUP_PREFIX_RE.exec(raw);
+  if (match === null) return null;
+  const stripped = raw.slice(match[0].length).trim();
+  if (stripped.length === 0) return null;
+  return {
+    requestId: (match[1] ?? "").trim(),
+    promptText: stripped,
+  };
 }
 
 export function ClarificationCard({

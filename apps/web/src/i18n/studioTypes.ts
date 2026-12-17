@@ -539,4 +539,8 @@ export interface StudioMessages {
   readonly slashDescContext: string;
   readonly slashDescInit: string;
   readonly slashDescReview: string;
+  readonly humanTurnClarificationBadge: string;
+  readonly humanTurnProposalBadge: string;
+  readonly humanTurnProposalBadgeFallback: string;
+  readonly humanTurnBatchProposalBadge: string;
 }

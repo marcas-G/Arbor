@@ -53,11 +53,11 @@ export const viewsEn: ViewsMessages = {
     providerFailureLabel: "Model provider failure",
     providerFailureHeading: "Model provider request blocked",
     providerFailureHint:
-      "The work remains open and will not retry automatically. Check provider configuration or request compatibility, then explicitly resume the work.",
+      "Work is paused and will not auto-retry. Check your model configuration, then resume manually.",
     blockedLabel: "Work blocked",
     blockedHeading: "Current execution is blocked",
     blockedHint:
-      "The work remains open; it will not retry, complete, or accept automatically. Provide new guidance in the governance actions above.",
+      "Work is paused and will not auto-retry or complete. Provide new guidance above to continue.",
     executionRecord: "Execution",
     needsAction: "Action Required",
     unresolvedDenials: "Unresolved denied actions",

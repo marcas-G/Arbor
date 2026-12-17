@@ -251,7 +251,7 @@ describe("ModelServicesPanel — hot-switch models, websearch (Q-011) & outbound
       );
       expect(matches.length).toBeGreaterThanOrEqual(1);
       expect(screen.getByText("默认生效")).toBeTruthy();
-      expect(await screen.findByText(/仅启用内置公开只读 fetch/)).toBeTruthy();
+      expect(await screen.findByText(/仅启用公开网页只读抓取/)).toBeTruthy();
     },
   );
 

@@ -81,6 +81,54 @@ function matchesProposalFollowUpTag(body: string, proposalId: string): boolean {
   return false;
 }
 
+const SINGLE_NAME_RE = /关于提案「([^」]+)」/u;
+const BATCH_COUNT_RE = /针对当前\s+(\d+)\s+条待审批提案/u;
+
+export type ParsedProposalFollowUpHeader =
+  | {
+      readonly kind: "single";
+      readonly proposalName: string | null;
+      readonly promptText: string;
+    }
+  | {
+      readonly kind: "batch";
+      readonly count: number;
+      readonly promptText: string;
+    };
+
+export function parseProposalFollowUpPrefix(
+  body: string,
+): ParsedProposalFollowUpHeader | null {
+  if (SINGLE_TAG_RE.test(body)) {
+    const promptText = stripProposalFollowUpPrefix(body);
+    if (promptText.length === 0) return null;
+    const nameMatch = SINGLE_NAME_RE.exec(body);
+    const proposalName = nameMatch?.[1]?.trim() || null;
+    return { kind: "single", proposalName, promptText };
+  }
+  const batchMatch = BATCH_TAG_RE.exec(body);
+  if (batchMatch !== null) {
+    const promptText = stripProposalFollowUpPrefix(body);
+    if (promptText.length === 0) return null;
+    const countMatch = BATCH_COUNT_RE.exec(body);
+    const parsedCount =
+      countMatch?.[1] !== undefined ? Number(countMatch[1]) : Number.NaN;
+    const idCount = (batchMatch[1] ?? "")
+      .split(",")
+      .map((s) => s.trim())
+      .filter((s) => s.length > 0).length;
+    return {
+      kind: "batch",
+      count:
+        Number.isFinite(parsedCount) && parsedCount > 0
+          ? parsedCount
+          : Math.max(1, idCount),
+      promptText,
+    };
+  }
+  return null;
+}
+
 function stripProposalFollowUpPrefix(body: string): string {
   if (SINGLE_TAG_RE.test(body)) {
     const stripped = body.replace(SINGLE_PREFIX_RE, "");

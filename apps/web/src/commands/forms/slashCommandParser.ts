@@ -120,7 +120,7 @@ export const parseComposerSlashInput = (
       if (token === "ask") {
         return { kind: "permission-mode", mode: "Ask" };
       }
-      if (token === "bypass") {
+      if (token === "bypass" || token === "auto") {
         return { kind: "permission-mode", mode: "Bypass" };
       }
       if (token === "status" || token === "context") {

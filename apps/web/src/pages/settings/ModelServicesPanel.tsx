@@ -21,17 +21,13 @@ import {
   isLoopbackEndpoint,
   isModelProtocolFamily,
   isStandardOpenAiOrAnthropicModel,
-  isStandardOpenAiOrAnthropicModelName,
   MODEL_PROTOCOL_FAMILIES,
   type ModelProtocolFamily,
   PROTOCOL_DEFAULTS,
   PROTOCOL_PRESETS,
   type ProviderPresetId,
 } from "../../api/modelCatalog.js";
-import {
-  requestModelSetupDialog,
-  subscribeModelConfigured,
-} from "../../api/modelConfigurationEvents.js";
+import { subscribeModelConfigured } from "../../api/modelConfigurationEvents.js";
 import { Badge } from "../../components/Badge.js";
 import { MonoText } from "../../components/MonoText.js";
 import { Button } from "../../components/ui/button.js";
@@ -41,9 +37,14 @@ import { Select } from "../../components/ui/select.js";
 import { useI18n } from "../../i18n/I18nProvider.js";
 import { SessionContext } from "../../session/SessionContext.js";
 import {
-  modelErrorKey,
+  LegacySingleModelSection,
+  ModelSetupAlert,
+} from "./ModelSetupAlert.js";
+import {
+  type HostModelFormFailure,
   presetLabelKey,
   protocolLabelKey,
+  resolveHostModelActionFailure,
 } from "./modelServicesLabels.js";
 import { OutboundServicesSection } from "./OutboundServicesSection.js";
 import styles from "./settings.styles.js";
@@ -56,9 +57,11 @@ type EditorMode =
 export function ModelServicesPanel({
   projectId,
   token,
+  inModal = false,
 }: {
   readonly projectId: string;
   readonly token: string | null;
+  readonly inModal?: boolean | undefined;
 }) {
   const { t } = useI18n();
   const session = useContext(SessionContext);
@@ -109,16 +112,19 @@ export function ModelServicesPanel({
 
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [statusBanner, setStatusBanner] = useState<string | null>(null);
-  const [formError, setFormError] = useState<string | null>(null);
+  const [formFailure, setFormFailure] = useState<HostModelFormFailure | null>(
+    null,
+  );
   const queryClient = useQueryClient();
-  const refreshAll = () => {
+  const refreshAll = () =>
     void queryClient.invalidateQueries({ queryKey: ["host-config"] });
-  };
-  useEffect(() => {
-    return subscribeModelConfigured(() => {
-      void queryClient.invalidateQueries({ queryKey: ["host-config"] });
-    });
-  }, [queryClient]);
+  useEffect(
+    () =>
+      subscribeModelConfigured(() => {
+        void queryClient.invalidateQueries({ queryKey: ["host-config"] });
+      }),
+    [queryClient],
+  );
 
   const openAddEditor = () => {
     setEditor({ kind: "add" });
@@ -130,7 +136,7 @@ export function ModelServicesPanel({
     setApiKey("");
     setSetAsDefault(true);
     setExperimentalConfirmed(false);
-    setFormError(null);
+    setFormFailure(null);
   };
 
   const openEditEditor = (deployment: HostModelDeployment) => {
@@ -144,29 +150,33 @@ export function ModelServicesPanel({
     setApiKey("");
     setSetAsDefault(deployment.isDefault);
     setExperimentalConfirmed(deployment.qualification === "Experimental");
-    setFormError(null);
+    setFormFailure(null);
   };
 
   const qualification = classifyModelQualification(protocol, endpoint, model);
 
   const handleSaveDeployment = async (event: FormEvent) => {
     event.preventDefault();
-    setFormError(null);
+    setFormFailure(null);
     setStatusBanner(null);
 
     if (qualification === "Experimental" && !experimentalConfirmed) {
-      setFormError(
-        t("settings.modelServices.qualification.experimentalAckRequired"),
-      );
-      return;
+      return setFormFailure({
+        message: t(
+          "settings.modelServices.qualification.experimentalAckRequired",
+        ),
+        code: null,
+      });
     }
     if (
       editor.kind === "add" &&
       apiKey.trim() === "" &&
       !isLoopbackEndpoint(endpoint)
     ) {
-      setFormError(t("shell.modelSetup.errors.invalidInput"));
-      return;
+      return setFormFailure({
+        message: t("shell.modelSetup.errors.invalidInput"),
+        code: null,
+      });
     }
 
     setBusyAction("upsert");
@@ -190,11 +200,12 @@ export function ModelServicesPanel({
         requestOptions,
       );
       if (!outcome.ok) {
-        const mapped = modelErrorKey[outcome.code];
-        setFormError(
-          mapped !== undefined
-            ? t(mapped)
-            : t("settings.modelServices.panel.saveErrorFallback"),
+        setFormFailure(
+          resolveHostModelActionFailure(
+            outcome.code,
+            "settings.modelServices.panel.saveErrorFallback",
+            t,
+          ),
         );
         return;
       }
@@ -211,7 +222,7 @@ export function ModelServicesPanel({
     action: "set-default" | "delete" | "check",
     deploymentId: string,
   ) => {
-    setFormError(null);
+    setFormFailure(null);
     setStatusBanner(null);
     setBusyAction(`${action}:${deploymentId}`);
     try {
@@ -220,10 +231,14 @@ export function ModelServicesPanel({
         requestOptions,
       );
       if (!outcome.ok) {
-        setFormError(
-          action === "check"
-            ? t("settings.modelServices.panel.checkFailedBanner")
-            : t("settings.modelServices.panel.saveErrorFallback"),
+        setFormFailure(
+          resolveHostModelActionFailure(
+            outcome.code,
+            action === "check"
+              ? "settings.modelServices.panel.checkFailedBanner"
+              : "settings.modelServices.panel.saveErrorFallback",
+            t,
+          ),
         );
         return;
       }
@@ -259,7 +274,9 @@ export function ModelServicesPanel({
       className={styles.section}
       aria-label={t("settings.modelServices.panel.ariaLabel")}
     >
-      <div className="flex items-start justify-between gap-4 border-0 border-b border-solid border-border/60 pr-12 pb-3.5">
+      <div
+        className={`flex items-start justify-between gap-4 border-0 border-b border-solid border-border/60 pb-3.5${inModal ? " pr-12" : ""}`}
+      >
         <div>
           <h2 className={styles.sectionTitle}>
             {t("settings.modelServices.panel.title")}
@@ -288,13 +305,8 @@ export function ModelServicesPanel({
             </div>
           ) : null}
 
-          {formError !== null && editor.kind === "closed" ? (
-            <div
-              role="alert"
-              className="rounded-sm border border-solid border-destructive bg-surface-subtle p-ui-3 text-small text-destructive"
-            >
-              {formError}
-            </div>
+          {formFailure && editor.kind === "closed" ? (
+            <ModelSetupAlert {...formFailure} />
           ) : null}
 
           {modelsQuery.isLoading ? (
@@ -311,66 +323,7 @@ export function ModelServicesPanel({
               </Button>
             </div>
           ) : modelsData.mode === "legacy-single-model" ? (
-            <div className="flex flex-col gap-ui-3">
-              {modelsData.configured && modelsData.activeModel !== null ? (
-                <div className="flex flex-wrap items-center justify-between gap-ui-3">
-                  <div className="flex min-w-0 flex-col gap-1">
-                    <div className="flex flex-wrap items-center gap-ui-2">
-                      <MonoText>{modelsData.activeModel}</MonoText>
-                      <Badge tone="leaf">
-                        {t("settings.modelServices.panel.activeBadge")}
-                      </Badge>
-                      {modelsData.qualification === "Experimental" &&
-                      !isStandardOpenAiOrAnthropicModelName(
-                        modelsData.activeModel,
-                        modelsData.endpoint,
-                      ) ? (
-                        <Badge tone="attention">
-                          {t(
-                            "settings.modelServices.qualification.experimentalBadge",
-                          )}
-                        </Badge>
-                      ) : null}
-                    </div>
-                    <div className="flex flex-wrap items-center gap-1.5 text-caption text-muted-foreground">
-                      {modelsData.qualification === "Verified" ? (
-                        <>
-                          <span>
-                            {t(
-                              "settings.modelServices.qualification.verifiedBadge",
-                            )}
-                          </span>
-                          <span aria-hidden="true">·</span>
-                        </>
-                      ) : null}
-                      <span>
-                        {t("settings.modelServices.panel.keyConfiguredBadge")}
-                      </span>
-                    </div>
-                  </div>
-                  <Button
-                    type="button"
-                    variant="quiet"
-                    onClick={() => requestModelSetupDialog("manual")}
-                  >
-                    {t("settings.modelServices.panel.editDeploymentButton")}
-                  </Button>
-                </div>
-              ) : (
-                <div className="flex flex-wrap items-center justify-between gap-ui-2">
-                  <p className="m-0 text-small text-muted-foreground">
-                    {t("settings.modelServices.panel.unconfiguredNotice")}
-                  </p>
-                  <Button
-                    type="button"
-                    variant="primary"
-                    onClick={() => requestModelSetupDialog("manual")}
-                  >
-                    {t("settings.modelServices.gate.openModelSetupAction")}
-                  </Button>
-                </div>
-              )}
-            </div>
+            <LegacySingleModelSection modelsData={modelsData} />
           ) : (
             <div className="flex flex-col gap-ui-3">
               {modelsData.deployments.length === 0 ? (
@@ -549,7 +502,7 @@ export function ModelServicesPanel({
                       onClick={() => {
                         setEditor({ kind: "closed" });
                         setApiKey("");
-                        setFormError(null);
+                        setFormFailure(null);
                       }}
                     >
                       {t("settings.modelServices.panel.cancelEditButton")}
@@ -669,7 +622,7 @@ export function ModelServicesPanel({
                       onChange={(event) => {
                         setModel(event.target.value);
                         setExperimentalConfirmed(false);
-                        setFormError(null);
+                        setFormFailure(null);
                       }}
                     />
                   </div>
@@ -707,7 +660,7 @@ export function ModelServicesPanel({
                           disabled={busyAction === "upsert"}
                           onCheckedChange={(checked) => {
                             setExperimentalConfirmed(checked);
-                            if (checked) setFormError(null);
+                            if (checked) setFormFailure(null);
                           }}
                           label={t(
                             "settings.modelServices.qualification.experimentalAckLabel",
@@ -758,14 +711,7 @@ export function ModelServicesPanel({
                     )}
                   />
 
-                  {formError !== null ? (
-                    <div
-                      role="alert"
-                      className="rounded-sm border border-solid border-destructive bg-surface-subtle p-ui-3 text-small text-destructive"
-                    >
-                      {formError}
-                    </div>
-                  ) : null}
+                  {formFailure ? <ModelSetupAlert {...formFailure} /> : null}
 
                   <div className="flex flex-wrap items-center gap-ui-2">
                     <Button

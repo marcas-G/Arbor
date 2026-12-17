@@ -104,8 +104,7 @@ export function FinOpsBudgetCard({
         </div>
         <Button
           type="button"
-          variant="quiet"
-          className="h-8 min-h-8 px-3 text-caption"
+          variant={expanded ? "quiet" : "secondary"}
           onClick={() => setExpanded((prev) => !prev)}
         >
           {expanded

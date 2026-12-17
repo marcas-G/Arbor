@@ -214,31 +214,33 @@ export function StudioInspector({
           inSheet ? "pb-2.5" : "min-h-10 px-3 py-1",
         )}
       >
-        <SegmentedControl
-          ariaLabel={t("studio.inspectorTabsAria")}
-          size="sm"
-          value={activeTab}
-          onChange={setTab}
-          options={[
-            { value: "diff", label: t("studio.inspectorTabDiff") },
-            { value: "verify", label: t("studio.inspectorTabVerify") },
-            { value: "files", label: t("studio.inspectorTabFiles") },
-            { value: "memory", label: t("studio.inspectorTabMemory") },
-            { value: "terminal", label: t("studio.inspectorTabTerminal") },
-            {
-              value: "responsibility",
-              label: t("studio.inspectorTabResponsibility"),
-            },
-            ...(hasPreviewPorts
-              ? [
-                  {
-                    value: "preview" as const,
-                    label: t("studio.inspectorTabPreview"),
-                  },
-                ]
-              : []),
-          ]}
-        />
+        <div className="arbor-thin-scroll min-w-0 flex-1 overflow-x-auto">
+          <SegmentedControl
+            ariaLabel={t("studio.inspectorTabsAria")}
+            size="sm"
+            value={activeTab}
+            onChange={setTab}
+            options={[
+              { value: "diff", label: t("studio.inspectorTabDiff") },
+              { value: "verify", label: t("studio.inspectorTabVerify") },
+              { value: "files", label: t("studio.inspectorTabFiles") },
+              { value: "memory", label: t("studio.inspectorTabMemory") },
+              { value: "terminal", label: t("studio.inspectorTabTerminal") },
+              {
+                value: "responsibility",
+                label: t("studio.inspectorTabResponsibility"),
+              },
+              ...(hasPreviewPorts
+                ? [
+                    {
+                      value: "preview" as const,
+                      label: t("studio.inspectorTabPreview"),
+                    },
+                  ]
+                : []),
+            ]}
+          />
+        </div>
         {inSheet ? null : (
           <button
             type="button"
