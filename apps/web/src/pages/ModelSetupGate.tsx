@@ -43,6 +43,7 @@ import { Select } from "../components/ui/select.js";
 import { useI18n } from "../i18n/I18nProvider.js";
 import type { MessageKey } from "../i18n/types.js";
 import { SessionContext } from "../session/SessionContext.js";
+import { ModelSetupAlert } from "./settings/ModelSetupAlert.js";
 import {
   type ModelSetupSubmitPayload,
   modelErrorKey,
@@ -116,11 +117,16 @@ export function ModelSetupGate({ children }: { readonly children: ReactNode }) {
   const [busy, setBusy] = useState(false);
   const [restarting, setRestarting] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const [problemCode, setProblemCode] = useState<string | null>(null);
   const [unavailableDetail, setUnavailableDetail] = useState<MessageKey | null>(
     null,
   );
   const session = useContext(SessionContext);
   const formId = useId();
+  const clearProblem = (): void => {
+    setProblem(null);
+    setProblemCode(null);
+  };
 
   useEffect(() => {
     return subscribeConfigurationRequired((reason) => {
@@ -128,12 +134,15 @@ export function ModelSetupGate({ children }: { readonly children: ReactNode }) {
       setShowFirstInstallGuide(false);
       if (reason === "local-configuration-required") {
         setProblem(t("settings.modelServices.gate.localConfigurationRequired"));
+        setProblemCode("local-configuration-required");
       } else if (reason === "model/configuration-required") {
         setProblem(
           t("settings.modelServices.gate.configurationRequiredBanner"),
         );
+        setProblemCode(null);
       } else {
         setProblem(null);
+        setProblemCode(null);
       }
       setDialogOpen(true);
       setProbeState((current) => {
@@ -245,6 +254,7 @@ export function ModelSetupGate({ children }: { readonly children: ReactNode }) {
       if (Date.now() - startedAt > 45000) {
         clearInterval(timer);
         setProblem(t("shell.modelSetup.restartTimeout"));
+        setProblemCode(null);
         setRestarting(false);
         return;
       }
@@ -295,7 +305,7 @@ export function ModelSetupGate({ children }: { readonly children: ReactNode }) {
     setEndpoint(PROTOCOL_DEFAULTS[value].endpoint);
     setPreset(defaultPresetForProtocol(value));
     setExperimentalConfirmed(false);
-    setProblem(null);
+    clearProblem();
   };
 
   const handlePresetChange = (value: string): void => {
@@ -311,7 +321,7 @@ export function ModelSetupGate({ children }: { readonly children: ReactNode }) {
       setModel(matched.defaultModel);
     }
     setExperimentalConfirmed(false);
-    setProblem(null);
+    clearProblem();
   };
 
   const submit = async (event: FormEvent) => {
@@ -320,10 +330,11 @@ export function ModelSetupGate({ children }: { readonly children: ReactNode }) {
       setProblem(
         t("settings.modelServices.qualification.experimentalAckRequired"),
       );
+      setProblemCode(null);
       return;
     }
     setBusy(true);
-    setProblem(null);
+    clearProblem();
     try {
       const response = await fetch("/model-setup", {
         method: "POST",
@@ -356,6 +367,7 @@ export function ModelSetupGate({ children }: { readonly children: ReactNode }) {
           session?.reportUnauthenticated(failure.unauthenticatedProblem);
         }
         setProblem(failure.message);
+        setProblemCode(failure.code ?? null);
         return;
       }
       const savedModel = model.trim();
@@ -374,6 +386,7 @@ export function ModelSetupGate({ children }: { readonly children: ReactNode }) {
       }
     } catch {
       setProblem(t("shell.modelSetup.saveUnconfirmed"));
+      setProblemCode(null);
     } finally {
       setBusy(false);
     }
@@ -387,7 +400,7 @@ export function ModelSetupGate({ children }: { readonly children: ReactNode }) {
   const openSetupFromFirstInstallGuide = (): void => {
     markModelOnboardingSeen();
     setShowFirstInstallGuide(false);
-    setProblem(null);
+    clearProblem();
     setDialogOpen(true);
   };
 
@@ -465,7 +478,7 @@ export function ModelSetupGate({ children }: { readonly children: ReactNode }) {
             markModelOnboardingSeen();
             setShowFirstInstallGuide(false);
             setApiKey("");
-            setProblem(null);
+            clearProblem();
           }
           setDialogOpen(next);
         }}
@@ -516,20 +529,26 @@ export function ModelSetupGate({ children }: { readonly children: ReactNode }) {
               </p>
             ) : probeState === "unavailable" ? (
               <div className="flex flex-col items-start gap-ui-3">
-                <div
-                  role="alert"
-                  className="w-full rounded-sm border border-solid border-destructive bg-surface-subtle p-ui-3 text-small text-destructive"
-                >
-                  {unavailableDetail !== null
-                    ? t(unavailableDetail)
-                    : t("shell.modelSetup.unavailable")}
-                </div>
+                <ModelSetupAlert
+                  fullWidth
+                  message={
+                    unavailableDetail !== null
+                      ? t(unavailableDetail)
+                      : t("shell.modelSetup.unavailable")
+                  }
+                  code={
+                    unavailableDetail ===
+                    "settings.modelServices.gate.localConfigurationRequired"
+                      ? "local-configuration-required"
+                      : null
+                  }
+                />
                 <div className="flex flex-wrap items-center gap-2">
                   <Button
                     type="button"
                     variant="primary"
                     onClick={() => {
-                      setProblem(null);
+                      clearProblem();
                       setUnavailableDetail(null);
                       setProbeGeneration((gen) => gen + 1);
                     }}
@@ -645,7 +664,7 @@ export function ModelSetupGate({ children }: { readonly children: ReactNode }) {
                           onClick={() => {
                             setModel(candidate);
                             setExperimentalConfirmed(false);
-                            setProblem(null);
+                            clearProblem();
                           }}
                           className="min-h-6 cursor-pointer rounded-sm border border-solid border-border bg-surface-subtle px-2 py-0.5 font-mono text-caption text-foreground hover:border-primary focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring disabled:opacity-50"
                         >
@@ -689,7 +708,7 @@ export function ModelSetupGate({ children }: { readonly children: ReactNode }) {
                         disabled={busy || restarting}
                         onCheckedChange={(checked) => {
                           setExperimentalConfirmed(checked);
-                          if (checked) setProblem(null);
+                          if (checked) clearProblem();
                         }}
                         label={t(
                           "settings.modelServices.qualification.experimentalAckLabel",
@@ -731,12 +750,7 @@ export function ModelSetupGate({ children }: { readonly children: ReactNode }) {
                 ) : null}
 
                 {problem !== null ? (
-                  <div
-                    role="alert"
-                    className="rounded-sm border border-solid border-destructive bg-surface-subtle p-ui-3 text-small text-destructive"
-                  >
-                    {problem}
-                  </div>
+                  <ModelSetupAlert message={problem} code={problemCode} />
                 ) : null}
 
                 {restarting ? (

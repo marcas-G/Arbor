@@ -1,4 +1,7 @@
 import { useEffect, useRef } from "react";
+import { formatMessage } from "../i18n/I18nProvider.js";
+import { enMessages } from "../i18n/locales/en/index.js";
+import { zhCNMessages } from "../i18n/locales/zh-CN/index.js";
 
 /**
  * Batch 1 (Issue 211): Zero-telemetry client attention notifications.
@@ -76,19 +79,18 @@ export function useAttentionNotifications(options: {
       return;
     }
     try {
-      const isEn =
+      const dict =
         typeof document !== "undefined" &&
-        document.documentElement.lang.startsWith("en");
-      new window.Notification(
-        isEn ? "Arbor Action Required" : "Arbor 待处理提醒",
-        {
-          body:
-            options.latestSummary ??
-            (isEn
-              ? `${options.pendingCount} item(s) waiting for approval or acceptance.`
-              : `当前有 ${options.pendingCount} 项待审批或待验收事项。`),
-        },
-      );
+        document.documentElement.lang.startsWith("en")
+          ? enMessages
+          : zhCNMessages;
+      new window.Notification(formatMessage(dict, "studio.notificationTitle"), {
+        body:
+          options.latestSummary ??
+          formatMessage(dict, "studio.notificationPendingBody", {
+            count: options.pendingCount,
+          }),
+      });
     } catch {
       // Ignore Notification constructor errors in restricted browser contexts
     }

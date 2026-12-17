@@ -327,33 +327,28 @@ export function SubmitHumanMessageForm({
       if (res !== null) {
         const hintText =
           typeof res.focusHint === "string" && res.focusHint.trim().length > 0
-            ? locale === "en"
-              ? ` (focus: ${res.focusHint.trim()})`
-              : `（焦点：${res.focusHint.trim()}）`
+            ? t("studio.sessionFocusSuffix", { focus: res.focusHint.trim() })
             : "";
         setCommandBanner(
           res.action === "clear"
-            ? locale === "en"
-              ? `Started fresh conversation epoch #${res.newEpoch} (durable audit history preserved).`
-              : `已开启第 #${res.newEpoch} 轮新对话上下文（历史审计记录已保留）。`
-            : locale === "en"
-              ? `Compacted conversation to epoch #${res.newEpoch}${hintText}.`
-              : `已将对话压缩至第 #${res.newEpoch} 轮${hintText}。`,
+            ? t("studio.sessionClearedBanner", { epoch: res.newEpoch })
+            : t("studio.sessionCompactedBanner", {
+                epoch: res.newEpoch,
+                focus: hintText,
+              }),
         );
       } else {
         setCommandBanner(
-          action === "compact"
-            ? locale === "en"
-              ? "Context compaction failed."
-              : "上下文压缩请求失败。"
-            : locale === "en"
-              ? "Session reset failed."
-              : "会话重置请求失败。",
+          t(
+            action === "compact"
+              ? "studio.sessionCompactFailed"
+              : "studio.sessionClearFailed",
+          ),
         );
       }
       void queryClient.invalidateQueries({ queryKey: ["view"] });
     },
-    [locale, queryClient, targetWorkspaceId, token],
+    [queryClient, t, targetWorkspaceId, token],
   );
 
   const submitFinalText = useCallback(
@@ -573,9 +568,7 @@ export function SubmitHumanMessageForm({
       />
       {uploadError !== null ? (
         <p role="alert" className="m-0 text-caption text-danger">
-          {locale === "en"
-            ? `Attachment upload failed: ${uploadError}`
-            : `附件上传失败：${uploadError}`}
+          {t("studio.composerUploadFailed", { reason: uploadError })}
         </p>
       ) : null}
 

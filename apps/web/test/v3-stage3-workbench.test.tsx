@@ -72,7 +72,7 @@ describe("Arbor v3.0 Stage 3 Web Workbench UI", () => {
     );
 
     expect(screen.getByTestId("semantic-cpu-executor-card")).toBeTruthy();
-    expect(screen.getByText("热缓存执行")).toBeTruthy();
+    expect(screen.getByText("步骤执行")).toBeTruthy();
     expect(screen.getByText("src/auth.ts")).toBeTruthy();
     expect(screen.getByText("pnpm test: 12/12 passed")).toBeTruthy();
     expect(screen.getByText("已清理试错轨迹")).toBeTruthy();

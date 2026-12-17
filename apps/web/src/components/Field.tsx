@@ -5,6 +5,7 @@ import { Textarea } from "./ui/textarea.js";
 
 type FieldBase = {
   readonly label: string;
+  readonly hideLabel?: boolean | undefined;
   readonly value: string;
   readonly onChange: (value: string) => void;
   readonly disabled?: boolean | undefined;
@@ -46,7 +47,8 @@ export type FieldProps =
 /** W-01 formal Field: controlled input | select | textarea with label and
  * optional inline error. */
 export function Field(props: FieldProps) {
-  const { label, value, onChange, disabled, readOnly, error } = props;
+  const { label, hideLabel, value, onChange, disabled, readOnly, error } =
+    props;
   const controlId = useId();
   const errorId = `${controlId}-error`;
   const describedBy = error !== undefined ? errorId : undefined;
@@ -107,7 +109,11 @@ export function Field(props: FieldProps) {
   return (
     <div className="arbor-field grid gap-ui-1">
       <label
-        className="arbor-field-label text-caption font-semibold text-muted-foreground"
+        className={
+          hideLabel
+            ? "sr-only"
+            : "arbor-field-label text-caption font-semibold text-muted-foreground"
+        }
         htmlFor={controlId}
       >
         {label}

@@ -38,39 +38,18 @@ const GRANULAR_ROUTING_ROLES: ReadonlyArray<ModelRoutingRole> = [
   "Compaction",
 ];
 
-const ROLE_LABELS_ZH: Readonly<Record<ModelRoutingRole, string>> = {
-  Planner: "主规划",
-  Executor: "主执行",
-  Dreaming: "记忆整理",
-  Planning: "方案草拟",
-  Execution: "代码执行",
-  Subagent: "只读子代理",
-  Compaction: "上下文压缩",
-  IndependentVerifier: "独立验证",
-};
-
-const ROLE_LABELS_EN: Readonly<Record<ModelRoutingRole, string>> = {
-  Planner: "Primary planner",
-  Executor: "Primary executor",
-  Dreaming: "Memory consolidation",
-  Planning: "Plan drafting",
-  Execution: "Task execution",
-  Subagent: "Read-only subagent",
-  Compaction: "Context compaction",
-  IndependentVerifier: "Independent verifier",
-};
-
 export function MemoryRoutingSchedulesPanel({
   token,
   workspaceId,
   defaultExpanded = false,
+  showCollapsedHeading = true,
 }: {
   readonly token?: string | null;
   readonly workspaceId?: string | null | undefined;
   readonly defaultExpanded?: boolean | undefined;
+  readonly showCollapsedHeading?: boolean | undefined;
 }) {
-  const { locale, t } = useI18n();
-  const isEn = locale === "en";
+  const { t } = useI18n();
   const idPrefix = useId();
   const [expanded, setExpanded] = useState(defaultExpanded);
   const [memories, setMemories] = useState<
@@ -132,7 +111,7 @@ export function MemoryRoutingSchedulesPanel({
     const next = await saveProjectMemory(
       {
         category: "convention",
-        title: memTitle.trim() || (isEn ? "Project Convention" : "项目约定"),
+        title: memTitle.trim() || t("settings.automation.memoryDefaultTitle"),
         content: memContent.trim(),
       },
       token,
@@ -149,12 +128,10 @@ export function MemoryRoutingSchedulesPanel({
     setOllamaModels(res.models);
     setOllamaStatus(
       res.reachable
-        ? isEn
-          ? `Connected to Ollama (${res.models.length} local models)`
-          : `已连接本地 Ollama，发现 ${res.models.length} 个模型`
-        : isEn
-          ? "Local Ollama not detected (127.0.0.1:11434)"
-          : "未检测到本地 Ollama 服务 (127.0.0.1:11434)",
+        ? t("settings.automation.ollamaConnected", {
+            count: res.models.length,
+          })
+        : t("settings.automation.ollamaNotFound"),
     );
   };
 
@@ -188,10 +165,18 @@ export function MemoryRoutingSchedulesPanel({
       {!expanded ? (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-solid border-border/65 bg-card px-4 py-3.5">
           <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <span className="font-sans text-small font-medium text-foreground">
-              {t("studio.settingsNavAutomation")}
-            </span>
-            <span className="text-caption text-muted-foreground">
+            {showCollapsedHeading ? (
+              <span className="font-sans text-small font-medium text-foreground">
+                {t("studio.settingsNavAutomation")}
+              </span>
+            ) : null}
+            <span
+              className={
+                showCollapsedHeading
+                  ? "text-caption text-muted-foreground"
+                  : "text-small text-muted-foreground"
+              }
+            >
               {t("studio.settingsAutomationDesc")}
             </span>
           </div>
@@ -200,7 +185,7 @@ export function MemoryRoutingSchedulesPanel({
             variant="secondary"
             onClick={() => setExpanded(true)}
           >
-            {isEn ? "Manage" : "展开平台能力"}
+            {t("settings.automation.manageAction")}
           </Button>
         </div>
       ) : (
@@ -208,9 +193,9 @@ export function MemoryRoutingSchedulesPanel({
           <div className="flex flex-col gap-3 pb-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="m-0 font-sans text-small font-semibold text-foreground">
-                {isEn
-                  ? `Project Memory (${memories.length})`
-                  : `项目长期记忆 (${memories.length})`}
+                {t("settings.automation.memoriesHeading", {
+                  count: memories.length,
+                })}
               </h3>
               <Button
                 type="button"
@@ -219,27 +204,21 @@ export function MemoryRoutingSchedulesPanel({
                   void runExternalConfigMigration(token).then(setMigration)
                 }
               >
-                {isEn
-                  ? "Import .claude / .cursor / .codex"
-                  : "导入 .claude / .cursor / .codex 规则"}
+                {t("settings.automation.importExternalAction")}
               </Button>
             </div>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-[10rem_1fr_auto]">
               <Input
                 type="text"
                 aria-label="Memory title"
-                placeholder={isEn ? "Title" : "记忆标题"}
+                placeholder={t("settings.automation.memoryTitlePlaceholder")}
                 value={memTitle}
                 onChange={(e) => setMemTitle(e.target.value)}
               />
               <Input
                 type="text"
                 aria-label="Memory content"
-                placeholder={
-                  isEn
-                    ? "Conventions or engineering notes to persist..."
-                    : "输入需跨会话保留的架构约定或工程经验..."
-                }
+                placeholder={t("settings.automation.memoryContentPlaceholder")}
                 value={memContent}
                 onChange={(e) => setMemContent(e.target.value)}
               />
@@ -248,14 +227,16 @@ export function MemoryRoutingSchedulesPanel({
                 variant="primary"
                 onClick={() => void handleSaveMemory()}
               >
-                {isEn ? "Save" : "保存记忆"}
+                {t("settings.automation.saveMemoryAction")}
               </Button>
             </div>
             {migration !== null ? (
               <span className="text-caption text-muted-foreground">
-                {isEn
-                  ? `Imported: Rules ${migration.rulesImported} · Skills ${migration.skillsImported} · Memory ${migration.memoriesImported}`
-                  : `导入完成：规则 ${migration.rulesImported} · 技能 ${migration.skillsImported} · 记忆 ${migration.memoriesImported}`}
+                {t("settings.automation.importedSummary", {
+                  rules: migration.rulesImported,
+                  skills: migration.skillsImported,
+                  memories: migration.memoriesImported,
+                })}
               </span>
             ) : null}
             {memories.length > 0 ? (
@@ -273,12 +254,12 @@ export function MemoryRoutingSchedulesPanel({
           <div className="flex flex-col gap-3 py-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="m-0 font-sans text-small font-semibold text-foreground">
-                {isEn ? "Role Model Routing" : "分角色模型指派"}
+                {t("settings.automation.routingHeading")}
               </h3>
               <div className="flex items-center gap-2">
                 {routingSavedHint ? (
                   <span className="text-caption text-primary">
-                    {isEn ? "Auto-saved" : "已自动保存"}
+                    {t("settings.automation.autoSavedHint")}
                   </span>
                 ) : null}
                 <Button
@@ -286,7 +267,7 @@ export function MemoryRoutingSchedulesPanel({
                   variant="quiet"
                   onClick={() => void handleDiscoverOllama()}
                 >
-                  {isEn ? "Scan local Ollama" : "扫描本地 Ollama 模型"}
+                  {t("settings.automation.scanOllamaAction")}
                 </Button>
               </div>
             </div>
@@ -310,14 +291,16 @@ export function MemoryRoutingSchedulesPanel({
                     htmlFor={`${idPrefix}-role-${role}`}
                     className="font-sans text-small text-foreground"
                   >
-                    {isEn ? ROLE_LABELS_EN[role] : ROLE_LABELS_ZH[role]}
+                    {t(`settings.automation.roles.${role}`)}
                   </label>
                   <Input
                     id={`${idPrefix}-role-${role}`}
                     type="text"
                     list={`${idPrefix}-routing-models`}
                     aria-label={`Model for ${role}`}
-                    placeholder={isEn ? "Follow default" : "跟随默认模型"}
+                    placeholder={t(
+                      "settings.automation.followDefaultPlaceholder",
+                    )}
                     value={routing.roleBindings[role] ?? ""}
                     onChange={(e) => {
                       setRoutingSavedHint(false);
@@ -342,9 +325,7 @@ export function MemoryRoutingSchedulesPanel({
                   size={11}
                   className="shrink-0 text-subtle transition-transform duration-150 ease-out motion-reduce:transition-none group-open:rotate-90"
                 />
-                <span>
-                  {isEn ? "Granular role overrides" : "更多细分角色覆盖"}
-                </span>
+                <span>{t("settings.automation.granularOverridesSummary")}</span>
               </summary>
               <div className="mt-2.5 grid grid-cols-1 gap-2.5 md:grid-cols-2">
                 {GRANULAR_ROUTING_ROLES.map((role) => (
@@ -356,14 +337,16 @@ export function MemoryRoutingSchedulesPanel({
                       htmlFor={`${idPrefix}-role-${role}`}
                       className="font-sans text-small text-foreground"
                     >
-                      {isEn ? ROLE_LABELS_EN[role] : ROLE_LABELS_ZH[role]}
+                      {t(`settings.automation.roles.${role}`)}
                     </label>
                     <Input
                       id={`${idPrefix}-role-${role}`}
                       type="text"
                       list={`${idPrefix}-routing-models`}
                       aria-label={`Model for ${role}`}
-                      placeholder={isEn ? "Follow default" : "跟随默认模型"}
+                      placeholder={t(
+                        "settings.automation.followDefaultPlaceholder",
+                      )}
                       value={routing.roleBindings[role] ?? ""}
                       onChange={(e) => {
                         setRoutingSavedHint(false);
@@ -399,9 +382,9 @@ export function MemoryRoutingSchedulesPanel({
           <div className="flex flex-col gap-3 pt-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="m-0 font-sans text-small font-semibold text-foreground">
-                {isEn
-                  ? `Scheduled Jobs (${schedules.length})`
-                  : `周期任务 (${schedules.length})`}
+                {t("settings.automation.schedulesHeading", {
+                  count: schedules.length,
+                })}
               </h3>
             </div>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-[9rem_1fr_auto]">
@@ -415,11 +398,7 @@ export function MemoryRoutingSchedulesPanel({
               <Input
                 type="text"
                 aria-label="Scheduled prompt"
-                placeholder={
-                  isEn
-                    ? "Recurring prompt to dispatch..."
-                    : "输入按周期自动投递的工作区指令..."
-                }
+                placeholder={t("settings.automation.schedulePromptPlaceholder")}
                 value={cronPrompt}
                 onChange={(e) => setCronPrompt(e.target.value)}
               />
@@ -428,7 +407,7 @@ export function MemoryRoutingSchedulesPanel({
                 variant="secondary"
                 onClick={() => void handleSaveSchedule()}
               >
-                {isEn ? "Add schedule" : "添加定时任务"}
+                {t("settings.automation.addScheduleAction")}
               </Button>
             </div>
             {schedules.length > 0 ? (

@@ -18,7 +18,7 @@ export const modelServicesEn: ModelServicesMessages = {
     xai: "xAI Grok",
     volcengine: "Volcengine Ark / Doubao",
     azureFoundry: "Azure AI Foundry",
-    vllm: "vLLM (Local Loopback)",
+    vllm: "vLLM (Local)",
     anthropic: "Anthropic Claude",
     deepseek: "DeepSeek",
     qwen: "Qwen (DashScope)",
@@ -48,7 +48,7 @@ export const modelServicesEn: ModelServicesMessages = {
     configurationRequiredBanner:
       "Configure and verify a model before starting work.",
     localConfigurationRequired:
-      "Blocked by local host policy (local-configuration-required): model settings can only be changed on localhost (127.0.0.1).",
+      "Model settings can only be changed on localhost (127.0.0.1).",
     openModelSetupAction: "Configure Model",
     invalidProtocolResponse:
       "The endpoint did not return a valid reply for this protocol. Check protocol, URL, and model name.",
@@ -121,6 +121,8 @@ export const modelServicesEn: ModelServicesMessages = {
     apiKeyLabel: "Search API Key",
     apiKeyRotatePlaceholder: "Enter new API key (stored key is never shown)",
     apiKeyRequiredError: "Enter a search API key before saving.",
+    configureAction: "Configure",
+    editAction: "Edit",
     saveButton: "Save Search Key",
     clearButton: "Clear Search Key",
     savedBanner:

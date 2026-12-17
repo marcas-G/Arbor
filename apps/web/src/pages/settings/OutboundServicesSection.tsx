@@ -49,7 +49,7 @@ export function OutboundServicesSection({
   readonly requestOptions: HostConfigRequestOptions;
   readonly onMutated: () => void;
 }) {
-  const { locale, t } = useI18n();
+  const { t } = useI18n();
   const formId = useId();
   const [editing, setEditing] = useState(false);
   const [provider, setProvider] = useState<WebsearchProviderId>("tavily");
@@ -200,12 +200,8 @@ export function OutboundServicesSection({
                 }}
               >
                 {websearchConfigured
-                  ? locale === "en"
-                    ? "Edit"
-                    : "修改"
-                  : locale === "en"
-                    ? "Configure"
-                    : "配置"}
+                  ? t("settings.modelServices.websearch.editAction")
+                  : t("settings.modelServices.websearch.configureAction")}
               </Button>
               {websearchConfigured ? (
                 <Button

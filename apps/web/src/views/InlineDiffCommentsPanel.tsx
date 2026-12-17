@@ -32,7 +32,7 @@ export function InlineDiffCommentsPanel({
     | ((formattedGuidance: string) => Promise<boolean> | boolean | undefined)
     | undefined;
 }) {
-  const { locale, t } = useI18n();
+  const { t } = useI18n();
   const [selectedPath, setSelectedPath] = useState(filePaths[0] ?? "");
   const [lineNumber, setLineNumber] = useState("1");
   const [commentText, setCommentText] = useState("");
@@ -215,9 +215,7 @@ export function InlineDiffCommentsPanel({
       {sendFeedback}
       {copyFailed ? (
         <p role="alert" className="m-0 text-caption text-danger">
-          {locale === "en"
-            ? "Clipboard unavailable on this origin; copy comments manually."
-            : "当前页面无法写入剪贴板，请手动复制上方评审内容。"}
+          {t("studio.diffCommentsCopyFailed")}
         </p>
       ) : null}
 

@@ -45,7 +45,7 @@ export function ClarificationCard({
   readonly onAnswered: (updated: ClarificationRequestDto) => void;
   readonly onFollowUpSent?: (() => void) | undefined;
 }) {
-  const { locale, t } = useI18n();
+  const { t } = useI18n();
   const session = useContext(SessionContext);
   const queryClient = useContext(QueryClientContext);
   const [internalCollapsed, setInternalCollapsed] = useState(
@@ -118,11 +118,7 @@ export function ClarificationCard({
       answers[question.id] = chosen;
     }
     if (hasMissingAnswer) {
-      setSubmitError(
-        locale === "en"
-          ? "Please provide an answer for each question before submitting."
-          : "请先为每道问题选择或填写答案后再提交。",
-      );
+      setSubmitError(t("studio.clarificationMissingAnswer"));
       return;
     }
     setSubmitError(null);
@@ -137,18 +133,10 @@ export function ClarificationCard({
       if (updated !== null) {
         onAnswered(updated);
       } else {
-        setSubmitError(
-          locale === "en"
-            ? "Failed to submit clarification; please retry."
-            : "提交澄清答复失败，请重试。",
-        );
+        setSubmitError(t("studio.clarificationSubmitFailed"));
       }
     } catch {
-      setSubmitError(
-        locale === "en"
-          ? "Failed to submit clarification; please retry."
-          : "提交澄清答复失败，请重试。",
-      );
+      setSubmitError(t("studio.clarificationSubmitFailed"));
     } finally {
       setSubmitting(false);
     }
@@ -317,6 +305,7 @@ export function ClarificationCard({
           <Field
             control="textarea"
             rows={2}
+            hideLabel
             label={t("studio.clarificationFollowUpLabel")}
             placeholder={t("studio.clarificationFollowUpPlaceholder")}
             disabled={sendingFollowUp}

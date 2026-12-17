@@ -168,16 +168,14 @@ export function StudioCommandPalette({
             <CommandList className="arbor-thin-scroll max-h-80 overflow-y-auto p-2">
               <CommandEmpty className="py-6 text-center text-small text-subtle">
                 {searching
-                  ? locale === "en"
-                    ? "Searching…"
-                    : "搜索中…"
+                  ? t("studio.cmdSearching")
                   : t("studio.commandPaletteEmpty")}
               </CommandEmpty>
 
               {searchHits.length > 0 ? (
                 <>
                   <CommandGroup
-                    heading={locale === "en" ? "Search Results" : "全局搜索"}
+                    heading={t("studio.cmdSearchGroupHeading")}
                     className={COMMAND_GROUP_CLASS}
                   >
                     {searchHits.map((hit) => (
@@ -197,17 +195,11 @@ export function StudioCommandPalette({
                         </span>
                         <span className="shrink-0 font-mono text-caption text-subtle">
                           {hit.kind === "work"
-                            ? locale === "en"
-                              ? "Work"
-                              : "任务"
+                            ? t("studio.cmdSearchKindWork")
                             : hit.kind === "workspace"
-                              ? locale === "en"
-                                ? "Workspace"
-                                : "工作区"
+                              ? t("studio.cmdSearchKindWorkspace")
                               : hit.kind === "message"
-                                ? locale === "en"
-                                  ? "Message"
-                                  : "消息"
+                                ? t("studio.cmdSearchKindMessage")
                                 : hit.kind}
                         </span>
                       </CommandItem>

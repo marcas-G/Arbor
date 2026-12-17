@@ -2,34 +2,33 @@ import type { DevtoolsOpsMessages } from "../../devtoolsOpsTypes.js";
 
 export const devtoolsOpsEn: DevtoolsOpsMessages = {
   preview: {
-    cardTitle: "Sandbox Web Service Local Preview",
+    cardTitle: "Local Service Preview",
     workspaceBadgePrefix: "Workspace",
     syncButton: "Refresh Preview Status",
     syncingButton: "Reading preview status…",
     emptyPorts:
-      "No sandbox internal web service port is registered for this workspace yet. Once a service starts and registers a port, you can toggle isolated local preview here.",
+      "No web service port registered yet. Start a server in this workspace to enable local preview.",
     endpointUnavailableNote:
-      "The running daemon does not expose the local preview control route yet; showing projected workspace port metadata only.",
-    internalPortLabel: "Internal Sandbox Port",
-    statusActive: "Isolated Preview Active",
+      "Preview controls are unavailable on this host; showing detected port info only.",
+    internalPortLabel: "Service Port",
+    statusActive: "Preview Active",
     statusInactive: "Mapping Off",
-    stoppedWithExecution: "Preview closed automatically when execution stopped",
+    stoppedWithExecution: "Preview closed when execution stopped",
     stoppedWithExecutionDetail:
-      "No execution is currently active in this workspace; the local 127.0.0.1 preview tunnel has been closed automatically.",
-    enableButton: "Enable Isolated Preview",
-    disableButton: "Disable Isolated Preview",
+      "Local preview forwarding closes automatically when execution ends.",
+    enableButton: "Enable Local Preview",
+    disableButton: "Disable Local Preview",
     togglingButton: "Toggling…",
     openIsolatedLink: "Open Isolated Preview",
     hmrSupportedNote:
-      "Forwarded one-way to an isolated 127.0.0.1 origin on this host (HTTP + HMR WebSocket supported; never exposed to LAN).",
+      "Local 127.0.0.1 access only (HTTP + HMR supported; never exposed to LAN).",
     loopbackOnlyNote:
-      "Accessible strictly via an isolated 127.0.0.1 loopback origin separated from the control plane.",
-    unsafeOriginBlocked:
-      "Blocked non-loopback preview URL from rendering as an external link.",
+      "Local 127.0.0.1 access only, isolated from the workbench.",
+    unsafeOriginBlocked: "Blocked non-local preview URL.",
     toggleError: "Unable to toggle local preview mapping. Please try again.",
   },
   diffReview: {
-    sectionTitle: "Code Changes & Independent Verification Review",
+    sectionTitle: "Changes & Verification",
     changedFilesNavAria: "Changed Files",
     changedFilesHeading: "Changed Files",
     filesSummary: "{count} files (+{added} / -{removed})",
@@ -51,8 +50,7 @@ export const devtoolsOpsEn: DevtoolsOpsMessages = {
     verifierCardTitle: "Independent Verification",
     verifierNoData: "No Independent Verification record yet.",
     executedCommandsLabel: "Executed Test Commands",
-    noExecutedCommands:
-      "Command-level verifier execution details are not attached to this view.",
+    noExecutedCommands: "No command execution details recorded.",
     exitCodeBadge: "Exit {code}",
     exitCodeUnknown: "Exit unrecorded",
     durationMs: "{ms} ms",
@@ -65,7 +63,7 @@ export const devtoolsOpsEn: DevtoolsOpsMessages = {
     sectionTitle: "Backup & Restore",
     cardTitle: "Backup & Restore",
     retentionNote:
-      "Arbor snapshots SQLite and .blobs before upgrades or migrations (keeps the last 5 automatic backups within 30 days; manual backups stay until removed).",
+      "Automatic backups run before upgrades (keeps the last 5 within 30 days; manual backups stay until removed).",
     createNowButton: "Create Backup Now",
     creatingButton: "Creating backup…",
     createdBanner: "Backup created: {path}",
@@ -83,9 +81,9 @@ export const devtoolsOpsEn: DevtoolsOpsMessages = {
     copyRestoreCommand: "Copy Restore Command",
     copiedCommand: "Copied",
     copyFailed: "Copy failed",
-    missingBlobsTitle: "Missing .blobs Content Detected",
+    missingBlobsTitle: "Missing Attachment Content Detected",
     missingBlobsIntro:
-      "Some .blobs references are missing. Pick a backup below to restore only the missing blobs without rolling back the database.",
+      "Some attachment data blocks are missing. Restore only the missing items from a backup without rolling back the database.",
     missingBlobRefLabel: "Referenced by: {ref}",
     wizardSelectBackupLabel: "Source backup",
     wizardNoBackupOption:
@@ -100,7 +98,7 @@ export const devtoolsOpsEn: DevtoolsOpsMessages = {
     sectionAriaLabel: "Version & Updates",
     cardTitle: "Version & Updates",
     zeroPollingNote:
-      "No background polling or telemetry. Checks for releases only when you click Check for Updates.",
+      "Checks for updates only when you click Check for Updates.",
     currentVersionLabel: "Current Version",
     commitShaLabel: "Build Commit",
     sandboxQualificationLabel: "Sandbox Qualification",
@@ -111,11 +109,12 @@ export const devtoolsOpsEn: DevtoolsOpsMessages = {
     upToDateBadge: "Up to Date",
     upToDateNote: "You are already on the latest version ({version}).",
     latestVersionLabel: "Latest Version",
+    viewReleaseNotes: "View release notes",
     releaseSummaryLabel: "What's New",
     packageSha256Label: "Package SHA-256",
     upgradeCommandLabel: "CLI Upgrade Command",
     upgradeBackupHint:
-      "arbor upgrade stops the daemon cleanly and backs up SQLite + .blobs first.",
+      "arbor upgrade stops the service cleanly and backs up local data first.",
     copyUpgradeCommand: "Copy Upgrade Command",
     copySha256: "Copy SHA-256",
     endpointNotMounted:

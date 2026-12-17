@@ -20,24 +20,6 @@ import { Input } from "../../components/ui/input.js";
 import { Select } from "../../components/ui/select.js";
 import { useI18n } from "../../i18n/I18nProvider.js";
 
-const HOOK_EVENT_LABELS_ZH: Readonly<Record<LifecycleHookEvent, string>> = {
-  UserPromptSubmit: "提交消息前",
-  PreToolUse: "调用工具前",
-  PostToolUse: "调用工具后",
-  PreCompact: "压缩上下文前",
-  PreClaimCompletion: "声明完成前",
-  OnStop: "会话停止时",
-};
-
-const HOOK_EVENT_LABELS_EN: Readonly<Record<LifecycleHookEvent, string>> = {
-  UserPromptSubmit: "Before prompt submit",
-  PreToolUse: "Before tool call",
-  PostToolUse: "After tool call",
-  PreCompact: "Before context compact",
-  PreClaimCompletion: "Before completion claim",
-  OnStop: "On session stop",
-};
-
 const HOOK_EVENTS: ReadonlyArray<LifecycleHookEvent> = [
   "UserPromptSubmit",
   "PreToolUse",
@@ -50,12 +32,13 @@ const HOOK_EVENTS: ReadonlyArray<LifecycleHookEvent> = [
 export function McpAndPluginsPanel({
   token,
   defaultExpanded = false,
+  showCollapsedHeading = true,
 }: {
   readonly token?: string | null;
   readonly defaultExpanded?: boolean | undefined;
+  readonly showCollapsedHeading?: boolean | undefined;
 }) {
-  const { locale, t } = useI18n();
-  const isEn = locale === "en";
+  const { t } = useI18n();
   const [expanded, setExpanded] = useState(defaultExpanded);
   const [servers, setServers] = useState<ReadonlyArray<McpServerConfigDto>>([]);
   const [tools, setTools] = useState<ReadonlyArray<McpToolDescriptorDto>>([]);
@@ -73,21 +56,18 @@ export function McpAndPluginsPanel({
   const [newHookCommand, setNewHookCommand] = useState("");
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
 
-  const transportOptions = isEn
-    ? ([
-        { value: "streamable-http", label: "Streamable HTTP" },
-        { value: "sse", label: "SSE stream" },
-        { value: "stdio", label: "Sandboxed stdio" },
-      ] as const)
-    : ([
-        { value: "streamable-http", label: "HTTP 流式传输" },
-        { value: "sse", label: "SSE 事件流" },
-        { value: "stdio", label: "沙箱命令行 (stdio)" },
-      ] as const);
+  const transportOptions = [
+    {
+      value: "streamable-http",
+      label: t("settings.extensions.transportStreamableHttp"),
+    },
+    { value: "sse", label: t("settings.extensions.transportSse") },
+    { value: "stdio", label: t("settings.extensions.transportStdio") },
+  ] as const;
 
   const hookEventOptions = HOOK_EVENTS.map((ev) => ({
     value: ev,
-    label: isEn ? HOOK_EVENT_LABELS_EN[ev] : HOOK_EVENT_LABELS_ZH[ev],
+    label: t(`settings.extensions.hookEvents.${ev}`),
   }));
 
   useEffect(() => {
@@ -134,9 +114,7 @@ export function McpAndPluginsPanel({
       }
       setNewServerId("");
       setNewServerEndpoint("");
-      setStatusMsg(
-        isEn ? `MCP server "${id}" saved.` : `已保存 MCP 服务「${id}」。`,
-      );
+      setStatusMsg(t("settings.extensions.mcpSavedNotice", { id }));
     }
   };
 
@@ -146,9 +124,7 @@ export function McpAndPluginsPanel({
       if (Array.isArray(updated.servers)) {
         setServers(updated.servers);
       }
-      setStatusMsg(
-        isEn ? `MCP server "${id}" removed.` : `已移除 MCP 服务「${id}」。`,
-      );
+      setStatusMsg(t("settings.extensions.mcpRemovedNotice", { id }));
     }
   };
 
@@ -171,7 +147,7 @@ export function McpAndPluginsPanel({
     if (saved !== null) {
       setHooks(saved);
       setNewHookCommand("");
-      setStatusMsg(isEn ? "Lifecycle hook saved." : "生命周期拦截钩子已保存。");
+      setStatusMsg(t("settings.extensions.hookSavedNotice"));
     }
   };
 
@@ -180,10 +156,18 @@ export function McpAndPluginsPanel({
       {!expanded ? (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-solid border-border/65 bg-card px-4 py-3.5">
           <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <span className="font-sans text-small font-medium text-foreground">
-              {t("studio.settingsNavExtensions")}
-            </span>
-            <span className="text-caption text-muted-foreground">
+            {showCollapsedHeading ? (
+              <span className="font-sans text-small font-medium text-foreground">
+                {t("studio.settingsNavExtensions")}
+              </span>
+            ) : null}
+            <span
+              className={
+                showCollapsedHeading
+                  ? "text-caption text-muted-foreground"
+                  : "text-small text-muted-foreground"
+              }
+            >
               {t("studio.settingsExtensionsDesc")}
             </span>
           </div>
@@ -192,7 +176,7 @@ export function McpAndPluginsPanel({
             variant="secondary"
             onClick={() => setExpanded(true)}
           >
-            {isEn ? "Manage" : "展开管理"}
+            {t("settings.extensions.manageAction")}
           </Button>
         </div>
       ) : (
@@ -200,21 +184,21 @@ export function McpAndPluginsPanel({
           <div className="flex flex-col gap-3 pb-5">
             <div className="flex items-center justify-between gap-2">
               <h3 className="m-0 font-sans text-small font-semibold text-foreground">
-                {isEn
-                  ? `MCP Servers (${servers.length})`
-                  : `MCP 服务 (${servers.length})`}
+                {t("settings.extensions.mcpServersHeading", {
+                  count: servers.length,
+                })}
               </h3>
               <span className="text-caption text-muted-foreground">
-                {isEn
-                  ? `Discovered tools: ${tools.length}`
-                  : `已发现工具 ${tools.length}`}
+                {t("settings.extensions.discoveredToolsCount", {
+                  count: tools.length,
+                })}
               </span>
             </div>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-[8rem_11.25rem_1fr_auto]">
               <Input
                 type="text"
                 aria-label="MCP Server ID"
-                placeholder={isEn ? "id, e.g. github" : "标识，如 github"}
+                placeholder={t("settings.extensions.serverIdPlaceholder")}
                 value={newServerId}
                 onChange={(e) => setNewServerId(e.target.value)}
               />
@@ -229,9 +213,7 @@ export function McpAndPluginsPanel({
               <Input
                 type="text"
                 aria-label="MCP URL or Command"
-                placeholder={
-                  isEn ? "https://... or command" : "https://... 或启动命令"
-                }
+                placeholder={t("settings.extensions.endpointPlaceholder")}
                 value={newServerEndpoint}
                 onChange={(e) => setNewServerEndpoint(e.target.value)}
               />
@@ -240,7 +222,7 @@ export function McpAndPluginsPanel({
                 variant="primary"
                 onClick={() => void handleAddServer()}
               >
-                {isEn ? "Add MCP" : "添加 MCP"}
+                {t("settings.extensions.addMcpAction")}
               </Button>
             </div>
             {servers.length > 0 ? (
@@ -258,7 +240,7 @@ export function McpAndPluginsPanel({
                       variant="quiet"
                       onClick={() => void handleRemoveServer(s.id)}
                     >
-                      {isEn ? "Remove" : "移除"}
+                      {t("settings.extensions.removeMcpAction")}
                     </Button>
                   </li>
                 ))}
@@ -268,15 +250,13 @@ export function McpAndPluginsPanel({
 
           <div className="flex flex-col gap-2 py-5">
             <h3 className="m-0 font-sans text-small font-semibold text-foreground">
-              {isEn
-                ? `Plugin Bundles (${plugins.length})`
-                : `本地插件包 (${plugins.length})`}
+              {t("settings.extensions.pluginsHeading", {
+                count: plugins.length,
+              })}
             </h3>
             {plugins.length === 0 ? (
               <span className="text-caption text-muted-foreground">
-                {isEn
-                  ? "Place arbor-plugin.json in .arbor/plugins/ or ~/.arbor/plugins/ for auto-discovery."
-                  : "将 arbor-plugin.json 放入仓库 .arbor/plugins/ 或全局 ~/.arbor/plugins/ 目录即可自动加载。"}
+                {t("settings.extensions.pluginsEmptyHint")}
               </span>
             ) : (
               <ul className="m-0 flex list-none flex-col divide-y divide-border/55 p-0">
@@ -286,10 +266,13 @@ export function McpAndPluginsPanel({
                     className="py-2 text-caption text-foreground first:pt-1 last:pb-0"
                   >
                     <strong className="font-medium">{p.name}</strong> v
-                    {p.version} ({p.scope}) · {isEn ? "Skills" : "技能"}{" "}
-                    {p.skillCount} · {isEn ? "Agents" : "代理"} {p.agentCount} ·{" "}
-                    {isEn ? "Hooks" : "钩子"} {p.hookCount} · MCP{" "}
-                    {p.mcpServerCount}
+                    {p.version} ({p.scope}) ·{" "}
+                    {t("settings.extensions.pluginMetaLine", {
+                      skills: p.skillCount,
+                      agents: p.agentCount,
+                      hooks: p.hookCount,
+                      mcp: p.mcpServerCount,
+                    })}
                   </li>
                 ))}
               </ul>
@@ -298,9 +281,7 @@ export function McpAndPluginsPanel({
 
           <div className="flex flex-col gap-3 pt-5">
             <h3 className="m-0 font-sans text-small font-semibold text-foreground">
-              {isEn
-                ? `Lifecycle Hooks (${hooks.length})`
-                : `生命周期拦截钩子 (${hooks.length})`}
+              {t("settings.extensions.hooksHeading", { count: hooks.length })}
             </h3>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-[13rem_7rem_1fr_auto]">
               <Select
@@ -312,16 +293,14 @@ export function McpAndPluginsPanel({
               <Input
                 type="text"
                 aria-label="Hook Matcher"
-                placeholder={isEn ? "shell or *" : "如 shell 或 *"}
+                placeholder={t("settings.extensions.hookMatcherPlaceholder")}
                 value={newHookMatcher}
                 onChange={(e) => setNewHookMatcher(e.target.value)}
               />
               <Input
                 type="text"
                 aria-label="Hook Command"
-                placeholder={
-                  isEn ? "Shell command to execute" : "执行的 Shell 命令"
-                }
+                placeholder={t("settings.extensions.hookCommandPlaceholder")}
                 value={newHookCommand}
                 onChange={(e) => setNewHookCommand(e.target.value)}
               />
@@ -330,7 +309,7 @@ export function McpAndPluginsPanel({
                 variant="secondary"
                 onClick={() => void handleAddHook()}
               >
-                {isEn ? "Add Hook" : "添加钩子"}
+                {t("settings.extensions.addHookAction")}
               </Button>
             </div>
             {hooks.length > 0 ? (

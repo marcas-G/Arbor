@@ -532,7 +532,7 @@ export function SettingsPage({
             <h2 className={styles.sectionTitle}>
               {t("studio.settingsNavExtensions")}
             </h2>
-            <McpAndPluginsPanel token={token} />
+            <McpAndPluginsPanel token={token} showCollapsedHeading={false} />
           </section>
           <section
             id="settings-automation"
@@ -542,7 +542,10 @@ export function SettingsPage({
             <h2 className={styles.sectionTitle}>
               {t("studio.settingsNavAutomation")}
             </h2>
-            <MemoryRoutingSchedulesPanel token={token} />
+            <MemoryRoutingSchedulesPanel
+              token={token}
+              showCollapsedHeading={false}
+            />
             <FinOpsBudgetCard token={token} />
           </section>
           <div

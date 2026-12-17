@@ -10,8 +10,10 @@ import { runWorkspaceSessionAction } from "../../api/workspaceInteractions.js";
 import { switchWorkspacePermissionMode } from "../../api/workspacePermissionMode.js";
 import { Button } from "../../components/Button.js";
 import { Icon } from "../../components/Icon.js";
-import { useI18n } from "../../i18n/I18nProvider.js";
-import type { TranslateFn } from "../../i18n/types.js";
+import { formatMessage, useI18n } from "../../i18n/I18nProvider.js";
+import { enMessages } from "../../i18n/locales/en/index.js";
+import { zhCNMessages } from "../../i18n/locales/zh-CN/index.js";
+import type { Messages, TranslateFn } from "../../i18n/types.js";
 import { cn } from "../../lib/utils.js";
 import type { useCommandSubmission } from "../useCommandSubmission.js";
 import { FormFeedback } from "./FormFeedback.js";
@@ -45,6 +47,7 @@ export async function resolveSlashCommandDispatch(input: {
     input.customizations?.skills ?? [],
     input.customizations?.customCommands ?? [],
   );
+  const dict: Messages = input.locale === "en" ? enMessages : zhCNMessages;
   if (intent.kind === "session-action") {
     const res = await runWorkspaceSessionAction(
       input.targetWorkspaceId,
@@ -55,18 +58,19 @@ export async function resolveSlashCommandDispatch(input: {
     if (res !== null) {
       const hintText =
         typeof res.focusHint === "string" && res.focusHint.trim().length > 0
-          ? input.locale === "en"
-            ? ` (focus: ${res.focusHint.trim()})`
-            : `（焦点：${res.focusHint.trim()}）`
+          ? formatMessage(dict, "studio.sessionFocusSuffix", {
+              focus: res.focusHint.trim(),
+            })
           : "";
       const localized =
         res.action === "clear"
-          ? input.locale === "en"
-            ? `Started fresh conversation epoch #${res.newEpoch} (durable audit history preserved).`
-            : `已开启第 #${res.newEpoch} 轮新对话上下文（历史审计记录已保留）。`
-          : input.locale === "en"
-            ? `Compacted conversation to epoch #${res.newEpoch}${hintText}.`
-            : `已将对话压缩至第 #${res.newEpoch} 轮${hintText}。`;
+          ? formatMessage(dict, "studio.sessionClearedBanner", {
+              epoch: res.newEpoch,
+            })
+          : formatMessage(dict, "studio.sessionCompactedBanner", {
+              epoch: res.newEpoch,
+              focus: hintText,
+            });
       return {
         kind: "banner",
         invalidate: true,
@@ -76,14 +80,12 @@ export async function resolveSlashCommandDispatch(input: {
     return {
       kind: "banner",
       invalidate: true,
-      message:
+      message: formatMessage(
+        dict,
         intent.action === "compact"
-          ? input.locale === "en"
-            ? "Context compaction failed."
-            : "上下文压缩请求失败。"
-          : input.locale === "en"
-            ? "Session reset failed."
-            : "会话重置请求失败。",
+          ? "studio.sessionCompactFailed"
+          : "studio.sessionClearFailed",
+      ),
     };
   }
   if (intent.kind === "permission-mode") {
@@ -95,17 +97,15 @@ export async function resolveSlashCommandDispatch(input: {
     return {
       kind: "banner",
       invalidate: true,
-      message: ok
-        ? input.locale === "en"
-          ? `Switched workspace permission mode to ${intent.mode}.`
-          : `已切换工作区权限模式为 ${intent.mode}。`
-        : input.locale === "en"
-          ? `Could not switch to ${intent.mode}. Check the workspace permission ceiling.`
-          : `切换为 ${intent.mode} 未生效，请检查权限上限。`,
+      message: formatMessage(
+        dict,
+        ok ? "studio.sessionModeSwitched" : "studio.sessionModeSwitchFailed",
+        { mode: intent.mode },
+      ),
     };
   }
   if (intent.kind === "inspect") {
-    const noneWord = input.locale === "en" ? "none" : "无";
+    const noneWord = formatMessage(dict, "governance.common.none");
     const inst =
       input.customizations?.projectInstructions
         .map((i) => i.relativePath)
@@ -120,10 +120,12 @@ export async function resolveSlashCommandDispatch(input: {
     return {
       kind: "banner",
       invalidate: false,
-      message:
-        input.locale === "en"
-          ? `[${intent.topic}] Rules: ${inst} · Skills: ${sk} · Commands: ${cmds}`
-          : `[${intent.topic}] 项目规则: ${inst} · 可用技能: ${sk} · 自定义命令: ${cmds}`,
+      message: formatMessage(dict, "studio.sessionInspectBanner", {
+        topic: intent.topic,
+        rules: inst,
+        skills: sk,
+        commands: cmds,
+      }),
     };
   }
   if (intent.kind === "expanded") {

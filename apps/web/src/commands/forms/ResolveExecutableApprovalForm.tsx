@@ -25,12 +25,10 @@ export function ResolveExecutableApprovalForm({
   readonly onSubmitted: (receipt: CommandReceiptView) => void;
   readonly onAbandonRefetch?: (() => void) | undefined;
 }) {
-  const { locale, t } = useI18n();
+  const { t } = useI18n();
   const displaySummary =
     summary.trim() === "Executable approval requires review"
-      ? locale === "en"
-        ? "Review and approve or reject this tool action."
-        : "请确认是否放行该工具操作，或纠正并拒绝本次执行。"
+      ? t("governance.forms.execReviewFallbackSummary")
       : summary;
   const { state, isLocked, submit, retryPending, abandonAndUnlock } =
     useCommandSubmission({

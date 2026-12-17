@@ -18,7 +18,7 @@ export const modelServicesZhCN: ModelServicesMessages = {
     xai: "xAI Grok",
     volcengine: "火山方舟 / 豆包",
     azureFoundry: "Azure AI Foundry",
-    vllm: "vLLM（本机回环）",
+    vllm: "vLLM（本机）",
     anthropic: "Anthropic Claude",
     deepseek: "DeepSeek",
     qwen: "Qwen（通义千问）",
@@ -46,7 +46,7 @@ export const modelServicesZhCN: ModelServicesMessages = {
     configurationRequiredBanner:
       "开始工作前请先配置可用模型，完成连接测试并保存即可继续。",
     localConfigurationRequired:
-      "本机安全策略拒绝修改（local-configuration-required）：仅允许通过本机回环地址（127.0.0.1 / localhost）配置模型。",
+      "仅允许在本机（127.0.0.1 / localhost）修改模型配置。",
     openModelSetupAction: "前往配置模型",
     invalidProtocolResponse:
       "接口返回不符合所选协议，请检查协议类型、接口地址与模型名称。",
@@ -91,17 +91,15 @@ export const modelServicesZhCN: ModelServicesMessages = {
     apiKeyNewLabel: "API Key",
     apiKeyRotateLabel: "轮换新 API Key（留空保持现有密钥）",
     apiKeyRotatePlaceholder: "输入新密钥以替换，旧密钥不会回显",
-    apiKeyNeverEchoedHint: "密钥仅存于本机受保护文件中，绝不在页面回显。",
+    apiKeyNeverEchoedHint: "密钥仅保存在本机私有文件中，不会在页面回显。",
     setAsDefaultCheckbox: "保存后设为默认模型",
     saveAndHotSwitchButton: "连接检查并热保存",
     saveErrorFallback: "保存未成功，请检查连接参数与本机权限后重试。",
   },
   websearch: {
     cardTitle: "联网搜索（选配）",
-    fetchOnlyNotice:
-      "未配置搜索密钥时，仅启用公开只读网页抓取（fetch），联网搜索工具保持隐藏。",
-    enabledNotice:
-      "已启用联网搜索：模型可按关键词检索公开网页，访问结果链接前仍会独立校验安全边界。",
+    fetchOnlyNotice: "未配置搜索密钥时，仅启用公开网页只读抓取。",
+    enabledNotice: "已启用联网搜索，访问结果链接前会自动校验目标地址。",
     legacyHostNotice:
       "当前守护进程暂不支持在线搜索配置，目前仅启用内置公开只读 fetch。",
     providerLabel: "搜索服务商",
@@ -114,6 +112,8 @@ export const modelServicesZhCN: ModelServicesMessages = {
     apiKeyLabel: "搜索服务 API Key",
     apiKeyRotatePlaceholder: "输入新 API Key（已存密钥不会回显）",
     apiKeyRequiredError: "请先填写搜索服务 API Key。",
+    configureAction: "配置",
+    editAction: "修改",
     saveButton: "保存搜索凭据",
     clearButton: "清除搜索凭据",
     savedBanner: "搜索凭据已保存，下一轮对话即可生效。",
@@ -133,10 +133,10 @@ export const modelServicesZhCN: ModelServicesMessages = {
     modelServiceName: "模型推理",
     modelScopeDesc:
       "发送对话内容、选定代码上下文与工具结果；不发送本机私有凭据。",
-    fetchServiceName: "公开网页抓取（fetch）",
+    fetchServiceName: "公开网页抓取",
     fetchTargetDesc: "逐跳校验公网地址，自动拦截内网与本机",
     fetchScopeDesc: "仅发起无登录态只读 GET 请求，不携带 Cookie 或本机凭据。",
-    websearchServiceName: "联网搜索（websearch）",
+    websearchServiceName: "联网搜索",
     websearchDisabledTarget: "未配置",
     websearchScopeDesc:
       "仅发送检索关键词；打开结果链接前仍会独立校验目标地址。",

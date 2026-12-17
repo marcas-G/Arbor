@@ -81,7 +81,7 @@ export function ConversationTab({
   readonly optimisticInteractive?: boolean | undefined;
   readonly flush?: boolean | undefined;
 }) {
-  const { locale, t } = useI18n();
+  const { t } = useI18n();
   const { actor, token } = useSession();
   const queryClient = useQueryClient();
   const tree = useViewQuery("responsibility-tree", {
@@ -313,15 +313,14 @@ export function ConversationTab({
   });
 
   const exportConversationMarkdown = (): void => {
-    const humanHeading = locale === "en" ? "You" : "提问";
+    const humanHeading = t("studio.exportHumanHeading");
     const headingFor = (m: ConversationMessage): string => {
       if (m.role !== "human") return "Arbor";
       if (m.senderKind === "ParentWorkspace") {
         const label = m.senderLabel?.trim();
-        if (locale === "en") {
-          return label ? `Parent Workspace (${label})` : "Parent Workspace";
-        }
-        return label ? `父工作区 (${label})` : "父工作区";
+        return label
+          ? t("studio.exportParentHeadingNamed", { name: label })
+          : t("studio.exportParentHeading");
       }
       return humanHeading;
     };

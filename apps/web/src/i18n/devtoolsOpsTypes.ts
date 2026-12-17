@@ -97,6 +97,7 @@ export interface DevtoolsOpsMessages {
     readonly upToDateBadge: string;
     readonly upToDateNote: string;
     readonly latestVersionLabel: string;
+    readonly viewReleaseNotes: string;
     readonly releaseSummaryLabel: string;
     readonly packageSha256Label: string;
     readonly upgradeCommandLabel: string;

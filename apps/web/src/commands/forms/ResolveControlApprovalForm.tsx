@@ -1,5 +1,6 @@
 import { Card } from "../../components/Card.js";
 import { formatMessage, useI18n } from "../../i18n/I18nProvider.js";
+import { enMessages } from "../../i18n/locales/en/index.js";
 import { zhCNMessages } from "../../i18n/locales/zh-CN/index.js";
 import type { TranslateFn } from "../../i18n/types.js";
 import { cn } from "../../lib/utils.js";
@@ -60,22 +61,19 @@ export function formatControlApprovalDescription(
     readonly workspaceNames?: ReadonlyMap<string, string> | undefined;
   },
 ): string {
-  const isEn = options?.locale === "en";
+  const dict = options?.locale === "en" ? enMessages : zhCNMessages;
   const merge = mergeChildSummary(summary);
   if (merge !== null) {
     const childLabel =
       options?.workspaceNames?.get(merge.childWorkspaceId) ??
       merge.childWorkspaceId;
-    if (isEn) {
-      const scopeNote = merge.allowOutOfScope
-        ? "allowing out-of-scope file changes"
-        : "enforcing declared write-scope boundaries";
-      return `Merge isolated changes from child workspace "${childLabel}" into the parent workspace (${scopeNote}).`;
-    }
-    const scopeNote = merge.allowOutOfScope
-      ? "允许包含范围外文件改动"
-      : "严格校验写入范围边界";
-    return `将子工作区“${childLabel}”的隔离改动合并到当前工作区（${scopeNote}）。`;
+    return formatMessage(
+      dict,
+      merge.allowOutOfScope
+        ? "governance.forms.controlMergeChildDescOutOfScope"
+        : "governance.forms.controlMergeChildDescScoped",
+      { name: childLabel },
+    );
   }
   const assignment = assignmentSummary(summary);
   if (assignment !== null) {
@@ -96,21 +94,18 @@ export function approvalTitle(
     readonly workspaceNames?: ReadonlyMap<string, string> | undefined;
   },
 ): string {
+  const dict = options?.locale === "en" ? enMessages : zhCNMessages;
+  const t: TranslateFn =
+    translate ?? ((key, params) => formatMessage(dict, key, params));
   const merge = mergeChildSummary(summary);
   if (merge !== null) {
     const childLabel = options?.workspaceNames?.get(merge.childWorkspaceId);
-    const isEn = options?.locale === "en";
-    if (isEn) {
-      return childLabel
-        ? `Merge Child Workspace · ${childLabel}`
-        : "Merge Child Workspace";
-    }
-    return childLabel ? `合并子工作区改动 · ${childLabel}` : "合并子工作区改动";
+    return childLabel
+      ? t("governance.forms.controlMergeChildTitleNamed", { name: childLabel })
+      : t("governance.forms.controlMergeChildTitle");
   }
   const assignment = assignmentSummary(summary);
   if (assignment === null) return summary;
-  const t: TranslateFn =
-    translate ?? ((key, params) => formatMessage(zhCNMessages, key, params));
   return t("governance.forms.controlAssignTitle", {
     objective: assignment.objective as string,
   });

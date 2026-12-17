@@ -64,7 +64,7 @@ export function ProjectFolderPicker({
   readonly onCreateChange: (create: boolean) => void;
   readonly onUnauthenticated?: ((problem: Problem) => void) | undefined;
 }) {
-  const { locale, t } = useI18n();
+  const { t } = useI18n();
   const pathInputId = useId();
   const pathErrorId = `${pathInputId}-error`;
   const filterInputId = useId();
@@ -392,12 +392,12 @@ export function ProjectFolderPicker({
                     className="cursor-pointer border-0 bg-transparent p-0 font-sans text-caption text-muted-foreground hover:text-foreground"
                   >
                     {revealHidden
-                      ? locale === "en"
-                        ? `Hide dotfiles (${hiddenCount})`
-                        : `隐藏点目录 (${hiddenCount})`
-                      : locale === "en"
-                        ? `Show hidden (${hiddenCount})`
-                        : `显示隐藏目录 (${hiddenCount})`}
+                      ? t("governance.forms.folderHideHidden", {
+                          count: hiddenCount,
+                        })
+                      : t("governance.forms.folderShowHidden", {
+                          count: hiddenCount,
+                        })}
                   </button>
                 ) : (
                   <span />
