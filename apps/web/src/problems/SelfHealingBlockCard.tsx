@@ -250,28 +250,27 @@ export function SelfHealingBlockCard({
             </div>
           )}
 
-          <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
-            <legend className="mb-1 text-caption font-semibold text-muted-foreground">
-              {t(
-                "governance.permissionsSelfHeal.selfHeal.outcomeUnknown.choiceLegend",
-              )}
-            </legend>
-            {choices.map((choice) => (
-              <RadioOption<ReconcileChoice>
-                key={choice.key}
-                name={`arbor-reconcile-${workspaceId}`}
-                value={choice.key}
-                checked={choice.key === reconcileChoice}
-                disabled={locked}
-                label={choice.label}
-                description={choice.desc}
-                onSelect={setReconcileChoice}
-              />
-            ))}
-          </fieldset>
-
           {workBinding !== undefined ? (
             <>
+              <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
+                <legend className="mb-1 text-caption font-semibold text-muted-foreground">
+                  {t(
+                    "governance.permissionsSelfHeal.selfHeal.outcomeUnknown.choiceLegend",
+                  )}
+                </legend>
+                {choices.map((choice) => (
+                  <RadioOption<ReconcileChoice>
+                    key={choice.key}
+                    name={`arbor-reconcile-${workspaceId}`}
+                    value={choice.key}
+                    checked={choice.key === reconcileChoice}
+                    disabled={locked}
+                    label={choice.label}
+                    description={choice.desc}
+                    onSelect={setReconcileChoice}
+                  />
+                ))}
+              </fieldset>
               <div>
                 <Button
                   type="button"
@@ -309,7 +308,7 @@ export function SelfHealingBlockCard({
             <div>
               <Button
                 type="button"
-                variant="quiet"
+                variant="secondary"
                 onClick={() =>
                   navigateToStudio(projectId, {
                     stream: workspaceId,

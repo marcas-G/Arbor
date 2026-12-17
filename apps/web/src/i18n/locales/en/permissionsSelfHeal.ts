@@ -141,20 +141,17 @@ export const permissionsSelfHealEn: PermissionsSelfHealMessages = {
         "The previous external action stopped before confirmation. Verify what happened externally and choose how to proceed:",
       actionSummaryLabel: "Interrupted Action",
       choiceLegend: "Reconciliation Decision",
-      choiceConfirmedDone:
-        "Confirm Succeeded Externally (continue without re-running)",
+      choiceConfirmedDone: "Confirm Applied Externally",
       choiceConfirmedDoneDesc:
-        "You verified the external change succeeded; instruct Arbor not to repeat it.",
+        "External change succeeded; continue without repeating it.",
       choiceConfirmedDoneGuidance:
         "Human reconciliation: the interrupted external action already succeeded externally. Do not re-run it; proceed with subsequent steps.",
-      choiceAbandon: "Abandon Action & Adjust Plan",
-      choiceAbandonDesc:
-        "Skip the interrupted external action and switch to a safer alternative.",
+      choiceAbandon: "Abandon Action",
+      choiceAbandonDesc: "Skip this action and adjust the plan.",
       choiceAbandonGuidance:
         "Human reconciliation: abandon the interrupted unconfirmed action and do not retry it; adjust the plan safely.",
-      choiceRerun: "Confirm Not Applied & Re-run Safely",
-      choiceRerunDesc:
-        "You verified no external effect took place; authorize Arbor to re-run the step.",
+      choiceRerun: "Confirm Not Applied & Re-run",
+      choiceRerunDesc: "No external change occurred; safely retry this step.",
       choiceRerunGuidance:
         "Human reconciliation: verified that no external side effect occurred during the interrupted action; safe to re-run.",
       submitReconciliation: "Submit Reconciliation",

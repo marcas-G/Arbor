@@ -13,7 +13,19 @@ import {
   SemanticCpuToolCard,
 } from "./SemanticCpuToolCard.js";
 
-const FILE_TOOLS = new Set(["write", "edit", "multi_edit", "patch", "read"]);
+const FILE_TOOLS = new Set([
+  "write",
+  "edit",
+  "multi_edit",
+  "patch",
+  "read",
+  "list",
+  "delete",
+  "read_file",
+  "write_file",
+  "edit_file",
+  "list_dir",
+]);
 
 const PROPOSAL_TOOLS = new Set([
   "propose_workspace",
@@ -50,21 +62,62 @@ function readStringField(
   return undefined;
 }
 
+function readTargetPath(
+  obj: Record<string, unknown> | null,
+): string | undefined {
+  if (obj === null) return undefined;
+  const direct = readStringField(obj, [
+    "filePath",
+    "file_path",
+    "path",
+    "target_file",
+    "Path",
+  ]);
+  if (direct !== undefined) return direct;
+  const target = obj.target;
+  if (typeof target === "object" && target !== null && !Array.isArray(target)) {
+    return readStringField(target as Record<string, unknown>, ["path"]);
+  }
+  return undefined;
+}
+
+function formatLineRangeSuffix(obj: Record<string, unknown> | null): string {
+  if (obj === null) return "";
+  const start =
+    typeof obj.startLine === "number"
+      ? obj.startLine
+      : typeof obj.StartLine === "number"
+        ? obj.StartLine
+        : undefined;
+  const end =
+    typeof obj.endLine === "number"
+      ? obj.endLine
+      : typeof obj.EndLine === "number"
+        ? obj.EndLine
+        : undefined;
+  if (start !== undefined && end !== undefined) {
+    return `:${String(start)}-${String(end)}`;
+  }
+  if (start !== undefined) {
+    return `:${String(start)}+`;
+  }
+  return "";
+}
+
 export function resolveToolHeaderSummary(
   event: InlineToolEventSummary,
 ): string | undefined {
   if (FILE_TOOLS.has(event.toolName)) {
-    if (event.filePath !== undefined && event.filePath.trim().length > 0) {
-      return event.filePath.trim();
-    }
     const parsed = safeParseJsonRecord(event.argumentsPreview);
-    const parsedPath = readStringField(parsed, [
-      "filePath",
-      "file_path",
-      "path",
-      "target_file",
-    ]);
-    if (parsedPath !== undefined) return parsedPath;
+    const rangeSuffix =
+      event.toolName === "read" || event.toolName === "read_file"
+        ? formatLineRangeSuffix(parsed)
+        : "";
+    if (event.filePath !== undefined && event.filePath.trim().length > 0) {
+      return `${event.filePath.trim()}${rangeSuffix}`;
+    }
+    const parsedPath = readTargetPath(parsed);
+    if (parsedPath !== undefined) return `${parsedPath}${rangeSuffix}`;
     if (
       event.summary !== undefined &&
       !/^\s*(?:content|oldString|newString|patch)\s*:/iu.test(event.summary)
@@ -72,6 +125,87 @@ export function resolveToolHeaderSummary(
       return event.summary;
     }
     return undefined;
+  }
+
+  if (event.toolName === "move") {
+    const parsed = safeParseJsonRecord(event.argumentsPreview);
+    const srcObj =
+      typeof parsed?.source === "object" &&
+      parsed.source !== null &&
+      !Array.isArray(parsed.source)
+        ? (parsed.source as Record<string, unknown>)
+        : null;
+    const src = readStringField(srcObj, ["path"]);
+    const dst = readTargetPath(parsed);
+    if (src !== undefined && dst !== undefined) return `${src} → ${dst}`;
+    if (dst !== undefined) return dst;
+  }
+
+  if (event.toolName === "glob") {
+    const parsed = safeParseJsonRecord(event.argumentsPreview);
+    const pattern = readStringField(parsed, ["pattern"]);
+    const base = readTargetPath(parsed);
+    if (pattern !== undefined) {
+      return base !== undefined && base !== "."
+        ? `${base}/${pattern}`
+        : pattern;
+    }
+  }
+
+  if (event.toolName === "grep") {
+    const parsed = safeParseJsonRecord(event.argumentsPreview);
+    const query = readStringField(parsed, ["query", "pattern"]);
+    const base = readTargetPath(parsed);
+    if (query !== undefined) {
+      return base !== undefined && base !== "." ? `${query} · ${base}` : query;
+    }
+  }
+
+  if (event.toolName === "fetch") {
+    const parsed = safeParseJsonRecord(event.argumentsPreview);
+    const url = readStringField(parsed, ["url"]);
+    if (url !== undefined) return url;
+  }
+
+  if (event.toolName === "websearch" || event.toolName === "search_web") {
+    const parsed = safeParseJsonRecord(event.argumentsPreview);
+    const query = readStringField(parsed, ["query"]);
+    if (query !== undefined) return query;
+  }
+
+  if (event.toolName === "code_intelligence") {
+    const parsed = safeParseJsonRecord(event.argumentsPreview);
+    const detail = readStringField(parsed, [
+      "symbol",
+      "path",
+      "query",
+      "action",
+    ]);
+    if (detail !== undefined) return detail;
+  }
+
+  if (event.toolName === "load_skill") {
+    const parsed = safeParseJsonRecord(event.argumentsPreview);
+    const skillId = readStringField(parsed, ["skillId"]);
+    if (skillId !== undefined) return skillId;
+  }
+
+  if (event.toolName === "background_process") {
+    const parsed = safeParseJsonRecord(event.argumentsPreview);
+    const detail = readStringField(parsed, ["command", "processId", "action"]);
+    if (detail !== undefined) return detail;
+  }
+
+  if (event.toolName === "memory_read" || event.toolName === "memory_write") {
+    const parsed = safeParseJsonRecord(event.argumentsPreview);
+    const detail = readStringField(parsed, [
+      "title",
+      "query",
+      "category",
+      "id",
+      "action",
+    ]);
+    if (detail !== undefined) return detail;
   }
 
   if (PROPOSAL_TOOLS.has(event.toolName)) {

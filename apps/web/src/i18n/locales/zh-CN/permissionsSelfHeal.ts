@@ -131,16 +131,16 @@ export const permissionsSelfHealZhCN: PermissionsSelfHealMessages = {
         "上次外部操作在收到确认前中断。为避免重复产生副作用，请核对实际状态后选择：",
       actionSummaryLabel: "中断前的动作记录",
       choiceLegend: "选择对账结论",
-      choiceConfirmedDone: "确认外部已完成，跳过重放继续后续步骤",
-      choiceConfirmedDoneDesc: "外部操作已生效，跳过重放并继续后续步骤。",
+      choiceConfirmedDone: "确认外部已完成",
+      choiceConfirmedDoneDesc: "外部操作已生效，跳过该步骤直接推进。",
       choiceConfirmedDoneGuidance:
         "人工对账确认：上一次未决外部动作已实际生效，请勿重复执行该动作，直接基于已完成状态继续后续步骤。",
-      choiceAbandon: "放弃该未决动作并调整方案",
-      choiceAbandonDesc: "不再执行该动作，改用其他方式处理。",
+      choiceAbandon: "放弃该未决动作",
+      choiceAbandonDesc: "跳过此动作并改用其他方案。",
       choiceAbandonGuidance:
         "人工对账决定：放弃上一次未确认结果的动作，不再重试该操作，请改用安全替代方案或等待进一步指示。",
-      choiceRerun: "确认外部未生效，允许安全重新执行",
-      choiceRerunDesc: "外部未产生变更，允许重新执行该步骤。",
+      choiceRerun: "确认外部未生效，重新执行",
+      choiceRerunDesc: "外部未产生变更，安全重试该步骤。",
       choiceRerunGuidance:
         "人工对账确认：上一次中断动作未在外部产生任何实际变更，允许安全重新执行该步骤。",
       submitReconciliation: "提交对账决定",

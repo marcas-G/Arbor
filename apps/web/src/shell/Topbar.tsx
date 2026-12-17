@@ -12,7 +12,10 @@ import { useFreshness } from "../providers/AppProviders.js";
 import { useSession } from "../session/SessionContext.js";
 import { useStudio } from "../studio/StudioContext.js";
 import styles from "./shell.styles.js";
-import { usePassiveCachedView } from "./usePassiveCachedView.js";
+import {
+  usePassiveCachedView,
+  usePassiveProjectInboxCount,
+} from "./usePassiveCachedView.js";
 
 export function Topbar({
   route,
@@ -39,21 +42,10 @@ export function Topbar({
     "responsibility-tree",
     route !== null ? route.projectId : null,
   );
-  const attentionData = usePassiveCachedView(
-    "attention",
+  const treeNodes = Array.isArray(treeData?.nodes) ? treeData.nodes : [];
+  const topbarInboxCount = usePassiveProjectInboxCount(
     route !== null ? route.projectId : null,
   );
-  const treeNodes = Array.isArray(treeData?.nodes) ? treeData.nodes : [];
-  const attentionRows = Array.isArray(attentionData?.rows)
-    ? attentionData.rows
-    : undefined;
-  const rootNode = treeNodes.find((node) => node.parentWorkspaceId === null);
-  const nonActionAttentionCount =
-    attentionRows !== undefined
-      ? attentionRows.filter((row) => row.severity !== "ActionRequired").length
-      : (rootNode?.subtreeAttention.attention ?? 0);
-  const topbarInboxCount =
-    (rootNode?.subtreeAttention.actionRequired ?? 0) + nonActionAttentionCount;
   const projects =
     directory.data?.ok === true && Array.isArray(directory.data.dto?.projects)
       ? directory.data.dto.projects

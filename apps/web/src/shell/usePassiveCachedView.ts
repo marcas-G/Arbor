@@ -1,4 +1,6 @@
 import type {
+  AttentionRow,
+  ClarificationRequestDto,
   InboxViewRes,
   ViewResponseMap,
   WorkspaceDetailRes,
@@ -285,4 +287,119 @@ export function usePassiveCachedWorkspaceWriteScopes(
   }, [queryClient, stableIds]);
 
   return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+}
+
+export function countDedupedPendingProposals(
+  entries: ReadonlyArray<PassivePendingProposalEntry>,
+  attentionRows: ReadonlyArray<AttentionRow> | undefined,
+): number {
+  if (entries.length === 0) return 0;
+  const rows = attentionRows ?? [];
+  if (rows.length === 0) return entries.length;
+  const dedupKeys = new Set(rows.map((row) => row.dedupKey));
+  let count = 0;
+  for (const item of entries) {
+    const alreadyCounted =
+      dedupKeys.has(item.entryKey) ||
+      rows.some(
+        (row) =>
+          row.dedupKey.includes(item.proposalId) ||
+          row.summaryRef.includes(item.proposalId),
+      );
+    if (!alreadyCounted) {
+      count += 1;
+    }
+  }
+  return count;
+}
+
+export function usePassiveCachedPendingClarificationsCount(
+  workspaceIds: ReadonlyArray<string>,
+): number {
+  const queryClient = useQueryClient();
+  const idsKey = workspaceIds.join(",");
+  const stableIds = useMemo(
+    () => (idsKey.length === 0 ? [] : idsKey.split(",")),
+    [idsKey],
+  );
+
+  const subscribe = useCallback(
+    (onStoreChange: () => void) => {
+      if (stableIds.length === 0) {
+        return () => undefined;
+      }
+      const idSet = new Set(stableIds);
+      return queryClient.getQueryCache().subscribe((event) => {
+        const key = event.query.queryKey;
+        if (
+          key[0] === "workspace-clarifications" &&
+          typeof key[1] === "string" &&
+          idSet.has(key[1])
+        ) {
+          onStoreChange();
+        }
+      });
+    },
+    [queryClient, stableIds],
+  );
+
+  const getSnapshot = useCallback(() => {
+    if (stableIds.length === 0) return 0;
+    let total = 0;
+    for (const workspaceId of stableIds) {
+      const requests = queryClient.getQueryData<
+        ReadonlyArray<ClarificationRequestDto>
+      >(["workspace-clarifications", workspaceId]);
+      if (!Array.isArray(requests)) continue;
+      for (const req of requests) {
+        if (req.status === "Pending") {
+          total += 1;
+        }
+      }
+    }
+    return total;
+  }, [queryClient, stableIds]);
+
+  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+}
+
+/**
+ * Computes a consistent passive pending-triage count across SideRail, Topbar,
+ * and MobileTabbar from cached tree/attention/inbox/clarification queries.
+ */
+export function usePassiveProjectInboxCount(projectId: string | null): number {
+  const treeData = usePassiveCachedView("responsibility-tree", projectId);
+  const attentionData = usePassiveCachedView("attention", projectId);
+  const treeNodes = useMemo(
+    () => (Array.isArray(treeData?.nodes) ? treeData.nodes : []),
+    [treeData?.nodes],
+  );
+  const treeWorkspaceIds = useMemo(
+    () => treeNodes.map((node) => String(node.workspaceId)),
+    [treeNodes],
+  );
+  const pendingProposals = usePassiveCachedPendingProposals(treeWorkspaceIds);
+  const pendingClarificationsCount =
+    usePassiveCachedPendingClarificationsCount(treeWorkspaceIds);
+
+  const attentionRows = Array.isArray(attentionData?.rows)
+    ? attentionData.rows
+    : undefined;
+  const rootNode = treeNodes.find((node) => node.parentWorkspaceId === null);
+  const actionRequiredCount = rootNode?.subtreeAttention.actionRequired ?? 0;
+  const nonActionAttentionCount =
+    attentionRows !== undefined
+      ? attentionRows.filter((row) => row.severity !== "ActionRequired").length
+      : (rootNode?.subtreeAttention.attention ?? 0);
+  const pendingProposalCount = countDedupedPendingProposals(
+    pendingProposals.entries,
+    attentionRows,
+  );
+
+  return (
+    actionRequiredCount +
+    nonActionAttentionCount +
+    pendingProposalCount +
+    pendingClarificationsCount
+  );
 }

@@ -23,6 +23,8 @@ export function DreamingPolicySection({
   const idPrefix = useId();
   const [policy, setPolicy] =
     useState<DreamingGuardrailPolicyDto>(DEFAULT_POLICY);
+  const [baseline, setBaseline] =
+    useState<DreamingGuardrailPolicyDto>(DEFAULT_POLICY);
   const [saving, setSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
 
@@ -31,6 +33,7 @@ export function DreamingPolicySection({
     void fetchDreamingPolicy(token).then((loaded) => {
       if (active && loaded !== null) {
         setPolicy(loaded);
+        setBaseline(loaded);
       }
     });
     return () => {
@@ -38,12 +41,19 @@ export function DreamingPolicySection({
     };
   }, [token]);
 
+  const isDirty =
+    policy.enabled !== baseline.enabled ||
+    policy.minIdleMinutes !== baseline.minIdleMinutes ||
+    policy.maxDailyAutoRunsPerWorkspace !==
+      baseline.maxDailyAutoRunsPerWorkspace;
+
   const handleSave = async (): Promise<void> => {
     setSaving(true);
     setSavedNotice(false);
     const saved = await saveDreamingPolicy(policy, token);
     if (saved !== null) {
       setPolicy(saved);
+      setBaseline(saved);
       setSavedNotice(true);
     }
     setSaving(false);
@@ -138,7 +148,7 @@ export function DreamingPolicySection({
         </span>
         <Button
           type="button"
-          variant="primary"
+          variant={isDirty ? "primary" : "secondary"}
           disabled={saving}
           onClick={() => void handleSave()}
         >

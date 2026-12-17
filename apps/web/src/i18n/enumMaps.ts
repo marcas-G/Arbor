@@ -172,6 +172,13 @@ export const ATTENTION_SOURCES_LIST: ReadonlyArray<
   AttentionSource | CanonicalAttentionCode
 >;
 
+export const ATTENTION_SOURCE_LABEL_MAP: Readonly<Record<string, MessageKey>> =
+  {
+    ...ATTENTION_SOURCE_MAP,
+    ReconciliationEscalated: "views.attentionSource.RecoveryEscalation",
+    WaitingOnVacantProducer: "views.attentionSource.VacantProducer",
+  };
+
 export const TERMINAL_PROVIDER_FAILURE_MAP = {
   AuthenticationFailed: "views.providerFailure.AuthenticationFailed",
   AuthorizationFailed: "views.providerFailure.AuthorizationFailed",
@@ -245,6 +252,19 @@ export const TERMINAL_PROVIDER_FAILURE_INTEGRITY_MAP = {
 export const PROVIDER_FAILURE_CODE_MAP: Readonly<Record<string, MessageKey>> = {
   ...TERMINAL_PROVIDER_FAILURE_MAP,
   ...TERMINAL_PROVIDER_FAILURE_INTEGRITY_MAP,
+};
+
+export const CONVERSATION_ATTENTION_REASON_MAP: Readonly<
+  Record<string, MessageKey>
+> = {
+  ...PROVIDER_FAILURE_CODE_MAP,
+  DeterministicFailure: "views.conversationTab.reasons.deterministicFailure",
+  DeterministicModelFailure:
+    "views.conversationTab.reasons.deterministicFailure",
+  ContextBlocked: "views.conversationTab.reasons.contextBlocked",
+  ReconciliationRequired:
+    "views.conversationTab.reasons.reconciliationRequired",
+  RetryBudgetExhausted: "views.conversationTab.reasons.retryBudgetExhausted",
 };
 
 export const SANDBOX_POLICY_STATUS_MAP = {

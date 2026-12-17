@@ -29,7 +29,7 @@ import { TechnicalIdChip } from "../../components/TechnicalIdChip.js";
 import { extractTransparentApprovalDetails } from "../../conversation/inline-approval-details.js";
 import { resolveProposalDetailsFromTool } from "../../conversation/ToolCallDetailView.js";
 import {
-  ATTENTION_SOURCE_MAP,
+  ATTENTION_SOURCE_LABEL_MAP,
   PROVIDER_FAILURE_CODE_MAP,
   resolveEnumLabel,
   SIDE_EFFECT_SEMANTICS_MAP,
@@ -261,7 +261,7 @@ export function QueueDetail({
       : null;
   const attentionSourceResolved =
     item.type === "attention-action"
-      ? resolveEnumLabel(ATTENTION_SOURCE_MAP, item.row.source, t)
+      ? resolveEnumLabel(ATTENTION_SOURCE_LABEL_MAP, item.row.source, t)
       : null;
   const attentionProviderFailure =
     item.type === "attention-action" &&

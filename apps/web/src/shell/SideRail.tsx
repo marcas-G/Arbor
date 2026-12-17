@@ -1,4 +1,4 @@
-import type { AttentionRow, TreeViewNode } from "@arbor/api-contracts";
+import type { TreeViewNode } from "@arbor/api-contracts";
 import { useQuery } from "@tanstack/react-query";
 import { type CSSProperties, useMemo, useState } from "react";
 import { navigate, type Route } from "../api/router.js";
@@ -25,34 +25,9 @@ import {
 import { useTheme } from "../theme/ThemeProvider.js";
 import styles from "./shell.styles.js";
 import {
-  type PassivePendingProposalEntry,
-  usePassiveCachedPendingProposals,
   usePassiveCachedView,
+  usePassiveProjectInboxCount,
 } from "./usePassiveCachedView.js";
-
-function countDedupedPendingProposals(
-  entries: ReadonlyArray<PassivePendingProposalEntry>,
-  attentionRows: ReadonlyArray<AttentionRow> | undefined,
-): number {
-  if (entries.length === 0) return 0;
-  const rows = attentionRows ?? [];
-  if (rows.length === 0) return entries.length;
-  const dedupKeys = new Set(rows.map((row) => row.dedupKey));
-  let count = 0;
-  for (const item of entries) {
-    const alreadyCounted =
-      dedupKeys.has(item.entryKey) ||
-      rows.some(
-        (row) =>
-          row.dedupKey.includes(item.proposalId) ||
-          row.summaryRef.includes(item.proposalId),
-      );
-    if (!alreadyCounted) {
-      count += 1;
-    }
-  }
-  return count;
-}
 
 function isHiddenByCollapsedAncestor(
   workspaceId: string,
@@ -291,11 +266,7 @@ export function SideRail({
     () => (Array.isArray(treeData?.nodes) ? treeData.nodes : []),
     [treeData?.nodes],
   );
-  const treeWorkspaceIds = useMemo(
-    () => treeNodes.map((node) => String(node.workspaceId)),
-    [treeNodes],
-  );
-  const pendingProposals = usePassiveCachedPendingProposals(treeWorkspaceIds);
+  const inboxCount = usePassiveProjectInboxCount(route?.projectId ?? null);
   const { childrenCountByParent, parentById } = useMemo(() => {
     const counts = new Map<string, number>();
     const parents = new Map<string, string | null>();
@@ -318,19 +289,6 @@ export function SideRail({
   const attentionRows = Array.isArray(attentionData?.rows)
     ? attentionData.rows
     : undefined;
-  const rootNode = treeNodes.find((node) => node.parentWorkspaceId === null);
-  const rootSubtreeAttention = rootNode?.subtreeAttention;
-  const nonActionAttentionCount =
-    attentionRows !== undefined
-      ? attentionRows.filter((row) => row.severity !== "ActionRequired").length
-      : (rootSubtreeAttention?.attention ?? 0);
-  const actionRequiredCount = rootSubtreeAttention?.actionRequired ?? 0;
-  const pendingProposalCount = countDedupedPendingProposals(
-    pendingProposals.entries,
-    attentionRows,
-  );
-  const inboxCount =
-    actionRequiredCount + nonActionAttentionCount + pendingProposalCount;
   const totalTokens = treeNodes.reduce(
     (sum, node) => sum + (node.usageSummary?.tokens ?? 0),
     0,

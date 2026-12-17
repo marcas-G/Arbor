@@ -17,6 +17,7 @@ import {
   saveModelRouting,
   saveProjectMemory,
 } from "../../api/batch4Platform.js";
+import { fetchHostModelsConfig } from "../../api/hostConfig.js";
 import { Button } from "../../components/Button.js";
 import { Icon } from "../../components/Icon.js";
 import { Input } from "../../components/ui/input.js";
@@ -88,6 +89,9 @@ export function MemoryRoutingSchedulesPanel({
   const [ollamaModels, setOllamaModels] = useState<
     ReadonlyArray<OllamaModelInfoDto>
   >([]);
+  const [configuredModels, setConfiguredModels] = useState<
+    ReadonlyArray<string>
+  >([]);
   const [ollamaStatus, setOllamaStatus] = useState<string | null>(null);
   const [schedules, setSchedules] = useState<
     ReadonlyArray<CronScheduleRuleDto>
@@ -102,11 +106,21 @@ export function MemoryRoutingSchedulesPanel({
       fetchProjectMemories(token),
       fetchModelRouting(token),
       fetchCronSchedules(token),
-    ]).then(([mems, rt, scheds]) => {
+      fetchHostModelsConfig({ token: token ?? null }).catch(() => undefined),
+    ]).then(([mems, rt, scheds, hostModels]) => {
       if (!active) return;
       setMemories(mems);
       if (rt !== null) setRouting(rt);
       setSchedules(scheds);
+      if (hostModels?.ok === true) {
+        const names =
+          hostModels.mode === "multi-model"
+            ? hostModels.deployments.map((dep) => dep.model)
+            : hostModels.activeModel !== null
+              ? [hostModels.activeModel]
+              : [];
+        setConfiguredModels([...new Set(names.filter((m) => m.length > 0))]);
+      }
     });
     return () => {
       active = false;
@@ -276,6 +290,16 @@ export function MemoryRoutingSchedulesPanel({
                 </Button>
               </div>
             </div>
+            <datalist id={`${idPrefix}-routing-models`}>
+              {[
+                ...new Set([
+                  ...configuredModels,
+                  ...ollamaModels.map((m) => m.name),
+                ]),
+              ].map((modelName) => (
+                <option key={modelName} value={modelName} />
+              ))}
+            </datalist>
             <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
               {PRIMARY_ROUTING_ROLES.map((role) => (
                 <div
@@ -291,6 +315,7 @@ export function MemoryRoutingSchedulesPanel({
                   <Input
                     id={`${idPrefix}-role-${role}`}
                     type="text"
+                    list={`${idPrefix}-routing-models`}
                     aria-label={`Model for ${role}`}
                     placeholder={isEn ? "Follow default" : "跟随默认模型"}
                     value={routing.roleBindings[role] ?? ""}
@@ -336,6 +361,7 @@ export function MemoryRoutingSchedulesPanel({
                     <Input
                       id={`${idPrefix}-role-${role}`}
                       type="text"
+                      list={`${idPrefix}-routing-models`}
                       aria-label={`Model for ${role}`}
                       placeholder={isEn ? "Follow default" : "跟随默认模型"}
                       value={routing.roleBindings[role] ?? ""}

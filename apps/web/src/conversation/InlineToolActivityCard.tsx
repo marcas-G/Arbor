@@ -231,11 +231,44 @@ function ToolEntriesList({
               </summary>
               <div className="ml-3 flex flex-col gap-0.5 border-0 border-l border-solid border-border/60 pt-0.5 pl-2">
                 {entry.items.map((sub, subIdx) => {
+                  const subKey =
+                    sub.callId ?? `${entry.key}-sub-${String(subIdx)}`;
                   const subDur = formatTraceDuration(sub.durationMs);
                   const subSummary = resolveToolHeaderSummary(sub);
+                  const subHasDetails = Boolean(
+                    sub.argumentsPreview || sub.resultPreview,
+                  );
+                  if (subHasDetails) {
+                    return (
+                      <details key={subKey} className="group/subtool min-w-0">
+                        <summary className="flex cursor-pointer list-none items-center justify-between gap-2 rounded px-1 py-0.5 font-mono text-caption text-muted-foreground hover:bg-surface-subtle hover:text-foreground [&::-webkit-details-marker]:hidden">
+                          <span className="inline-flex min-w-0 items-center gap-1">
+                            <span className="truncate">
+                              {subSummary ??
+                                formatToolDisplayName(sub.toolName, t)}
+                            </span>
+                            <Icon
+                              name="chevron"
+                              size={10}
+                              className="shrink-0 text-subtle transition-transform duration-150 ease-out motion-reduce:transition-none group-open/subtool:rotate-90"
+                            />
+                          </span>
+                          {subDur !== null ? (
+                            <span className="shrink-0 text-subtle tabular-nums">
+                              {subDur}
+                            </span>
+                          ) : null}
+                        </summary>
+                        <ToolCallDetailBody
+                          event={sub}
+                          onEnterChildWorkspace={onEnterChildWorkspace}
+                        />
+                      </details>
+                    );
+                  }
                   return (
                     <div
-                      key={sub.callId ?? `${entry.key}-sub-${String(subIdx)}`}
+                      key={subKey}
                       className="flex items-center justify-between gap-2 px-1 py-0.5 font-mono text-caption text-muted-foreground"
                     >
                       <span className="truncate">

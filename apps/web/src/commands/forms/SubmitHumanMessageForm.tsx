@@ -636,7 +636,7 @@ export function SubmitHumanMessageForm({
       <div
         className={cn(
           "arbor-composer-footer",
-          "flex flex-wrap items-center justify-between gap-2 pt-1 max-sm:flex-nowrap max-sm:gap-1.5",
+          "flex flex-wrap items-center justify-between gap-2 pt-1 max-sm:gap-1",
         )}
       >
         <ComposerMediaToolbar

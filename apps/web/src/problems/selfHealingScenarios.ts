@@ -101,14 +101,17 @@ export function deriveWorkSelfHealingScenario(
 export function deriveAttentionSelfHealingScenario(
   row: AttentionRow,
 ): SelfHealingScenario | null {
-  switch (row.source) {
+  const rawSource: string = row.source;
+  switch (rawSource) {
     case "SandboxProviderUnavailable":
     case "ProcessExecutionUnavailable":
       return { kind: "sandbox-missing" };
     case "ToolObservationReplayEvidenceFailure":
     case "DeliverReplayFailure":
     case "RecoveryEscalation":
+    case "ReconciliationEscalated":
     case "F18VerificationSignalReconciliation":
+    case "VerificationSignalReconciliation":
       return { kind: "outcome-unknown" };
     case "TerminalProviderFailure":
       return {

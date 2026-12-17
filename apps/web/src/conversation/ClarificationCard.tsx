@@ -228,7 +228,11 @@ export function ClarificationCard({
     <>
       <div
         className={
-          canCollapse ? "flex flex-col gap-2.5" : "flex flex-col gap-3"
+          embedded
+            ? "flex flex-col divide-y divide-border/55"
+            : canCollapse
+              ? "flex flex-col gap-2.5"
+              : "flex flex-col gap-3"
         }
       >
         {request.questions.map((question, idx) => {
@@ -237,9 +241,11 @@ export function ClarificationCard({
             <div
               key={question.id}
               className={
-                canCollapse
-                  ? "flex flex-col gap-2 rounded-lg border border-solid border-border/70 bg-surface-subtle/50 p-2.5"
-                  : "flex flex-col gap-2 rounded-lg border border-solid border-border/70 bg-surface-subtle/50 p-3"
+                embedded
+                  ? "flex flex-col gap-2 py-2.5 first:pt-0 last:pb-0"
+                  : canCollapse
+                    ? "flex flex-col gap-2 rounded-lg border border-solid border-border/70 bg-surface-subtle/50 p-2.5"
+                    : "flex flex-col gap-2 rounded-lg border border-solid border-border/70 bg-surface-subtle/50 p-3"
               }
             >
               <p className="m-0 text-small font-medium text-foreground">
@@ -415,7 +421,7 @@ export function ClarificationCard({
     <section
       className={
         embedded
-          ? "flex flex-col gap-3 p-2.5 text-body"
+          ? "flex flex-col gap-3 text-body"
           : canCollapse
             ? "my-1 overflow-clip rounded-xl border border-solid border-primary/40 bg-card text-body shadow-card"
             : "my-2 flex flex-col gap-3 rounded-xl border border-solid border-primary/40 bg-card p-4 text-body shadow-card"

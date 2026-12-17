@@ -289,7 +289,7 @@ export function ComposerActionButtons({
     ? t("studio.composerQueueSubmit")
     : t("governance.forms.messageSubmit");
   return (
-    <div className="ml-auto flex shrink-0 items-center gap-2">
+    <div className="ml-auto flex shrink-0 items-center gap-2 max-sm:gap-1">
       {trailingToolbar}
       {stopAction !== undefined ? (
         <button
@@ -298,7 +298,10 @@ export function ComposerActionButtons({
           aria-busy={stopAction.busy || undefined}
           title={stopAction.title ?? stopAction.label}
           onClick={stopAction.onStop}
-          className="arbor-ui-ease inline-flex h-8 min-h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-solid border-transparent bg-foreground px-3 py-0 font-sans text-small font-medium text-background shadow-card hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50"
+          className={cn(
+            "arbor-ui-ease inline-flex h-8 min-h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-solid border-transparent bg-foreground px-3 py-0 font-sans text-small font-medium text-background shadow-card hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50",
+            canSendNow && "max-sm:size-8 max-sm:justify-center max-sm:px-0",
+          )}
         >
           <Icon
             name="square"
@@ -306,7 +309,9 @@ export function ComposerActionButtons({
             className="shrink-0 fill-current"
             aria-hidden="true"
           />
-          <span>{stopAction.label}</span>
+          <span className={canSendNow ? "max-sm:sr-only" : undefined}>
+            {stopAction.label}
+          </span>
           {stopAction.srLabel !== undefined ? (
             <span className="sr-only">{stopAction.srLabel}</span>
           ) : null}
