@@ -44,6 +44,19 @@ describe("independent verification sandbox binding", () => {
     ).toEqual(binding);
     expect(decodeExecutionEpisodeBinding(binding)).toBeUndefined();
   });
+
+  it("round-trips workspace-level verifications with workId: null (DeliveryGate / HumanManual)", () => {
+    const workspaceLevelBinding: VerificationSandboxBindingV1 = {
+      ...binding,
+      workId: null,
+      targetWorkRevision: parse(WorkRevision)(0),
+    };
+    expect(
+      decodeCanonicalVerificationSandboxBindingV1(
+        encodeVerificationSandboxBindingV1(workspaceLevelBinding),
+      ),
+    ).toEqual(workspaceLevelBinding);
+  });
   it.each([
     { executionId: "not-an-execution" },
     { targetWorkRevision: Number.MAX_SAFE_INTEGER + 1 },

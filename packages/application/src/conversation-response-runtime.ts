@@ -34,6 +34,7 @@ import type { CommandAuthorityFact } from "./authority.js";
 import {
   CONVERSATION_RETRY_POLICY_V1,
   decideConversationRecovery,
+  WAIT_EXTERNAL_YIELDED_FINGERPRINT,
 } from "./conversation-recovery.js";
 import { semanticRequestFingerprint } from "./fingerprint.js";
 import { newUuid7 } from "./formation-plan.js";
@@ -81,6 +82,17 @@ export interface ConversationResponseTriggerDependencies {
   readonly breaker?: ProviderDeploymentBreakerService;
   readonly bindingFingerprint?: string;
   readonly configurationRevision?: string;
+  /** Optional predicate for `wait_external`-suspended conversation jobs: when
+   * true, the workspace is still silently waiting for external IRQs / inbox
+   * advances and must not re-admit an execution yet. */
+  readonly isWaitingExternal?: (
+    job: ConversationResponseJob,
+  ) => Effect.Effect<boolean, never, never>;
+  /** Optional hook capturing the workspace changeset baseline digest before a
+   * Root conversation job's first execution is admitted (OS Delivery Gate). */
+  readonly captureBaselineDigest?: (
+    job: ConversationResponseJob,
+  ) => Effect.Effect<string | null, never, never>;
 }
 
 export type ConversationResponseRuntimeError =
@@ -323,7 +335,19 @@ export const runConversationResponseTrigger = (
     // multiple Child Workspaces run in parallel while preserving one-active-main
     // execution per Workspace.
     const admittedWorkspaces = new Set<string>();
-    for (const job of eligible) {
+    for (const rawJob of eligible) {
+      let job = rawJob;
+      if (
+        job.state._tag === "RetryScheduled" &&
+        job.state.failureFingerprint === WAIT_EXTERNAL_YIELDED_FINGERPRINT &&
+        dependencies.isWaitingExternal !== undefined
+      ) {
+        const stillWaiting = yield* dependencies.isWaitingExternal(job);
+        if (stillWaiting) {
+          records.push(`waiting:${job.messageId}`);
+          continue;
+        }
+      }
       const targetWorkspaceId =
         job.rootWorkspaceId ?? project.value.rootWorkspaceId;
       const targetWorkspaceKey = String(targetWorkspaceId);
@@ -337,6 +361,30 @@ export const runConversationResponseTrigger = (
       if (Option.isSome(active)) {
         records.push(`queued:${job.messageId}`);
         continue;
+      }
+      if (
+        targetWorkspaceId === project.value.rootWorkspaceId &&
+        (job.baselineChangesetDigest === undefined ||
+          job.baselineChangesetDigest === null) &&
+        dependencies.captureBaselineDigest !== undefined
+      ) {
+        const baselineDigest = yield* dependencies.captureBaselineDigest(job);
+        if (baselineDigest !== null) {
+          const stamped = yield* dependencies.tx.transact(
+            dependencies.jobs.transition({
+              messageId: job.messageId,
+              expectedRevision: job.revision,
+              expectedState: job.state._tag,
+              next: {
+                ...job,
+                baselineChangesetDigest: baselineDigest,
+                revision: job.revision + 1,
+                updatedAt: now,
+              },
+            }),
+          );
+          job = stamped;
+        }
       }
       const attemptNo = job.nextAttemptNo;
       const executionId = executionIdOf(job.messageId, attemptNo);
@@ -518,6 +566,9 @@ export interface ConversationResponseSweepDependencies {
   readonly breaker?: ProviderDeploymentBreakerService;
   readonly bindingFingerprint?: string;
   readonly configurationRevision?: string;
+  /** Message IDs currently held by the OS Delivery Gate (e.g. Open
+   * Verification in progress or Auto-Rework already queued). */
+  readonly skipMessageIds?: ReadonlySet<string>;
 }
 
 const attentionJob = (
@@ -554,6 +605,9 @@ export const runConversationResponseSettlementSweep = (
     const running = yield* dependencies.jobs.listRunning(projectId);
     for (const job of running) {
       if (job.state._tag !== "Running") continue;
+      if (dependencies.skipMessageIds?.has(String(job.messageId)) === true) {
+        continue;
+      }
       const runningState = job.state;
       const executionId = runningState.executionId;
       const execution = yield* dependencies.executions.findById(executionId);

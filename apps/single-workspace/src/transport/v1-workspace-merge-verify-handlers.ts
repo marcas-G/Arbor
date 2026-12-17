@@ -2,53 +2,38 @@ import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { WorkspaceIdSchema } from "@arbor/api-contracts";
-import { newUuid7 } from "@arbor/application";
 import {
+  newUuid7,
+  type StartWorkspaceVerificationPayload,
+  type StartWorkspaceVerificationResult,
+  semanticRequestFingerprint,
+} from "@arbor/application";
+import {
+  type Actor,
+  type CommandId,
   ExecutionId,
   parse,
+  startVerification,
   VerificationId,
-  WorkId,
+  type VerificationMission,
+  type VerificationVerdict,
   WorkRevision,
   type WorkspaceId,
 } from "@arbor/domain";
-import {
-  ClockLive,
-  makeTransactionPortLive,
-  WorkspaceRepositoryLive,
-} from "@arbor/persistence-sqlite";
-import {
-  TransactionPort,
-  type TransactionPortService,
-  WorkspaceRepository,
-  type WorkspaceRepositoryService,
-} from "@arbor/ports";
 import { createVerificationInputCopy } from "@arbor/sandbox-local";
-import { Effect, Exit, Layer, Option, Schema } from "effect";
-import { SqlClient } from "effect/unstable/sql/SqlClient";
-import { makeDaemonWorkspaceDiffProvider } from "../runtime/work-diff-provider.js";
+import { Effect, Exit, Option, Schema } from "effect";
+import {
+  computeWorkspaceChangesetDigest,
+  detectSafePreflightCommands,
+} from "../production/delivery-gate.js";
 import { loadAncestorWorkspaceTreePaths } from "../sandbox/dependency-overlays.js";
 import {
   ensureVerificationRuntimeParentDirectory,
   registerActiveVerificationRun,
-  resolveVerificationRuntimeDirectory,
   unregisterActiveVerificationRun,
 } from "../sandbox/verification-runtime-directory.js";
-import {
-  computeChildChangesetForWorkspace,
-  resolveWorkspaceTreePath,
-} from "../sandbox/workspace-isolation-materializer.js";
+import { resolveWorkspaceTreePath } from "../sandbox/workspace-isolation-materializer.js";
 import { mergeChildWorkspaceToParent } from "../sandbox/workspace-merge-service.js";
-import type {
-  WorkspaceVerifyAgentResult,
-  WorkspaceVerifyAgentRunner,
-  WorkspaceVerifySummaryCode,
-} from "../sandbox/workspace-verify-agent.js";
-import {
-  loadWorkspaceVerifyReport,
-  saveWorkspaceVerifyReport,
-  type WorkspaceVerifyReport,
-} from "../sandbox/workspace-verify-report-store.js";
-import { resolveVerificationRuntimeDirectory as resolveRuntimeContextVerificationDir } from "../settings/runtime-context.js";
 import { makeProblem } from "./errors.js";
 import { sendMethodNotAllowed } from "./http-standards.js";
 import {
@@ -61,19 +46,20 @@ import {
   type V1TransportConfig,
 } from "./v1-transport-common.js";
 import {
+  clipOutput,
+  persistCommandVerificationRecord,
+  projectVerificationToDto,
+  readChangedPathsForWorkspace,
+  resolveVerifyDeps,
+  resolveVerifyRuntimeDir,
+} from "./v1-workspace-verify-helpers.js";
+import {
   runCommandInSandboxCopy,
   type WorkspaceVerifyCommandResult,
   type WorkspaceVerifyCommandRunner,
 } from "./v1-workspace-verify-sandbox.js";
 
-export type {
-  WorkspaceVerifyAgentResult,
-  WorkspaceVerifyAgentRunner,
-  WorkspaceVerifyCommandResult,
-  WorkspaceVerifyCommandRunner,
-  WorkspaceVerifyReport,
-  WorkspaceVerifySummaryCode,
-};
+export type { WorkspaceVerifyCommandResult, WorkspaceVerifyCommandRunner };
 
 const MERGE_TO_PARENT_PATTERN =
   /^\/api\/v1\/workspaces\/([^/]+)\/merge-to-parent$/u;
@@ -83,64 +69,12 @@ export const DEFAULT_VERIFY_TIMEOUT_MS = 60_000;
 export const DEFAULT_AGENT_VERIFY_TIMEOUT_MS = 480_000;
 export const MAX_VERIFY_TIMEOUT_MS = 600_000;
 const MAX_VERIFY_COMMAND_LENGTH = 2000;
-const MAX_VERIFY_OUTPUT_CHARS = 16_000;
-
-const clipOutput = (text: string): string => {
-  const trimmed = text.trim();
-  if (trimmed.length <= MAX_VERIFY_OUTPUT_CHARS) return trimmed;
-  return `${trimmed.slice(0, MAX_VERIFY_OUTPUT_CHARS)}\n...[output truncated]`;
-};
-
-const loadVerifyReport = (
-  workspaceId: WorkspaceId,
-  config: V1TransportConfig,
-): WorkspaceVerifyReport | undefined =>
-  loadWorkspaceVerifyReport(workspaceId, {
-    databaseFile: config.databaseFile,
-    cache: config.workspaceVerifyCache,
-  });
-
-const saveVerifyReport = (
-  workspaceId: WorkspaceId,
-  report: WorkspaceVerifyReport,
-  config: V1TransportConfig,
-): void => {
-  saveWorkspaceVerifyReport(workspaceId, report, {
-    databaseFile: config.databaseFile,
-    cache: config.workspaceVerifyCache,
-  });
-};
 
 export const isWorkspaceMergeToParentRoute = (path: string): boolean =>
   MERGE_TO_PARENT_PATTERN.test(path);
 
 export const isWorkspaceVerifyRoute = (path: string): boolean =>
   WORKSPACE_VERIFY_PATTERN.test(path);
-
-const resolveRepoAndTx = async (
-  config: V1TransportConfig,
-): Promise<{
-  readonly workspaces: Pick<WorkspaceRepositoryService, "findById">;
-  readonly tx: TransactionPortService;
-} | null> => {
-  if (config.workspaces !== undefined && config.tx !== undefined) {
-    return { workspaces: config.workspaces, tx: config.tx };
-  }
-  if (config.sql === undefined) return null;
-  const baseLayer = Layer.merge(
-    Layer.succeed(SqlClient, config.sql),
-    ClockLive,
-  );
-  const txLayer = Layer.provide(makeTransactionPortLive(), baseLayer);
-  const wsLayer = Layer.provide(WorkspaceRepositoryLive, baseLayer);
-  return await Effect.runPromise(
-    Effect.gen(function* () {
-      const tx = yield* TransactionPort;
-      const workspaces = yield* WorkspaceRepository;
-      return { workspaces, tx };
-    }).pipe(Effect.provide(Layer.merge(txLayer, wsLayer))),
-  );
-};
 
 const handleMergeToParent = async (
   request: IncomingMessage,
@@ -158,7 +92,7 @@ const handleMergeToParent = async (
   const body = (bodyRead.body ?? {}) as { readonly allowOutOfScope?: unknown };
   const allowOutOfScope = body.allowOutOfScope === true;
 
-  const deps = await resolveRepoAndTx(config);
+  const deps = await resolveVerifyDeps(config);
   if (deps === null) {
     sendProblem(
       response,
@@ -227,55 +161,46 @@ const handleMergeToParent = async (
   sendJson(response, 200, { ok: true, status: 200, body: outcome.result });
 };
 
-const resolveVerifyRuntimeDir = (config: V1TransportConfig): string => {
-  if (
-    typeof config.verificationRuntimeDirectory === "string" &&
-    config.verificationRuntimeDirectory.trim().length > 0
-  ) {
-    return config.verificationRuntimeDirectory;
-  }
-  if (
-    typeof config.databaseFile === "string" &&
-    config.databaseFile.trim().length > 0 &&
-    config.databaseFile !== ":memory:"
-  ) {
-    return resolveRuntimeContextVerificationDir(config.databaseFile);
-  }
-  return resolveVerificationRuntimeDirectory();
-};
-
 const handleReadWorkspaceCheckReport = async (
   response: ServerResponse,
   workspaceId: WorkspaceId,
   config: V1TransportConfig,
 ): Promise<void> => {
-  const deps = await resolveRepoAndTx(config);
-  if (deps !== null) {
-    const wsOpt = await Effect.runPromise(
-      deps.tx.transact(deps.workspaces.findById(workspaceId)),
+  const deps = await resolveVerifyDeps(config);
+  if (deps === null) {
+    sendProblem(
+      response,
+      makeProblem("transport/unavailable", "unavailable", "retryable", {
+        detail: "Workspace persistence unavailable",
+      }),
     );
-    if (Option.isNone(wsOpt)) {
-      sendProblem(
-        response,
-        makeProblem("workspace/not-found", "not-found", "non-retryable", {
-          workspaceId,
-        }),
-      );
-      return;
-    }
+    return;
   }
-  const cached = loadVerifyReport(workspaceId, config);
-  const body: WorkspaceVerifyReport = cached ?? {
+  const wsOpt = await Effect.runPromise(
+    deps.tx.transact(deps.workspaces.findById(workspaceId)),
+  );
+  if (Option.isNone(wsOpt)) {
+    sendProblem(
+      response,
+      makeProblem("workspace/not-found", "not-found", "non-retryable", {
+        workspaceId,
+      }),
+    );
+    return;
+  }
+  const changedPaths = await readChangedPathsForWorkspace(wsOpt.value, config);
+  const history =
+    deps.verifications.listByWorkspace !== undefined
+      ? await Effect.runPromise(
+          deps.tx.transact(deps.verifications.listByWorkspace(workspaceId, 20)),
+        )
+      : [];
+  const body = await projectVerificationToDto(
     workspaceId,
-    status: "Unknown",
-    summaryCode: "NotRun",
-    command: null,
-    exitCode: null,
-    summary: "No verification has been run for this workspace yet.",
-    output: "",
-    changedPaths: [],
-    checkedAt: null,
-  };
+    history,
+    changedPaths,
+    config,
+  );
   sendJson(response, 200, { ok: true, status: 200, body });
 };
 
@@ -296,6 +221,7 @@ const handleRunWorkspaceCheck = async (
     readonly command?: unknown;
     readonly mode?: unknown;
     readonly timeoutMs?: unknown;
+    readonly force?: unknown;
   };
   let requestedMode: "agent" | "command" | undefined;
   if (rawBody.mode !== undefined && rawBody.mode !== null) {
@@ -306,9 +232,7 @@ const handleRunWorkspaceCheck = async (
           "transport/invalid-request",
           "validation",
           "non-retryable",
-          {
-            detail: 'mode must be "agent" or "command"',
-          },
+          { detail: 'mode must be "agent" or "command"' },
         ),
       );
       return;
@@ -343,6 +267,7 @@ const handleRunWorkspaceCheck = async (
       : requestedCommand !== null
         ? "command"
         : "agent";
+  const force = rawBody.force === true;
   const defaultTimeoutMs =
     effectiveMode === "agent"
       ? DEFAULT_AGENT_VERIFY_TIMEOUT_MS
@@ -354,7 +279,7 @@ const handleRunWorkspaceCheck = async (
       ? Math.min(Math.floor(rawBody.timeoutMs), MAX_VERIFY_TIMEOUT_MS)
       : defaultTimeoutMs;
 
-  const deps = await resolveRepoAndTx(config);
+  const deps = await resolveVerifyDeps(config);
   if (deps === null) {
     sendProblem(
       response,
@@ -364,7 +289,6 @@ const handleRunWorkspaceCheck = async (
     );
     return;
   }
-
   const wsOpt = await Effect.runPromise(
     deps.tx.transact(deps.workspaces.findById(workspaceId)),
   );
@@ -399,20 +323,178 @@ const handleRunWorkspaceCheck = async (
     return;
   }
 
-  let changedPaths: ReadonlyArray<string> = [];
-  if (workspace.parentWorkspaceId !== null) {
-    const cs = await Effect.runPromise(
-      computeChildChangesetForWorkspace({ childWorkspace: workspace }),
+  const changedPaths = await readChangedPathsForWorkspace(workspace, config);
+  const changesetDigest = computeWorkspaceChangesetDigest(treePath);
+  const runSeed = `${workspaceId}:${randomUUID()}`;
+  const verificationId = parse(VerificationId)(
+    `ver_${newUuid7("workspace-verify", runSeed)}`,
+  );
+  const verifierExecutionId = parse(ExecutionId)(
+    `exe_${newUuid7("workspace-verify-exec", runSeed)}`,
+  );
+
+  // Standard (AI Independent Verifier): enqueue canonical SQLite Verification
+  // through CommandGateway and return immediately while the daemon runs it.
+  if (effectiveMode === "agent") {
+    const preflightCommands = detectSafePreflightCommands(treePath);
+    const missionSnapshot: VerificationMission = {
+      goal: `Independently verify workspace ${workspace.name} changes in an isolated copy.`,
+      criteria: [
+        {
+          criterionId: "workspace-correctness",
+          requirement: `Verify that changes satisfy workspace responsibility (${workspace.responsibilityDefinition.purpose}) and pass relevant checks with no regressions.`,
+          required: true,
+        },
+      ],
+      riskRequirements: [
+        "Inspect and execute checks strictly inside the isolated temporary copy; never modify producer source.",
+        "Fail ONLY for objective, falsifiable defects (failing tests/build, unmet stated requirements, broken behavior). Never fail for subjective style preferences.",
+      ],
+      ...(preflightCommands.length > 0 ? { preflightCommands } : {}),
+    };
+
+    if (config.gateway !== undefined && config.principal !== undefined) {
+      const commandId =
+        `cmd_${newUuid7("ws-verify-cmd", runSeed)}` as CommandId;
+      const actor = String(config.principal) as Actor;
+      const issuedAt = new Date().toISOString();
+      const payload: StartWorkspaceVerificationPayload = {
+        verificationId,
+        workspaceId,
+        triggerKind: "HumanManual",
+        tier: "Standard",
+        missionSnapshot,
+        verifierExecutionId,
+        changesetDigest,
+        force,
+      };
+      const receipt = await Effect.runPromise(
+        config.gateway.execute<
+          StartWorkspaceVerificationPayload,
+          StartWorkspaceVerificationResult
+        >(
+          {
+            commandType: "StartWorkspaceVerification",
+            commandId,
+            projectId: workspace.projectId,
+            actor,
+            issuedAt,
+            payload,
+          },
+          {
+            _tag: "System",
+            principal: config.principal,
+            causationRef: `http-workspace-verify:${workspaceId}`,
+          },
+          {
+            _tag: "StartWorkspaceVerificationAuthority",
+            principal: config.principal,
+            commandId,
+            semanticRequestFingerprint: semanticRequestFingerprint({
+              commandType: "StartWorkspaceVerification",
+              projectId: workspace.projectId,
+              actor,
+              schemaVersion: "1",
+              payload,
+            }),
+            projectId: workspace.projectId,
+            targetWorkspaceId: workspaceId,
+            triggerKind: "HumanManual",
+          },
+        ),
+      );
+      if (
+        receipt.resolution._tag === "Committed" &&
+        receipt.resolution.result.state === "Open"
+      ) {
+        void config.triggerVerifySpawn?.();
+      }
+    } else {
+      const existingOpen =
+        deps.verifications.findOpenByWorkspace !== undefined
+          ? await Effect.runPromise(
+              deps.tx.transact(
+                deps.verifications.findOpenByWorkspace(workspaceId),
+              ),
+            )
+          : Option.none();
+      if (Option.isNone(existingOpen)) {
+        const cachedPass =
+          !force &&
+          changesetDigest !== null &&
+          deps.verifications.findLatestPassedByWorkspaceAndDigest !== undefined
+            ? await Effect.runPromise(
+                deps.tx.transact(
+                  deps.verifications.findLatestPassedByWorkspaceAndDigest(
+                    workspaceId,
+                    changesetDigest,
+                  ),
+                ),
+              )
+            : Option.none();
+        if (Option.isNone(cachedPass)) {
+          const started = startVerification({
+            verificationId,
+            workId: null,
+            ownerWorkspaceId: workspaceId,
+            targetWorkRevision: parse(WorkRevision)(0),
+            missionSnapshot,
+            verificationExecutionIds: [verifierExecutionId],
+            triggerKind: "HumanManual",
+            verificationTier: "Standard",
+            changesetDigest,
+          });
+          await Effect.runPromise(
+            deps.tx.transact(
+              deps.verifications.insert(
+                started,
+                workspace.projectId,
+                workspaceId,
+              ),
+            ),
+          );
+        }
+      }
+    }
+
+    const history =
+      deps.verifications.listByWorkspace !== undefined
+        ? await Effect.runPromise(
+            deps.tx.transact(
+              deps.verifications.listByWorkspace(workspaceId, 20),
+            ),
+          )
+        : [];
+    const body = await projectVerificationToDto(
+      workspaceId,
+      history,
+      changedPaths,
+      config,
     );
-    changedPaths = cs?.changedPaths ?? [];
-  } else if (config.sql !== undefined) {
-    const diff = await (
-      config.workspaceDiffProvider ??
-      makeDaemonWorkspaceDiffProvider(config.sql)
-    )(workspaceId);
-    changedPaths = diff?.files.map((f) => f.path) ?? [];
+    sendJson(response, 200, { ok: true, status: 200, body });
+    return;
   }
 
+  // Fast tier (explicit user command): run synchronously in isolated temporary
+  // copy (0 LLM tokens) and persist canonical SQLite Verification + Evidence.
+  if (deps.verifications.findOpenByWorkspace !== undefined) {
+    const existingOpen = await Effect.runPromise(
+      deps.tx.transact(deps.verifications.findOpenByWorkspace(workspaceId)),
+    );
+    if (Option.isSome(existingOpen)) {
+      sendProblem(
+        response,
+        makeProblem("workspace/verification-open", "conflict", "retryable", {
+          workspaceId,
+          verificationId: String(existingOpen.value.verificationId),
+          detail:
+            "Another independent verification is currently running for this workspace",
+        }),
+      );
+      return;
+    }
+  }
+  const command = requestedCommand as string;
   const ancestorSourceRoots =
     workspace.parentWorkspaceId !== null
       ? await Effect.runPromise(
@@ -428,190 +510,86 @@ const handleRunWorkspaceCheck = async (
         )
       : [];
   const sourceRoots = [treePath, ...ancestorSourceRoots];
-
   const runtimeDirectory = resolveVerifyRuntimeDir(config);
   ensureVerificationRuntimeParentDirectory(runtimeDirectory);
-  const runSeed = `${workspaceId}:${randomUUID()}`;
-  const binding = {
-    verificationId: parse(VerificationId)(
-      `ver_${newUuid7("workspace-verify", runSeed)}`,
-    ),
-    executionId: parse(ExecutionId)(
-      `exe_${newUuid7("workspace-verify-exec", runSeed)}`,
-    ),
-    projectId: workspace.projectId,
-    workspaceId,
-    // Ephemeral binding identifier only; never persisted to `works`.
-    workId: parse(WorkId)(
-      `wrk_${newUuid7("workspace-verify-ephemeral", runSeed)}`,
-    ),
-    targetWorkRevision: parse(WorkRevision)(0),
-  };
-
+  const verificationRunId = String(verificationId);
   const checkedAt = new Date().toISOString();
-  const verificationRunId = String(binding.verificationId);
-  let report: WorkspaceVerifyReport;
+
+  let verdict: VerificationVerdict = "Unknown";
+  let summaryCode = "Unknown";
+  let summary = "";
+  let combinedOutput = "";
+  let exitCode: number | null = null;
   let copy: Awaited<ReturnType<typeof createVerificationInputCopy>> | undefined;
   registerActiveVerificationRun(verificationRunId);
   try {
     copy = await createVerificationInputCopy({
       sourceDirectory: treePath,
       runtimeDirectory,
-      binding,
+      binding: {
+        verificationId,
+        executionId: verifierExecutionId,
+        projectId: workspace.projectId,
+        workspaceId,
+        workId: null,
+        targetWorkRevision: parse(WorkRevision)(0),
+      },
     });
-
-    if (effectiveMode === "agent") {
-      const agentResult =
-        config.workspaceVerifyAgentRunner !== undefined
-          ? await config.workspaceVerifyAgentRunner({
-              workspaceId,
-              workspaceName: workspace.name,
-              purpose: workspace.responsibilityDefinition.purpose,
-              copyRootPath: copy.rootPath,
-              sourceRoots,
-              changedPaths,
-              timeoutMs,
-            })
-          : null;
-      if (agentResult !== null) {
-        report = {
-          workspaceId,
-          status: agentResult.status,
-          summaryCode: agentResult.summaryCode,
-          mode: "agent",
-          command: null,
-          exitCode: agentResult.exitCode ?? null,
-          summary: agentResult.summary,
-          output: clipOutput(agentResult.output),
-          changedPaths,
-          checkedAt,
-        };
-      } else {
-        report = {
-          workspaceId,
-          status: "Unknown",
-          summaryCode: "NoCheckConfigured",
-          mode: "agent",
-          command: null,
-          exitCode: null,
-          summary:
-            "No verification command or independent verifier agent is configured; no checks were executed.",
-          output: clipOutput(
-            [
-              `Snapshot digest: ${copy.inputDigest}`,
-              changedPaths.length === 0
-                ? "Changed files: none"
-                : `Changed files (${changedPaths.length}):\n${changedPaths.map((p) => `- ${p}`).join("\n")}`,
-            ].join("\n"),
-          ),
-          changedPaths,
-          checkedAt,
-        };
-      }
-    } else {
-      const command = requestedCommand as string;
-      const runResult: WorkspaceVerifyCommandResult =
-        config.workspaceVerifyCommandRunner !== undefined
-          ? await config.workspaceVerifyCommandRunner({
+    const runResult: WorkspaceVerifyCommandResult =
+      config.workspaceVerifyCommandRunner !== undefined
+        ? await config.workspaceVerifyCommandRunner({
+            workspaceId,
+            copyRootPath: copy.rootPath,
+            command,
+            timeoutMs,
+            sourceRoots,
+          })
+        : config.sandboxProcessPort !== undefined
+          ? await runCommandInSandboxCopy({
+              sandboxProcessPort: config.sandboxProcessPort,
               workspaceId,
               copyRootPath: copy.rootPath,
               command,
               timeoutMs,
               sourceRoots,
             })
-          : config.sandboxProcessPort !== undefined
-            ? await runCommandInSandboxCopy({
-                sandboxProcessPort: config.sandboxProcessPort,
-                workspaceId,
-                copyRootPath: copy.rootPath,
-                command,
-                timeoutMs,
-                sourceRoots,
-              })
-            : {
-                status: "Unavailable",
-                exitCode: null,
-                timedOut: false,
-                stdout: "",
-                stderr: "",
-                reason:
-                  "Isolated sandbox command runner is unavailable on this host",
-              };
-
-      const combinedOutput = clipOutput(
-        [runResult.stdout, runResult.stderr]
-          .filter((part) => part.trim().length > 0)
-          .join("\n"),
-      );
-      if (runResult.status === "Unavailable") {
-        report = {
-          workspaceId,
-          status: "Unknown",
-          summaryCode: "Unavailable",
-          mode: "command",
-          command,
-          exitCode: null,
-          summary:
-            runResult.reason ??
-            "Isolated sandbox verification runner unavailable.",
-          output: combinedOutput,
-          changedPaths,
-          checkedAt,
-        };
-      } else if (runResult.timedOut) {
-        report = {
-          workspaceId,
-          status: "Fail",
-          summaryCode: "Timeout",
-          mode: "command",
-          command,
-          exitCode: runResult.exitCode,
-          summary: `Verification command timed out after ${timeoutMs}ms.`,
-          output: combinedOutput,
-          changedPaths,
-          checkedAt,
-        };
-      } else if (runResult.exitCode === 0) {
-        report = {
-          workspaceId,
-          status: "Pass",
-          summaryCode: "Passed",
-          mode: "command",
-          command,
-          exitCode: 0,
-          summary: `Verification command passed in isolated temporary copy (${changedPaths.length} changed file(s)).`,
-          output: combinedOutput,
-          changedPaths,
-          checkedAt,
-        };
-      } else {
-        report = {
-          workspaceId,
-          status: "Fail",
-          summaryCode: "Failed",
-          mode: "command",
-          command,
-          exitCode: runResult.exitCode,
-          summary: `Verification command failed with exit code ${String(runResult.exitCode)}.`,
-          output: combinedOutput,
-          changedPaths,
-          checkedAt,
-        };
-      }
+          : {
+              status: "Unavailable",
+              exitCode: null,
+              timedOut: false,
+              stdout: "",
+              stderr: "",
+              reason:
+                "Isolated sandbox command runner is unavailable on this host",
+            };
+    combinedOutput = clipOutput(
+      [runResult.stdout, runResult.stderr]
+        .filter((part) => part.trim().length > 0)
+        .join("\n"),
+    );
+    exitCode = runResult.exitCode;
+    if (runResult.status === "Unavailable") {
+      verdict = "Unknown";
+      summaryCode = "Unavailable";
+      summary =
+        runResult.reason ?? "Isolated sandbox verification runner unavailable.";
+    } else if (runResult.timedOut) {
+      verdict = "Fail";
+      summaryCode = "Timeout";
+      summary = `Verification command timed out after ${timeoutMs}ms.`;
+    } else if (runResult.exitCode === 0) {
+      verdict = "Pass";
+      summaryCode = "Passed";
+      summary = `Verification command passed in isolated temporary copy (${changedPaths.length} changed file(s)).`;
+    } else {
+      verdict = "Fail";
+      summaryCode = "Failed";
+      summary = `Verification command failed with exit code ${String(runResult.exitCode)}.`;
     }
   } catch (error) {
-    report = {
-      workspaceId,
-      status: "Unknown",
-      summaryCode: "PreparationFailed",
-      mode: effectiveMode,
-      command: requestedCommand,
-      exitCode: null,
-      summary: `Isolated temporary-copy preparation failed: ${error instanceof Error ? error.message : String(error)}`,
-      output: "",
-      changedPaths,
-      checkedAt,
-    };
+    verdict = "Unknown";
+    summaryCode = "PreparationFailed";
+    summary = `Isolated temporary-copy preparation failed: ${error instanceof Error ? error.message : String(error)}`;
   } finally {
     if (copy !== undefined) {
       await copy.dispose().catch(() => undefined);
@@ -619,8 +597,61 @@ const handleRunWorkspaceCheck = async (
     unregisterActiveVerificationRun(verificationRunId);
   }
 
-  saveVerifyReport(workspaceId, report, config);
-  sendJson(response, 200, { ok: true, status: 200, body: report });
+  const missionSnapshot: VerificationMission = {
+    goal: `Run verification command: ${command}`,
+    criteria: [
+      {
+        criterionId: "command-check",
+        requirement: `Run \`${command}\` inside the isolated temporary copy and exit 0`,
+        required: true,
+      },
+    ],
+    riskRequirements: [
+      "Execute inside the isolated temporary copy only; never modify producer source.",
+    ],
+    preflightCommands: [command],
+  };
+  const persistedText = [
+    summary,
+    exitCode !== null ? `exitCode=${exitCode}` : "",
+    combinedOutput,
+  ]
+    .filter((part) => part.length > 0)
+    .join("\n\n");
+
+  await persistCommandVerificationRecord({
+    deps,
+    config,
+    projectId: workspace.projectId,
+    workspaceId,
+    verificationId,
+    executionId: verifierExecutionId,
+    missionSnapshot,
+    changesetDigest,
+    verdict,
+    summaryText: persistedText,
+    recordedAt: checkedAt,
+  });
+
+  const history =
+    deps.verifications.listByWorkspace !== undefined
+      ? await Effect.runPromise(
+          deps.tx.transact(deps.verifications.listByWorkspace(workspaceId, 20)),
+        )
+      : [];
+  const body = await projectVerificationToDto(
+    workspaceId,
+    history,
+    changedPaths,
+    config,
+    {
+      summary,
+      summaryCode,
+      output: combinedOutput,
+      exitCode,
+    },
+  );
+  sendJson(response, 200, { ok: true, status: 200, body });
 };
 
 const resolveRouteWorkspaceId = async (

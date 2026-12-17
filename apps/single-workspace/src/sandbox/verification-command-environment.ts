@@ -231,18 +231,24 @@ export const makeVerificationCommandEnvironmentPreparation = (
             !verification.value.verificationExecutionIds.includes(executionId)
           )
             return yield* rejected("VerificationUnavailable");
-          const work = yield* dependencies.works.findById(
-            verification.value.workId,
-          );
-          if (
-            Option.isNone(work) ||
-            work.value.workId !== verification.value.workId ||
-            work.value.projectId !== target.projectId ||
-            work.value.workspaceId !== target.workspaceId ||
-            work.value.lifecycle !== "Open" ||
-            work.value.revision !== verification.value.targetWorkRevision
-          )
+          let boundWorkId: import("@arbor/domain").WorkId | null = null;
+          if (verification.value.workId !== null) {
+            const work = yield* dependencies.works.findById(
+              verification.value.workId,
+            );
+            if (
+              Option.isNone(work) ||
+              work.value.workId !== verification.value.workId ||
+              work.value.projectId !== target.projectId ||
+              work.value.workspaceId !== target.workspaceId ||
+              work.value.lifecycle !== "Open" ||
+              work.value.revision !== verification.value.targetWorkRevision
+            )
+              return yield* rejected("WorkVersionUnavailable");
+            boundWorkId = work.value.workId;
+          } else if (Number(verification.value.targetWorkRevision) !== 0) {
             return yield* rejected("WorkVersionUnavailable");
+          }
           const snapshot = yield* loadWorkspaceSandboxAuthorizationSnapshot(
             dependencies,
             target.projectId,
@@ -389,7 +395,7 @@ export const makeVerificationCommandEnvironmentPreparation = (
             executionId,
             projectId: target.projectId,
             workspaceId: target.workspaceId,
-            workId: work.value.workId,
+            workId: boundWorkId,
             targetWorkRevision: verification.value.targetWorkRevision,
           };
           const basisJson = JSON.stringify({

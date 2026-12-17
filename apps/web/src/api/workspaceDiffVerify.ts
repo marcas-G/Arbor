@@ -132,6 +132,7 @@ export async function runWorkspaceVerification(
     readonly mode?: "agent" | "command" | undefined;
     readonly command?: string | undefined;
     readonly timeoutMs?: number | undefined;
+    readonly force?: boolean | undefined;
   },
   token: string | null,
   onUnauthenticated?: (problem: Problem) => void,
@@ -141,12 +142,14 @@ export async function runWorkspaceVerification(
     readonly mode?: "agent" | "command";
     readonly command?: string;
     readonly timeoutMs?: number;
+    readonly force?: boolean;
   } = {
     ...(body.mode !== undefined ? { mode: body.mode } : {}),
     ...(trimmedCommand !== undefined && trimmedCommand.length > 0
       ? { command: trimmedCommand }
       : {}),
     ...(body.timeoutMs !== undefined ? { timeoutMs: body.timeoutMs } : {}),
+    ...(body.force === true ? { force: true } : {}),
   };
   const response = await fetch(buildWorkspaceApiUrl(workspaceId, "verify"), {
     method: "POST",

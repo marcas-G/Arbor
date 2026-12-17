@@ -67,6 +67,9 @@ export interface ConversationJobViewRow {
   readonly next_eligible_at: string | null;
   readonly attention_reason: string | null;
   readonly response_execution_id: string | null;
+  readonly verification_id?: string | null;
+  readonly verification_verdict?: string | null;
+  readonly verification_rework_count?: number | null;
 }
 
 export const recordValue = (value: unknown): Record<string, unknown> | null =>
@@ -365,6 +368,27 @@ export const loadConversationFailureDiagnostics = (
     return out;
   });
 
+export const answeredVerificationFieldsOf = (
+  status: ConversationResponseStatus | undefined,
+): {
+  readonly verificationId?: string;
+  readonly verificationVerdict?: "Pass" | "Fail" | "Unknown";
+  readonly verificationReworkCount?: number;
+} => {
+  if (status?.state !== "Answered") return {};
+  return {
+    ...(status.verificationId !== undefined
+      ? { verificationId: status.verificationId }
+      : {}),
+    ...(status.verificationVerdict !== undefined
+      ? { verificationVerdict: status.verificationVerdict }
+      : {}),
+    ...(status.verificationReworkCount !== undefined
+      ? { verificationReworkCount: status.verificationReworkCount }
+      : {}),
+  };
+};
+
 export const responseStatusOf = (
   row: ConversationJobViewRow,
   safeDiagnostic?: string,
@@ -375,13 +399,24 @@ export const responseStatusOf = (
   switch (row.job_state) {
     case "Queued":
       return { state: "Queued", revision };
-    case "Running":
+    case "Running": {
+      const verificationId =
+        typeof row.verification_id === "string" &&
+        row.verification_id.length > 0
+          ? row.verification_id
+          : undefined;
+      const reworkCount = Number(row.verification_rework_count ?? 0);
       return {
         state: "Running",
         revision,
         executionId: row.active_execution_id ?? "",
         attemptNo: Math.max(0, Number(row.next_attempt_no ?? 1) - 1),
+        ...(verificationId !== undefined
+          ? { verifying: true, verificationId }
+          : {}),
+        ...(reworkCount > 0 ? { verificationReworkCount: reworkCount } : {}),
       };
+    }
     case "RetryScheduled":
       return {
         state: "RetryScheduled",
@@ -408,12 +443,28 @@ export const responseStatusOf = (
           : { safeDiagnostic: sanitizedDiagnostic }),
         ...(diagnostic === undefined ? {} : { diagnostic }),
       };
-    case "Answered":
+    case "Answered": {
+      const verificationId =
+        typeof row.verification_id === "string" &&
+        row.verification_id.length > 0
+          ? row.verification_id
+          : undefined;
+      const verdict =
+        row.verification_verdict === "Pass" ||
+        row.verification_verdict === "Fail" ||
+        row.verification_verdict === "Unknown"
+          ? row.verification_verdict
+          : undefined;
+      const reworkCount = Number(row.verification_rework_count ?? 0);
       return {
         state: "Answered",
         revision,
         executionId: row.response_execution_id ?? "",
+        ...(verificationId !== undefined ? { verificationId } : {}),
+        ...(verdict !== undefined ? { verificationVerdict: verdict } : {}),
+        ...(reworkCount > 0 ? { verificationReworkCount: reworkCount } : {}),
       };
+    }
     case "Cancelled":
       return {
         state: "Cancelled",

@@ -364,6 +364,21 @@ export const studioEn: StudioMessages = {
     "Local Linux sandbox is unavailable; cannot run verification commands.",
   workspaceVerifySummaryPrepFailed:
     "Could not prepare verification environment. Check the workspace directory and retry.",
+  workspaceVerifySummaryRunning:
+    "Independent Verifier is running in an isolated temporary copy…",
+  workspaceVerifyTriggerDeliveryGate: "Delivery Gate",
+  workspaceVerifyTriggerWorkCompletion: "Work Completion",
+  workspaceVerifyTriggerHumanManual: "Manual Check",
+  workspaceVerifyCriteriaHeading: "Verification Criteria",
+  workspaceVerifyHistoryHeading: "Recent Verifications ({count})",
+  workspaceVerifyReworkCta: "Rework from Verification Failures",
+  workspaceVerifyReworkPromptPrefix:
+    "Fix the objective failures reported by Independent Verification ({id}):",
+  deliveryVerifyPass: "Verified",
+  deliveryVerifyFail: "Verification Failed",
+  deliveryVerifyUnknown: "Verification Unknown",
+  deliveryVerifyRunning: "Independent Verifier running…",
+  deliveryVerifyReworkRound: "Auto-rework #{count}",
   filesIsolatedRoot: "Isolated workspace root",
   filesTabBrowse: "Files",
   filesTabSymbols: "Symbols",

@@ -19,7 +19,7 @@ export interface VerificationSandboxBindingV1 {
   readonly workspaceId: WorkspaceId;
   readonly executionId: ExecutionId;
   readonly verificationId: VerificationId;
-  readonly workId: WorkId;
+  readonly workId: WorkId | null;
   readonly targetWorkRevision: WorkRevision;
   readonly copySetId: string;
   readonly authorizationRevision: number;
@@ -99,7 +99,7 @@ export const decodeCanonicalVerificationSandboxBindingV1 = (
       workspaceId: parse(WorkspaceId)(value.workspaceId),
       executionId: parse(ExecutionId)(value.executionId),
       verificationId: parse(VerificationId)(value.verificationId),
-      workId: parse(WorkId)(value.workId),
+      workId: value.workId === null ? null : parse(WorkId)(value.workId),
       targetWorkRevision: parse(WorkRevision)(value.targetWorkRevision),
       copySetId: value.copySetId,
       authorizationRevision: value.authorizationRevision,

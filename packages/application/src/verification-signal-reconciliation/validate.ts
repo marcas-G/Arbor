@@ -293,6 +293,9 @@ const verifyCanonicalVerificationAndRoute = (
     ) {
       return { ok: false, failureCode: "CanonicalMismatch" as const };
     }
+    if (verification.workId === null) {
+      return { ok: false, failureCode: "UnsupportedSourcePair" as const };
+    }
     const workResult = yield* deps.works.findById(verification.workId);
     const ownerWorkspaceId = verification.ownerWorkspaceId;
     if (
@@ -544,7 +547,10 @@ export const validateCandidate = (
     if (!receiptCheck.ok) {
       return { _tag: "Rejected", failureCode: receiptCheck.failureCode };
     }
-    if (verification.state.status !== "Concluded") {
+    if (
+      verification.state.status !== "Concluded" ||
+      verification.workId === null
+    ) {
       return { _tag: "Rejected", failureCode: "CanonicalMismatch" };
     }
     const eventExpected = {

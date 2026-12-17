@@ -1,6 +1,6 @@
 import type { TreeViewNode } from "@arbor/api-contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { extractProjectedPreviewPorts } from "../api/hostDevtools.js";
 import { problemFromUnknown } from "../api/transport.js";
 import { useViewQuery } from "../api/useViewQuery.js";
@@ -19,7 +19,6 @@ import { cn } from "../lib/utils.js";
 import { useSession } from "../session/SessionContext.js";
 import type { ProjectedChangedFile } from "../views/diffModel.js";
 import { LocalPreviewCard } from "../views/LocalPreviewCard.js";
-import { VerificationView } from "../views/VerificationView.js";
 import { WorkDiffReviewPanel } from "../views/WorkDiffReviewPanel.js";
 import { WorkspaceFileBrowser } from "../views/WorkspaceFileBrowser.js";
 import { WorkspaceTerminalPanel } from "../views/WorkspaceTerminalPanel.js";
@@ -56,6 +55,22 @@ export function StudioInspector({
   const queryClient = useQueryClient();
   const [tab, setTab] = useState<StudioInspectorTab>("diff");
   const [acceptOpenForKey, setAcceptOpenForKey] = useState<string | null>(null);
+
+  useEffect(() => {
+    const onSelectTab = (event: Event): void => {
+      const detail = (
+        event as CustomEvent<{
+          readonly workspaceId?: string;
+          readonly tab?: StudioInspectorTab;
+        }>
+      ).detail;
+      if (detail?.tab !== undefined) {
+        setTab(detail.tab);
+      }
+    };
+    window.addEventListener("arbor:inspector-tab", onSelectTab);
+    return () => window.removeEventListener("arbor:inspector-tab", onSelectTab);
+  }, []);
   const [diffSentNoticeForWorkspace, setDiffSentNoticeForWorkspace] = useState<
     string | null
   >(null);
@@ -158,11 +173,6 @@ export function StudioInspector({
         }
       : null,
   );
-
-  const hasConcludedLegacyVerification =
-    verification.data !== undefined &&
-    (verification.data.verdict !== undefined ||
-      verification.data.criteriaResults.length > 0);
 
   const canSendDiffToChat =
     node !== undefined &&
@@ -374,17 +384,6 @@ export function StudioInspector({
                     </div>
                   )}
                 </div>
-              ) : null}
-              {hasConcludedLegacyVerification &&
-              verification.data !== undefined ? (
-                <details className="rounded-md border border-solid border-border/60 bg-card/70 p-2.5">
-                  <summary className="cursor-pointer select-none font-sans text-caption font-semibold text-subtle hover:text-foreground">
-                    {t("studio.workspaceVerifyLegacyHeading")}
-                  </summary>
-                  <div className="pt-2.5">
-                    <VerificationView view={verification.data} />
-                  </div>
-                </details>
               ) : null}
             </div>
           ) : activeTab === "files" ? (

@@ -258,7 +258,8 @@ export const buildTreeView = (
     const openVerifications = yield* deps.listOpenVerifications();
     const openVerificationsByWork = new Map<WorkId, Set<number>>();
     for (const verification of openVerifications) {
-      if (verification.state.status !== "Open") continue;
+      if (verification.state.status !== "Open" || verification.workId === null)
+        continue;
       let revisions = openVerificationsByWork.get(verification.workId);
       if (revisions === undefined) {
         revisions = new Set<number>();

@@ -11,15 +11,11 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { WorkspaceVerifyRes } from "@arbor/api-contracts";
 import {
-  makeWorkspacePolicy,
+  Principal,
   ProjectId,
   parse,
-  ResourceBoundaryRevision,
-  ResponsibilityRevision,
-  Revision,
-  responsibilityBound,
-  SessionId,
   type Workspace,
   WorkspaceId,
 } from "@arbor/domain";
@@ -29,7 +25,6 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { resolveBootVerifyProviderSelection } from "../src/main/daemon.js";
 import { SUBAGENT_EXECUTION_TIMEOUT_MS } from "../src/runtime/control-actions/spawn-agent.js";
 import { makeDaemonWorkspaceDiffProvider } from "../src/runtime/work-diff-provider.js";
-import { MAX_VERIFIER_TURNS } from "../src/sandbox/workspace-verify-agent.js";
 import { INLINE_SECRET_REF } from "../src/settings/provider-config.js";
 import { makeTransportCore } from "../src/transport/core.js";
 import { makeHttpShell } from "../src/transport/http.js";
@@ -42,11 +37,13 @@ import {
   handleWorkspaceVerifyRoute,
   isWorkspaceMergeToParentRoute,
   isWorkspaceVerifyRoute,
-  type WorkspaceVerifyAgentRunner,
   type WorkspaceVerifyCommandRunner,
-  type WorkspaceVerifyReport,
 } from "../src/transport/v1-workspace-merge-verify-handlers.js";
 import { makeWebSocketShell } from "../src/transport/websocket.js";
+import {
+  makeInMemoryVerifyTestHarness,
+  makeRootAndChildTestWorkspaces,
+} from "./workspace-verify-test-stubs.js";
 
 const PROJECT_ID = parse(ProjectId)("prj_01950000-0000-7000-8000-00000000f001");
 const ROOT_WS = parse(WorkspaceId)("ws_01950000-0000-7000-8000-00000000f002");
@@ -65,18 +62,12 @@ describe("Workspace-level Diff, Merge-to-Parent, Verify, and Parent-Delegated SS
   let handle: WebTransportHandle;
   let rootWorkspace: Workspace;
   let childWorkspace: Workspace;
-  const verifyCache = new Map<string, WorkspaceVerifyReport>();
+  const verifyHarness = makeInMemoryVerifyTestHarness();
   const verifyRunnerCalls: Array<{
     readonly copyRootPath: string;
     readonly command: string;
     readonly sourceRoots?: ReadonlyArray<string>;
   }> = [];
-  const verifyAgentCalls: Array<{
-    readonly copyRootPath: string;
-    readonly sourceRoots: ReadonlyArray<string>;
-    readonly changedPaths: ReadonlyArray<string>;
-  }> = [];
-  let activeVerifyAgentRunner: WorkspaceVerifyAgentRunner | undefined;
   let nextVerifyExitCode = 0;
 
   beforeAll(async () => {
@@ -114,78 +105,14 @@ describe("Workspace-level Diff, Merge-to-Parent, Verify, and Parent-Delegated SS
       baseCommitSha,
     ]);
 
-    rootWorkspace = {
-      workspaceId: ROOT_WS,
+    ({ rootWorkspace, childWorkspace } = makeRootAndChildTestWorkspaces({
       projectId: PROJECT_ID,
-      parentWorkspaceId: null,
-      name: "root-ws",
-      responsibilityDefinition: {
-        purpose: "Root coordination",
-        ownedResponsibilities: ["all"],
-        obligations: [],
-        includes: [],
-        excludes: [],
-        interfaces: [],
-      },
-      responsibilityRevision: parse(ResponsibilityRevision)(0),
-      resourceBoundary: {
-        basisResponsibilityRevision: parse(ResponsibilityRevision)(0),
-        addresses: [{ _tag: "FileTree", path: parentRepoDir }],
-      },
-      isolationRoot: {
-        _tag: "ProjectRootDirect",
-        hostRealPath: parentRepoDir,
-      },
-      resourceBoundaryRevision: parse(ResourceBoundaryRevision)(0),
-      agentBinding: responsibilityBound(ROOT_WS),
-      primarySessionId: parse(SessionId)(
-        "ses_01950000-0000-7000-8000-00000000f002",
-      ),
-      currentWorkId: null,
-      lifecycle: "Active",
-      workspacePolicy: makeWorkspacePolicy({}),
-      workspacePolicyRevision: parse(Revision)(0),
-      revision: parse(Revision)(0),
-    };
-
-    childWorkspace = {
-      workspaceId: CHILD_WS,
-      projectId: PROJECT_ID,
-      parentWorkspaceId: ROOT_WS,
-      name: "backend-child",
-      responsibilityDefinition: {
-        purpose: "Backend service",
-        ownedResponsibilities: ["backend"],
-        obligations: [],
-        includes: ["src/backend/**"],
-        excludes: [],
-        interfaces: [],
-      },
-      responsibilityRevision: parse(ResponsibilityRevision)(0),
-      resourceBoundary: {
-        basisResponsibilityRevision: parse(ResponsibilityRevision)(0),
-        addresses: [{ _tag: "FileTree", path: childWorktreeDir }],
-      },
-      responsibilityScope: {
-        allowedWriteGlobs: ["src/backend/**"],
-      },
-      isolationRoot: {
-        _tag: "IsolatedGitWorktree",
-        worktreePath: childWorktreeDir,
-        branchName: "arbor/child-backend",
-        baseCommitSha,
-      },
-      resourceBoundaryRevision: parse(ResourceBoundaryRevision)(0),
-      agentBinding: responsibilityBound(CHILD_WS),
-      primarySessionId: parse(SessionId)(
-        "ses_01950000-0000-7000-8000-00000000f003",
-      ),
-      currentWorkId: null,
-      lifecycle: "Active",
-      workspacePolicy: makeWorkspacePolicy({}),
-      workspacePolicyRevision: parse(Revision)(0),
-      revision: parse(Revision)(0),
-    };
+      rootId: ROOT_WS,
+      childId: CHILD_WS,
+      parentRepoDir,
+      childWorktreeDir,
+      baseCommitSha,
+    }));
 
     const authenticator = {
       authenticate: (credential: { readonly token: string } | null) =>
@@ -310,16 +237,6 @@ describe("Workspace-level Diff, Merge-to-Parent, Verify, and Parent-Delegated SS
       };
     };
 
-    const verifyAgentProxy: WorkspaceVerifyAgentRunner = async (input) => {
-      if (activeVerifyAgentRunner === undefined) return null;
-      verifyAgentCalls.push({
-        copyRootPath: input.copyRootPath,
-        sourceRoots: input.sourceRoots,
-        changedPaths: input.changedPaths,
-      });
-      return await activeVerifyAgentRunner(input);
-    };
-
     handle = await startWebTransport({
       http: makeHttpShell(core),
       webSocket: makeWebSocketShell(core),
@@ -340,6 +257,11 @@ describe("Workspace-level Diff, Merge-to-Parent, Verify, and Parent-Delegated SS
                 : Option.none(),
           ),
       },
+      verifications: verifyHarness.verifications,
+      blobs: verifyHarness.blobs,
+      gateway: verifyHarness.gateway,
+      principal: parse(Principal)("system:daemon"),
+      triggerVerifySpawn: verifyHarness.triggerVerifySpawn,
       tx: {
         transact: <A, E>(eff: Effect.Effect<A, E, TransactionScope>) =>
           Effect.provideService(eff, TransactionScope, {
@@ -348,8 +270,6 @@ describe("Workspace-level Diff, Merge-to-Parent, Verify, and Parent-Delegated SS
       } as never,
       verificationRuntimeDirectory: verificationRuntimeDir,
       workspaceVerifyCommandRunner: verifyRunner,
-      workspaceVerifyAgentRunner: verifyAgentProxy,
-      workspaceVerifyCache: verifyCache,
       projectDirectory: { list: () => Effect.succeed([]) } as never,
     });
   });
@@ -431,41 +351,10 @@ describe("Workspace-level Diff, Merge-to-Parent, Verify, and Parent-Delegated SS
     expect(paths).toEqual(["src/backend/helper.ts", "src/backend/service.ts"]);
   });
 
-  it("runs POST/GET /api/v1/workspaces/:id/verify in an isolated temp copy under verification-runs, cleans up in finally, and caches latest report", async () => {
+  it("persists POST/GET /api/v1/workspaces/:id/verify exclusively in canonical verifications + blobs (0 flat JSON side-channel)", async () => {
     const base = `http://127.0.0.1:${handle.port}`;
 
-    // 1. No-command & no verifier agent configured -> Unknown (NEVER fake Pass!)
-    activeVerifyAgentRunner = undefined;
-    const baselineRes = await fetch(
-      `${base}/api/v1/workspaces/${CHILD_WS}/verify`,
-      { method: "POST", headers, body: JSON.stringify({}) },
-    );
-    expect(baselineRes.status).toBe(200);
-    const baselineJson = (await baselineRes.json()) as {
-      readonly ok: boolean;
-      readonly body: WorkspaceVerifyReport;
-    };
-    expect(baselineJson.body.status).toBe("Unknown");
-    expect(baselineJson.body.summaryCode).toBe("NoCheckConfigured");
-    expect(baselineJson.body.mode).toBe("agent");
-    expect(baselineJson.body.changedPaths).toContain("src/backend/service.ts");
-    expect(readdirSync(verificationRuntimeDir)).toEqual([]);
-
-    // 1b. Independent verifier agent configured -> runs on isolated temp copy & returns Pass
-    activeVerifyAgentRunner = async ({ copyRootPath, sourceRoots }) => {
-      expect(existsSync(join(copyRootPath, "src/backend/service.ts"))).toBe(
-        true,
-      );
-      expect(sourceRoots).toContain(childWorktreeDir);
-      expect(sourceRoots).toContain(parentRepoDir);
-      return {
-        status: "Pass",
-        summaryCode: "Passed",
-        summary: "Independent verifier executed unit tests and passed.",
-        output: "$ pnpm test\nPASS",
-        exitCode: 0,
-      };
-    };
+    // 1. Agent mode enqueues canonical StartWorkspaceVerification (state: Open) & wakes verifier daemon
     const agentRes = await fetch(
       `${base}/api/v1/workspaces/${CHILD_WS}/verify`,
       { method: "POST", headers, body: JSON.stringify({}) },
@@ -473,21 +362,74 @@ describe("Workspace-level Diff, Merge-to-Parent, Verify, and Parent-Delegated SS
     expect(agentRes.status).toBe(200);
     const agentJson = (await agentRes.json()) as {
       readonly ok: boolean;
-      readonly body: WorkspaceVerifyReport;
+      readonly body: WorkspaceVerifyRes;
     };
     expect(agentJson.body).toMatchObject({
       workspaceId: CHILD_WS,
+      state: "Open",
+      status: "Unknown",
+      summaryCode: "Running",
+      mode: "agent",
+      triggerKind: "HumanManual",
+      verificationTier: "Standard",
+    });
+    expect(agentJson.body.changedPaths).toContain("src/backend/service.ts");
+    expect(verifyHarness.getTriggerSpawnCount()).toBe(1);
+
+    // 1b. While Open, Fast command verify returns 409 conflict (prevents overlapping verification runs)
+    const conflictCmdRes = await fetch(
+      `${base}/api/v1/workspaces/${CHILD_WS}/verify`,
+      {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ command: "pnpm test:unit" }),
+      },
+    );
+    expect(conflictCmdRes.status).toBe(409);
+
+    // 1c. Conclude the Open agent verification canonically -> GET reflects Pass + criteriaResults
+    const openRow = verifyHarness.canonicalVerifications[0];
+    expect(openRow).toBeDefined();
+    if (openRow === undefined)
+      throw new Error("expected open verification row");
+    const summaryRef = `blob:sha256:${"a".repeat(64)}`;
+    verifyHarness.blobStoreMap.set(
+      summaryRef,
+      new TextEncoder().encode(
+        "Independent verifier executed unit tests and passed.",
+      ),
+    );
+    verifyHarness.canonicalVerifications[0] = {
+      ...openRow,
+      state: { status: "Concluded", verdict: "Pass" },
+      summaryRef,
+      criteriaResults: [
+        {
+          criterionId: "workspace-correctness",
+          requirement: "Verify changes pass unit tests",
+          required: true,
+          verdict: "Pass",
+          evidenceRefs: [],
+        },
+      ],
+    };
+    const agentDoneRes = await fetch(
+      `${base}/api/v1/workspaces/${CHILD_WS}/verify`,
+      { headers },
+    );
+    expect(agentDoneRes.status).toBe(200);
+    const agentDoneJson = (await agentDoneRes.json()) as {
+      readonly ok: boolean;
+      readonly body: WorkspaceVerifyRes;
+    };
+    expect(agentDoneJson.body).toMatchObject({
+      workspaceId: CHILD_WS,
+      state: "Concluded",
       status: "Pass",
       summaryCode: "Passed",
       mode: "agent",
-      exitCode: 0,
     });
-    expect(verifyAgentCalls.length).toBe(1);
-    expect(
-      verifyAgentCalls[0]?.copyRootPath.startsWith(verificationRuntimeDir),
-    ).toBe(true);
-    expect(readdirSync(verificationRuntimeDir)).toEqual([]);
-    activeVerifyAgentRunner = undefined;
+    expect(agentDoneJson.body.criteriaResults).toHaveLength(1);
 
     // 2. Explicit command Pass -> runner executed inside verification-runs copy (never live worktree)
     nextVerifyExitCode = 0;
@@ -502,13 +444,15 @@ describe("Workspace-level Diff, Merge-to-Parent, Verify, and Parent-Delegated SS
     expect(passRes.status).toBe(200);
     const passJson = (await passRes.json()) as {
       readonly ok: boolean;
-      readonly body: WorkspaceVerifyReport;
+      readonly body: WorkspaceVerifyRes;
     };
     expect(passJson.body).toMatchObject({
       workspaceId: CHILD_WS,
+      state: "Concluded",
       status: "Pass",
       summaryCode: "Passed",
       mode: "command",
+      verificationTier: "Fast",
       command: "pnpm test:unit",
       exitCode: 0,
     });
@@ -523,7 +467,7 @@ describe("Workspace-level Diff, Merge-to-Parent, Verify, and Parent-Delegated SS
     expect(existsSync(lastCall?.copyRootPath ?? "")).toBe(false);
     expect(readdirSync(verificationRuntimeDir)).toEqual([]);
 
-    // 3. Explicit command Fail + GET returns persisted Fail report even after cache clear (daemon restart)
+    // 3. Explicit command Fail -> persisted in canonical verifications + blobs, NEVER workspace-verify-reports.json
     nextVerifyExitCode = 1;
     const failRes = await fetch(
       `${base}/api/v1/workspaces/${CHILD_WS}/verify`,
@@ -536,19 +480,19 @@ describe("Workspace-level Diff, Merge-to-Parent, Verify, and Parent-Delegated SS
     expect(failRes.status).toBe(200);
     const failJson = (await failRes.json()) as {
       readonly ok: boolean;
-      readonly body: WorkspaceVerifyReport;
+      readonly body: WorkspaceVerifyRes;
     };
     expect(failJson.body).toMatchObject({
+      state: "Concluded",
       status: "Fail",
       summaryCode: "Failed",
       mode: "command",
       exitCode: 1,
     });
 
-    // Clear in-memory cache to simulate daemon restart; report must reload from disk
-    verifyCache.clear();
+    // Zero disconnected flat JSON side-channel file!
     expect(existsSync(join(tempDir, "workspace-verify-reports.json"))).toBe(
-      true,
+      false,
     );
     const cachedRes = await fetch(
       `${base}/api/v1/workspaces/${CHILD_WS}/verify`,
@@ -557,15 +501,17 @@ describe("Workspace-level Diff, Merge-to-Parent, Verify, and Parent-Delegated SS
     expect(cachedRes.status).toBe(200);
     const cachedJson = (await cachedRes.json()) as {
       readonly ok: boolean;
-      readonly body: WorkspaceVerifyReport;
+      readonly body: WorkspaceVerifyRes;
     };
     expect(cachedJson.body).toMatchObject({
+      state: "Concluded",
       status: "Fail",
       summaryCode: "Failed",
       mode: "command",
       command: "pnpm test:unit",
       exitCode: 1,
     });
+    expect((cachedJson.body.history ?? []).length).toBeGreaterThanOrEqual(3);
   });
 
   it("enforces scope on POST /api/v1/workspaces/:id/merge-to-parent (OutOfScope -> Merged with allowOutOfScope -> Staged conflict)", async () => {
@@ -785,7 +731,6 @@ describe("Workspace-level Diff, Merge-to-Parent, Verify, and Parent-Delegated SS
       }
 
       expect(SUBAGENT_EXECUTION_TIMEOUT_MS).toBeGreaterThanOrEqual(300_000);
-      expect(MAX_VERIFIER_TURNS).toBeGreaterThanOrEqual(24);
     } finally {
       rmSync(cfgDir, { recursive: true, force: true });
     }

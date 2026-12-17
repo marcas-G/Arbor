@@ -52,8 +52,10 @@ import {
   RecordEnvironmentChange,
   RecoveryAttentionFactStore,
   RetryVerificationOriginRepository,
+  SandboxProcessPort,
   SandboxProviderUnavailableAttentionQueue,
   SandboxProviderUnavailableStore,
+  SessionRepository,
   ToolObservationReplayAttentionFactStore,
   TransactionPort,
   VerificationRepository,
@@ -98,6 +100,7 @@ import {
   type TransportBoundaryService,
   type TransportBoundaryServices,
 } from "./production/transport-boundary.js";
+import { makeProductionPreflightExecutor } from "./production/verification-preflight-executor.js";
 import { makeResponseBodyOf } from "./runtime/response-body.js";
 import { WorkspaceDreamingService } from "./runtime/workspace-dreaming-service.js";
 import { publishExecutionSettled } from "./transport/conversation-progress-bridge.js";
@@ -191,6 +194,18 @@ export const ProductionDaemonServiceLive = (
       const cpuPacketsOpt = yield* Effect.serviceOption(CpuPacketStore);
       const cpuIntentsOpt = yield* Effect.serviceOption(CpuIntentStore);
       const dreamRunsOpt = yield* Effect.serviceOption(WorkspaceDreamRunStore);
+      const sessionsOpt = yield* Effect.serviceOption(SessionRepository);
+      const sandboxProcessOpt = yield* Effect.serviceOption(SandboxProcessPort);
+      const preflightExecutor = Option.isSome(sandboxProcessOpt)
+        ? makeProductionPreflightExecutor({
+            workspaces,
+            tx,
+            sandboxProcess: sandboxProcessOpt.value,
+            ...(config.verificationRuntimeDirectory !== undefined
+              ? { runtimeDirectory: config.verificationRuntimeDirectory }
+              : {}),
+          })
+        : undefined;
       const recoverySemaphore = Semaphore.makeUnsafe(1);
       const MAINTENANCE_SWEEP_INTERVAL_MS = 60_000;
       let lastMaintenanceSweepAtMs = 0;
@@ -250,6 +265,10 @@ export const ProductionDaemonServiceLive = (
         formationFulfillments,
         workspaces,
         executions,
+        blobs,
+        ...(preflightExecutor !== undefined
+          ? { preflight: preflightExecutor }
+          : {}),
         createWorkflowSignalConsumer: (projectId, stores) =>
           workflowSignalConsumerDaemon({
             consumerId: "workflow-signals",
@@ -290,6 +309,7 @@ export const ProductionDaemonServiceLive = (
         gateway,
         clock,
         ids,
+        blobs,
         principal: config.principal,
         sandboxUnavailableFacts,
         ...(config.verificationRuntimeDirectory !== undefined
@@ -578,9 +598,15 @@ export const ProductionDaemonServiceLive = (
               attempts,
               breaker,
               projects,
+              workspaces,
+              verifications,
               executions,
               gateway,
               clock,
+              blobs,
+              ...(Option.isSome(sessionsOpt)
+                ? { sessions: sessionsOpt.value }
+                : {}),
               inbox,
               ...(Option.isSome(cpuIrqsOpt)
                 ? { cpuIrqs: cpuIrqsOpt.value }

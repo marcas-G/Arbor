@@ -2,6 +2,8 @@ import type {
   ExecutionId,
   MessageId,
   ProjectId,
+  VerificationId,
+  VerificationVerdict,
   WorkspaceId,
 } from "@arbor/domain";
 import { Context, type Effect, type Option } from "effect";
@@ -70,6 +72,14 @@ export interface ConversationResponseJob {
   readonly revision: number;
   readonly createdAt: string;
   readonly updatedAt: string;
+  /** Schema 61: OS Delivery Gate canonical Verification link (null if unverified / pure Q&A). */
+  readonly verificationId?: VerificationId | null;
+  /** Schema 61: stamped canonical verdict upon delivery settlement. */
+  readonly verificationVerdict?: VerificationVerdict | null;
+  /** Schema 61: workspace changeset digest captured when the job began running. */
+  readonly baselineChangesetDigest?: string | null;
+  /** Schema 61: number of automatic rework rounds triggered by Verifier Fail. */
+  readonly verificationReworkCount?: number;
 }
 
 export type ConversationRetryDecision =

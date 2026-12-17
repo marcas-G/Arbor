@@ -461,10 +461,13 @@ export const deriveWorkspaceDetail = (
       const evidence = yield* deps.listEvidenceByVerification(
         open.verificationId,
       );
-      const acceptance = yield* deps.findAcceptanceByWorkRevision(
-        open.workId,
-        open.targetWorkRevision,
-      );
+      const acceptance =
+        open.workId === null
+          ? Option.none()
+          : yield* deps.findAcceptanceByWorkRevision(
+              open.workId,
+              open.targetWorkRevision,
+            );
       verificationView = {
         ...verificationIdentityView(open),
         verdict: undefined,

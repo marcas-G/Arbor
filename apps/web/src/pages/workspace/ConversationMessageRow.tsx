@@ -7,6 +7,7 @@ import {
 import { FormFeedback } from "../../commands/forms/FormFeedback.js";
 import { useCommandSubmission } from "../../commands/useCommandSubmission.js";
 import { ArborLogo } from "../../components/ArborLogo.js";
+import { Badge } from "../../components/Badge.js";
 import { Icon } from "../../components/Icon.js";
 import { MarkdownContent } from "../../components/MarkdownContent.js";
 import { InlineToolActivityCard } from "../../conversation/InlineToolActivityCard.js";
@@ -100,6 +101,16 @@ export function MessageRow({
     );
   };
 
+  const openVerificationInspector = (): void => {
+    studio.setInspectedWorkspaceId(workspaceId);
+    studio.setInspectorOpen(true);
+    window.dispatchEvent(
+      new CustomEvent("arbor:inspector-tab", {
+        detail: { workspaceId, tab: "verify" },
+      }),
+    );
+  };
+
   return (
     <article
       className="group/turn my-5 flex w-full min-w-0 flex-col gap-2.5 px-0.5 text-foreground"
@@ -115,6 +126,40 @@ export function MessageRow({
           </span>
           {t("views.transcript.arbor")}
         </span>
+        {message.verificationVerdict !== undefined ? (
+          <button
+            type="button"
+            data-testid="delivery-verification-badge"
+            onClick={openVerificationInspector}
+            className="inline-flex cursor-pointer items-center gap-1 rounded border-0 bg-transparent p-0 focus-visible:outline-2 focus-visible:outline-ring"
+          >
+            <Badge
+              tone={
+                message.verificationVerdict === "Pass"
+                  ? "leaf"
+                  : message.verificationVerdict === "Fail"
+                    ? "danger"
+                    : "muted"
+              }
+            >
+              <Icon name="shield" size={10} />
+              <span>
+                {message.verificationVerdict === "Pass"
+                  ? t("studio.deliveryVerifyPass")
+                  : message.verificationVerdict === "Fail"
+                    ? t("studio.deliveryVerifyFail")
+                    : t("studio.deliveryVerifyUnknown")}
+              </span>
+            </Badge>
+          </button>
+        ) : null}
+        {(message.verificationReworkCount ?? 0) > 0 ? (
+          <Badge tone="muted">
+            {t("studio.deliveryVerifyReworkRound", {
+              count: message.verificationReworkCount ?? 0,
+            })}
+          </Badge>
+        ) : null}
         <TimeText
           at={message.occurredAt}
           className="font-mono text-caption text-subtle tabular-nums opacity-0 transition-opacity group-hover/turn:opacity-100 group-focus-within/turn:opacity-100"
@@ -437,6 +482,9 @@ export function ResponseStatusPanel({
   if (status.state === "Answered") return null;
 
   if (status.state === "Running" || status.state === "Queued") {
+    const isVerifying = status.state === "Running" && status.verifying === true;
+    const reworkCount =
+      status.state === "Running" ? (status.verificationReworkCount ?? 0) : 0;
     const hasActivity =
       progress?.hasReasoning === true ||
       progress?.stage === "thinking" ||
@@ -448,9 +496,30 @@ export function ResponseStatusPanel({
       <div
         className="mb-3 flex flex-col gap-2 px-0.5 py-1 text-caption text-muted-foreground"
         role="status"
-        aria-label={t("views.currentWork.running")}
+        aria-label={
+          isVerifying
+            ? t("studio.deliveryVerifyRunning")
+            : t("views.currentWork.running")
+        }
       >
-        {!hasText && !hasActivity && !hasError ? (
+        {isVerifying ? (
+          <span
+            data-testid="delivery-verification-running"
+            className="inline-flex items-center gap-2 px-0.5 py-1 text-caption text-muted-foreground"
+          >
+            <span
+              className="size-1.5 rounded-full bg-primary motion-safe:animate-pulse"
+              aria-hidden="true"
+            />
+            <Icon name="shield" size={12} className="text-primary" />
+            <span>{t("studio.deliveryVerifyRunning")}</span>
+            {reworkCount > 0 ? (
+              <Badge tone="muted">
+                {t("studio.deliveryVerifyReworkRound", { count: reworkCount })}
+              </Badge>
+            ) : null}
+          </span>
+        ) : !hasText && !hasActivity && !hasError ? (
           <span className="inline-flex items-center gap-2 px-0.5 py-1 text-caption text-muted-foreground">
             <span
               className="size-1.5 rounded-full bg-accent-foreground/80 motion-safe:animate-pulse"
@@ -461,6 +530,11 @@ export function ResponseStatusPanel({
                 ? t("views.conversationTab.queued")
                 : t("studio.toolActivityThinkingLive")}
             </span>
+            {reworkCount > 0 ? (
+              <Badge tone="muted">
+                {t("studio.deliveryVerifyReworkRound", { count: reworkCount })}
+              </Badge>
+            ) : null}
           </span>
         ) : null}
         {hasError ? (

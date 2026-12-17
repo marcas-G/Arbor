@@ -122,7 +122,8 @@ export const expectedWakeSignals = (
   verification: Verification,
   ownerWorkspaceId: WorkspaceId,
 ): ConcludeVerificationResult["wakeSignals"] => {
-  if (verification.state.status !== "Concluded") return [];
+  if (verification.state.status !== "Concluded" || verification.workId === null)
+    return [];
   const plan = deriveVerificationConclusionEffectPlan(
     verification.state.verdict,
     null,

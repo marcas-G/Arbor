@@ -4,23 +4,13 @@ import {
   type EnvironmentDriftDeps,
   ensureVerifierSpawned,
   type FormationConsumerDependencies,
-  newUuid7,
   runConversationResponseSettlementSweep,
   runConversationResponseTrigger,
   runFormationConsumer,
   runVerificationSignalReconciliationSweep,
-  semanticRequestFingerprint,
   type VerificationConsumerDependencies,
 } from "@arbor/application";
-import {
-  type Actor,
-  type CommandId,
-  conversationResponseEpisode,
-  type ExecutionId,
-  type ExecutionSettlement,
-  type ProjectId,
-  type VerificationId,
-} from "@arbor/domain";
+import { conversationResponseEpisode, type ProjectId } from "@arbor/domain";
 import { withSerializedSqliteRead } from "@arbor/persistence-sqlite";
 import type {
   BlobStorePortService,
@@ -37,14 +27,13 @@ import type {
   ExecutionRepositoryService,
   FormationFulfillmentStoreService,
   FormationProposalStoreService,
-  IdGeneratorService,
   InboxProjectionStoreService,
   OwnershipWriteService,
   ProjectRepositoryService,
   ProviderDeploymentBreakerService,
   RecordEnvironmentChangeService,
   RetryVerificationOriginRepositoryService,
-  SandboxProviderUnavailableStoreService,
+  SessionRepositoryService,
   TransactionPortService,
   VerificationRepositoryService,
   VerificationSignalReconciliationStoreService,
@@ -58,23 +47,26 @@ import { Effect, Option } from "effect";
 import type { SqlClient } from "effect/unstable/sql/SqlClient";
 import { isTransientSqliteLock } from "../main/daemon-helpers.js";
 import {
-  cleanupOrphanVerificationDirectories,
-  MAX_ORPHAN_VERIFICATION_RETRIES,
-  resolveVerificationRuntimeDirectory,
-  shouldAutoRetryOrphanedVerification,
-} from "../sandbox/verification-runtime-directory.js";
-import {
   publishConversationSettled,
   registerExecutionMessageLink,
 } from "../transport/conversation-progress-bridge.js";
 import { deliverChildConversationReports } from "./child-conversation-report.js";
 import type { ProductionDaemonConfig } from "./daemon-types.js";
 import {
+  computeWorkspaceDigestEffect,
+  evaluateDeliveryGateForProject,
+  makeWaitExternalPredicate,
+} from "./delivery-gate.js";
+import {
+  MAX_ORPHAN_VERIFICATION_RETRIES,
+  makeOrphanVerificationRecovery,
+} from "./orphan-verification-recovery.js";
+import {
   type ProductionPreflightExecutor,
   runProductionVerificationPreflight,
 } from "./verification-preflight-runner.js";
 
-export { MAX_ORPHAN_VERIFICATION_RETRIES };
+export { MAX_ORPHAN_VERIFICATION_RETRIES, makeOrphanVerificationRecovery };
 
 export const makeVerificationSignalReconciler = (deps: {
   readonly config: ProductionDaemonConfig;
@@ -366,6 +358,7 @@ export const spawnOpenVerifiersEffect = (deps: {
   readonly executions: ExecutionRepositoryService;
   readonly gateway: CommandGatewayService;
   readonly clock: ClockService;
+  readonly blobs?: Pick<BlobStorePortService, "put">;
   readonly principal: ProductionDaemonConfig["principal"];
   readonly preflight?: ProductionPreflightExecutor;
 }) =>
@@ -407,12 +400,16 @@ export const spawnOpenVerifiersEffect = (deps: {
             gateway: deps.gateway,
             verifications: deps.verifications,
             executions: deps.executions,
+            ...(deps.blobs !== undefined ? { blobs: deps.blobs } : {}),
             tx: deps.tx,
             clock: deps.clock,
             principal: deps.principal,
           },
         );
-        if (preflightOutcome._tag === "FailedAndConcluded") {
+        if (
+          preflightOutcome._tag === "FailedAndConcluded" ||
+          preflightOutcome._tag === "PassedAndConcluded"
+        ) {
           continue;
         }
         if (preflightOutcome._tag === "Passed") {
@@ -447,10 +444,17 @@ export const processConversationProjectsTick = <R = never>(deps: {
   readonly attempts: ConversationAttemptStoreService;
   readonly breaker: ProviderDeploymentBreakerService;
   readonly projects: ProjectRepositoryService;
+  readonly workspaces?: WorkspaceRepositoryService;
+  readonly verifications?: VerificationRepositoryService;
   readonly executions: ExecutionRepositoryService;
   readonly gateway: CommandGatewayService;
   readonly clock: ClockService;
-  readonly inbox?: Pick<InboxProjectionStoreService, "markConsumed">;
+  readonly blobs?: Pick<BlobStorePortService, "get">;
+  readonly sessions?: Pick<SessionRepositoryService, "appendEntry">;
+  readonly inbox?: Pick<
+    InboxProjectionStoreService,
+    "markConsumed" | "listUnconsumed"
+  >;
   readonly cpuIrqs?: CpuIrqStoreService;
   readonly cpuRuns?: CpuRunStoreService;
   readonly responseBodyOf: ReturnType<
@@ -468,7 +472,52 @@ export const processConversationProjectsTick = <R = never>(deps: {
     const activeProjects = yield* deps.tx.transact(
       deps.jobs.projectsWithWork(),
     );
+    const isWaitingExternal = makeWaitExternalPredicate({
+      tx: deps.tx,
+      ...(deps.cpuRuns !== undefined ? { cpuRuns: deps.cpuRuns } : {}),
+      ...(deps.cpuIrqs !== undefined ? { cpuIrqs: deps.cpuIrqs } : {}),
+      ...(deps.inbox !== undefined ? { inbox: deps.inbox } : {}),
+    });
+    const captureBaselineDigest =
+      deps.workspaces !== undefined && deps.config.deliveryGateEnabled !== false
+        ? (job: import("@arbor/ports").ConversationResponseJob) =>
+            computeWorkspaceDigestEffect(
+              deps.workspaces as WorkspaceRepositoryService,
+              deps.tx,
+              job.rootWorkspaceId,
+            ).pipe(Effect.map((snap) => snap?.digest ?? null))
+        : undefined;
     for (const projectId of activeProjects) {
+      const heldByDeliveryGate =
+        deps.workspaces !== undefined && deps.verifications !== undefined
+          ? yield* evaluateDeliveryGateForProject(
+              {
+                config: deps.config,
+                sql: deps.sql,
+                tx: deps.tx,
+                jobs: deps.jobs,
+                attempts: deps.attempts,
+                projects: deps.projects,
+                workspaces: deps.workspaces,
+                executions: deps.executions,
+                verifications: deps.verifications,
+                gateway: deps.gateway,
+                clock: deps.clock,
+                ...(deps.blobs !== undefined ? { blobs: deps.blobs } : {}),
+                ...(deps.sessions !== undefined
+                  ? { sessions: deps.sessions }
+                  : {}),
+                ...(deps.cpuIrqs !== undefined
+                  ? { cpuIrqs: deps.cpuIrqs }
+                  : {}),
+                ...(deps.cpuRuns !== undefined
+                  ? { cpuRuns: deps.cpuRuns }
+                  : {}),
+                ...(deps.inbox !== undefined ? { inbox: deps.inbox } : {}),
+              },
+              projectId,
+            )
+          : new Set<string>();
       const sweepTarget =
         deps.config.conversationResponseQualificationProbe === undefined
           ? undefined
@@ -484,6 +533,7 @@ export const processConversationProjectsTick = <R = never>(deps: {
             ))[0];
       if (
         sweepTarget !== undefined &&
+        !heldByDeliveryGate.has(sweepTarget.message_id) &&
         deps.config.conversationResponseQualificationProbe !== undefined
       ) {
         yield* Effect.promise(
@@ -509,6 +559,9 @@ export const processConversationProjectsTick = <R = never>(deps: {
             breaker: deps.breaker,
             bindingFingerprint: activeFingerprint,
             configurationRevision: activeFingerprint,
+            ...(heldByDeliveryGate.size > 0
+              ? { skipMessageIds: heldByDeliveryGate }
+              : {}),
           },
           projectId,
         ),
@@ -549,6 +602,10 @@ export const processConversationProjectsTick = <R = never>(deps: {
           clock: deps.clock,
           tx: deps.tx,
           principal: deps.config.principal,
+          isWaitingExternal,
+          ...(captureBaselineDigest !== undefined
+            ? { captureBaselineDigest }
+            : {}),
         },
         projectId,
       );
@@ -583,215 +640,6 @@ export const processConversationProjectsTick = <R = never>(deps: {
         }
       }
     }
-  });
-
-const NON_RETRYABLE_PROVIDER_FAILURE_PREFIXES = new Set([
-  "ProviderFailure:ProviderUnavailable",
-  "ProviderFailure:AuthenticationFailed",
-  "ProviderFailure:AuthorizationFailed",
-  "ProviderFailure:QuotaExceeded",
-  "ProviderFailure:RequestRejected",
-  "ProviderFailure:ContextLimitExceeded",
-]);
-
-const isAutoRetryableOrphanSettlement = (
-  settlement: ExecutionSettlement | undefined,
-): boolean => {
-  if (settlement === undefined) return true;
-  if (settlement._tag === "OutcomeUnknown") return false;
-  if (
-    settlement._tag === "Failed" &&
-    NON_RETRYABLE_PROVIDER_FAILURE_PREFIXES.has(settlement.failure.reason)
-  ) {
-    return false;
-  }
-  return true;
-};
-
-export const makeOrphanVerificationRecovery = (deps: {
-  readonly sql: SqlClient;
-  readonly tx: TransactionPortService;
-  readonly verifications: VerificationRepositoryService;
-  readonly executions: ExecutionRepositoryService;
-  readonly gateway: CommandGatewayService;
-  readonly clock: ClockService;
-  readonly ids: IdGeneratorService;
-  readonly principal: ProductionDaemonConfig["principal"];
-  readonly sandboxUnavailableFacts?: Option.Option<SandboxProviderUnavailableStoreService>;
-  readonly runtimeDirectory?: string;
-}): Effect.Effect<
-  {
-    readonly cleanedDirectories: ReadonlyArray<string>;
-    readonly retriedVerificationIds: ReadonlyArray<string>;
-    readonly escalatedVerificationIds: ReadonlyArray<string>;
-  },
-  unknown
-> =>
-  Effect.gen(function* () {
-    const runtimeDirectory =
-      deps.runtimeDirectory ?? resolveVerificationRuntimeDirectory();
-    const openRows = yield* withSerializedSqliteRead(
-      deps.sql,
-      deps.sql.unsafe<{
-        readonly verification_id: string;
-        readonly project_id: string;
-      }>(
-        "SELECT verification_id, project_id FROM verifications WHERE state = 'Open' ORDER BY created_at, verification_id",
-      ),
-    );
-    const activeVerificationIds = new Set<string>();
-    const retriedVerificationIds: string[] = [];
-    const escalatedVerificationIds: string[] = [];
-    const unavailableWorkspaceCache = new Map<string, Set<string>>();
-
-    for (const row of openRows) {
-      const verification = yield* deps.tx.transact(
-        deps.verifications.findById(row.verification_id as VerificationId),
-      );
-      if (Option.isNone(verification)) continue;
-      const v = verification.value;
-      const boundIds = v.verificationExecutionIds;
-      if (boundIds.length === 0) {
-        activeVerificationIds.add(String(v.verificationId));
-        continue;
-      }
-      let hasActiveExecution = false;
-      let hasNonRetryableSettlement = false;
-      const settledIds: ExecutionId[] = [];
-      for (const executionId of boundIds) {
-        const execution = yield* deps.tx.transact(
-          deps.executions.findById(executionId),
-        );
-        if (
-          Option.isNone(execution) ||
-          execution.value.state.status === "Active"
-        ) {
-          hasActiveExecution = true;
-        } else {
-          settledIds.push(executionId);
-          if (
-            !isAutoRetryableOrphanSettlement(execution.value.state.settlement)
-          ) {
-            hasNonRetryableSettlement = true;
-          }
-        }
-      }
-      if (hasActiveExecution) {
-        activeVerificationIds.add(String(v.verificationId));
-        continue;
-      }
-      const ownerWorkspaceId = v.ownerWorkspaceId;
-      if (ownerWorkspaceId === undefined || settledIds.length === 0) {
-        continue;
-      }
-      const sandboxFactsOption = deps.sandboxUnavailableFacts ?? Option.none();
-      let sandboxUnavailable = false;
-      if (Option.isSome(sandboxFactsOption)) {
-        let workspaceSet = unavailableWorkspaceCache.get(row.project_id);
-        if (workspaceSet === undefined) {
-          const facts = yield* deps.tx.transact(
-            sandboxFactsOption.value.list(row.project_id as ProjectId),
-          );
-          workspaceSet = new Set(facts.map((fact) => String(fact.workspaceId)));
-          unavailableWorkspaceCache.set(row.project_id, workspaceSet);
-        }
-        sandboxUnavailable = workspaceSet.has(String(ownerWorkspaceId));
-      }
-      if (hasNonRetryableSettlement || sandboxUnavailable) {
-        escalatedVerificationIds.push(String(v.verificationId));
-        continue;
-      }
-      const workVerifications = yield* deps.tx.transact(
-        deps.verifications.listByWork(v.workId),
-      );
-      const priorRetries = workVerifications.filter(
-        (candidate) =>
-          candidate.targetWorkRevision === v.targetWorkRevision &&
-          candidate.verificationId !== v.verificationId &&
-          (candidate.state === undefined ||
-            (candidate.state.status === "Concluded" &&
-              candidate.state.conclusionReason === "Orphaned")),
-      ).length;
-      if (!shouldAutoRetryOrphanedVerification(priorRetries)) {
-        escalatedVerificationIds.push(String(v.verificationId));
-        continue;
-      }
-      void deps.ids;
-      const commandId =
-        `cmd_${newUuid7("orphan-retry-command", String(v.verificationId))}` as CommandId;
-      const successorVerificationId =
-        `ver_${newUuid7("orphan-retry-verification", String(v.verificationId))}` as VerificationId;
-      const verifierExecutionId =
-        `exe_${newUuid7("orphan-retry-execution", String(v.verificationId))}` as ExecutionId;
-      const now = yield* deps.clock.now();
-      const payload = {
-        workId: v.workId,
-        verificationId: v.verificationId,
-        expectedWorkRevision: v.targetWorkRevision,
-        summaryContent:
-          "Automatic recovery retry after orphaned verifier execution.",
-        successorVerificationId,
-        verifierExecutionId,
-      };
-      const projectId = row.project_id as ProjectId;
-      const actor = String(deps.principal) as Actor;
-      const sortedSettledIds = settledIds.toSorted();
-      const outcome = yield* deps.gateway
-        .execute(
-          {
-            commandType: "RetryVerification",
-            commandId,
-            projectId,
-            actor,
-            issuedAt: now,
-            payload,
-          },
-          {
-            _tag: "System",
-            principal: deps.principal,
-            causationRef: `orphan-verification-recovery:${v.verificationId}`,
-          },
-          {
-            _tag: "RetryVerificationAuthority",
-            principal: deps.principal,
-            commandId,
-            semanticRequestFingerprint: semanticRequestFingerprint({
-              commandType: "RetryVerification",
-              projectId,
-              actor,
-              schemaVersion: "1",
-              payload,
-            }),
-            projectId,
-            targetWorkspaceId: ownerWorkspaceId,
-            currentOwnerId: ownerWorkspaceId,
-            workId: v.workId,
-            expectedWorkRevision: v.targetWorkRevision,
-            verificationId: v.verificationId,
-            settledVerifierExecutionIds: sortedSettledIds,
-          },
-        )
-        .pipe(Effect.result);
-      if (
-        outcome._tag === "Success" &&
-        outcome.success.resolution._tag === "Committed"
-      ) {
-        retriedVerificationIds.push(String(v.verificationId));
-        activeVerificationIds.add(String(successorVerificationId));
-      }
-    }
-
-    const cleanedDirectories = yield* Effect.sync(() =>
-      cleanupOrphanVerificationDirectories(
-        runtimeDirectory,
-        activeVerificationIds,
-      ),
-    );
-    return {
-      cleanedDirectories,
-      retriedVerificationIds,
-      escalatedVerificationIds,
-    };
   });
 
 export type VerificationDeps = VerificationConsumerDependencies<never>;

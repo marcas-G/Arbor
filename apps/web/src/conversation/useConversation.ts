@@ -25,6 +25,9 @@ export interface ConversationMessage {
   readonly senderKind?: HumanConversationSenderKind | undefined;
   readonly senderLabel?: string | undefined;
   readonly trace?: ConversationTurnTrace;
+  readonly verificationId?: string | undefined;
+  readonly verificationVerdict?: "Pass" | "Fail" | "Unknown" | undefined;
+  readonly verificationReworkCount?: number | undefined;
 }
 
 const toMessage = (
@@ -63,6 +66,15 @@ const toMessage = (
       role: "assistant",
       ...(entry.messageId === undefined ? {} : { messageId: entry.messageId }),
       ...(entry.trace === undefined ? {} : { trace: entry.trace }),
+      ...(entry.verificationId === undefined
+        ? {}
+        : { verificationId: entry.verificationId }),
+      ...(entry.verificationVerdict === undefined
+        ? {}
+        : { verificationVerdict: entry.verificationVerdict }),
+      ...(entry.verificationReworkCount === undefined
+        ? {}
+        : { verificationReworkCount: entry.verificationReworkCount }),
       body: entry.body,
       occurredAt: entry.occurredAt,
     };

@@ -265,22 +265,27 @@ const concludeVerificationResultV2: Validator = (value) => {
       summaryRef: (ref) => typeof ref === "string" && ref.length > 0,
       wakeSignals: arrayOf(concludeVerificationWakeSignal),
       channel1Release: (release) =>
+        release === null ||
         objectWith(release, {
           workId: id("WorkId"),
           targetWorkRevision: workRevision,
         }),
       missionSnapshot: (snapshot) =>
-        objectWith(snapshot, {
-          goal: stringValue,
-          criteria: arrayOf((criterion) =>
-            objectWith(criterion, {
-              criterionId: stringValue,
-              requirement: stringValue,
-              required: booleanValue,
-            }),
-          ),
-          riskRequirements: arrayOf(stringValue),
-        }),
+        objectWith(
+          snapshot,
+          {
+            goal: stringValue,
+            criteria: arrayOf((criterion) =>
+              objectWith(criterion, {
+                criterionId: stringValue,
+                requirement: stringValue,
+                required: booleanValue,
+              }),
+            ),
+            riskRequirements: arrayOf(stringValue),
+          },
+          { preflightCommands: arrayOf(stringValue) },
+        ),
       criteriaResults: arrayOf((result) =>
         objectWith(result, {
           criterionId: stringValue,
@@ -341,7 +346,8 @@ export type ReceiptCommandType =
   | "UpdateResourceBoundary"
   | "AuthorizeWorkspaceSandbox"
   | "BindWorkspaceSandboxPolicy"
-  | "RevokeWorkspaceSandboxAuthorization";
+  | "RevokeWorkspaceSandboxAuthorization"
+  | "StartWorkspaceVerification";
 export type ReceiptSchemaVersion = "1" | "2";
 export type ResultDecoderRegistry = Readonly<
   Record<
@@ -725,6 +731,21 @@ export const resultDecoders: ResultDecoderRegistry = {
         state: conversationResponseState,
         revision: nonNegativeInteger,
       }),
+  },
+  StartWorkspaceVerification: {
+    "1": (value) =>
+      objectWith(
+        value,
+        {
+          verificationId: id("VerificationId"),
+          ownerWorkspaceId: id("WorkspaceId"),
+          triggerKind: oneOf("DeliveryGate", "HumanManual"),
+          verificationTier: oneOf("Fast", "Standard"),
+          state: oneOf("Open", "ReusedPass"),
+          verifierExecutionId: id("ExecutionId"),
+        },
+        { reusedVerificationId: id("VerificationId") },
+      ),
   },
   ...workspaceModeResultDecoders,
 };

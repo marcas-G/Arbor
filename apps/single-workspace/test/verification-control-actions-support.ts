@@ -432,7 +432,7 @@ export const setup = (
     waits: {
       findByWork: () =>
         Effect.succeed(
-          waitPresent
+          waitPresent && verification.workId !== null
             ? Option.some({
                 workId: verification.workId,
                 waitSpec: {

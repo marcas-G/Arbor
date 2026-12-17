@@ -158,9 +158,27 @@ const strictVerificationConcludedV2 = (value: unknown): boolean => {
   ) {
     return false;
   }
+  const missionSnapshot = value.missionSnapshot;
+  const missionKeys = isRecord(missionSnapshot)
+    ? Object.keys(missionSnapshot)
+    : [];
+  const validMissionKeys =
+    isRecord(missionSnapshot) &&
+    Object.hasOwn(missionSnapshot, "goal") &&
+    Object.hasOwn(missionSnapshot, "criteria") &&
+    Object.hasOwn(missionSnapshot, "riskRequirements") &&
+    missionKeys.every(
+      (key) =>
+        key === "goal" ||
+        key === "criteria" ||
+        key === "riskRequirements" ||
+        key === "preflightCommands",
+    ) &&
+    (missionSnapshot.preflightCommands === undefined ||
+      stringArray(missionSnapshot.preflightCommands));
   if (
     typeof value.verificationId !== "string" ||
-    typeof value.workId !== "string" ||
+    (value.workId !== null && typeof value.workId !== "string") ||
     !Number.isSafeInteger(value.targetWorkRevision) ||
     (value.verdict !== "Pass" &&
       value.verdict !== "Fail" &&
@@ -169,22 +187,17 @@ const strictVerificationConcludedV2 = (value: unknown): boolean => {
       value.conclusionReason !== "Orphaned") ||
     !stringArray(value.evidenceRefs) ||
     typeof value.summaryRef !== "string" ||
-    !isRecord(value.missionSnapshot) ||
-    !hasExactKeys(value.missionSnapshot, [
-      "goal",
-      "criteria",
-      "riskRequirements",
-    ]) ||
-    typeof value.missionSnapshot.goal !== "string" ||
-    !stringArray(value.missionSnapshot.riskRequirements) ||
-    !Array.isArray(value.missionSnapshot.criteria) ||
+    !validMissionKeys ||
+    typeof missionSnapshot.goal !== "string" ||
+    !stringArray(missionSnapshot.riskRequirements) ||
+    !Array.isArray(missionSnapshot.criteria) ||
     !Array.isArray(value.criteriaResults) ||
     (value.snapshotStatus !== "Available" &&
       value.snapshotStatus !== "NotApplicableOrphaned")
   ) {
     return false;
   }
-  const missionCriteria = value.missionSnapshot.criteria;
+  const missionCriteria = missionSnapshot.criteria;
   const resultCriteria = value.criteriaResults;
   const conclusionEvidenceRefs = value.evidenceRefs as ReadonlyArray<string>;
   const missionIds = new Set<string>();

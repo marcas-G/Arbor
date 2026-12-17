@@ -105,13 +105,11 @@ export const startWebTransport = async (
   const lastWatermark = { value: 0 };
   const sseResponses = new Set<ServerResponse>();
   const sessionCookieStore = makeSessionCookieStore();
-  const workspaceVerifyCache = config.workspaceVerifyCache ?? new Map();
   const runtimeConfig: WebTransportConfig = {
     ...config,
     sseResponses,
     invalidationFanout: fanout,
     sessionCookieStore,
-    workspaceVerifyCache,
   };
 
   const server = createServer((request, response) => {

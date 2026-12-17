@@ -264,7 +264,8 @@ export const makeFallibleRepositoryInputsLoader = (
                   },
                 }
               : {}),
-            ...(Option.isSome(verification)
+            ...(Option.isSome(verification) &&
+            verification.value.workId !== null
               ? {
                   retryVerification: {
                     verificationId: verification.value.verificationId,

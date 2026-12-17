@@ -33,7 +33,8 @@ export const COMMAND_RECEIPT_DECODER_DESCRIPTORS: ReadonlyArray<CommandReceiptDe
           commandType === "UpdateResourceBoundary" ||
           commandType === "AuthorizeWorkspaceSandbox" ||
           commandType === "BindWorkspaceSandboxPolicy" ||
-          commandType === "RevokeWorkspaceSandboxAuthorization"
+          commandType === "RevokeWorkspaceSandboxAuthorization" ||
+          commandType === "StartWorkspaceVerification"
             ? ("Internal" as const)
             : ("External" as const),
         required: ![
@@ -41,6 +42,7 @@ export const COMMAND_RECEIPT_DECODER_DESCRIPTORS: ReadonlyArray<CommandReceiptDe
           "AuthorizeWorkspaceSandbox",
           "RevokeWorkspaceSandboxAuthorization",
           "BindWorkspaceSandboxPolicy",
+          "StartWorkspaceVerification",
         ].includes(commandType),
       })),
     ),

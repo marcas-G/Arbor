@@ -4,8 +4,11 @@ import type {
   ExecutionId,
   Verification,
   VerificationId,
+  VerificationTier,
+  VerificationTriggerKind,
   VerificationVerdict,
   WorkId,
+  WorkspaceId,
 } from "@arbor/domain";
 import { aggregateVerdict, EvidenceId, parse } from "@arbor/domain";
 import {
@@ -23,7 +26,7 @@ import { repositoryFailure } from "./repository-error.js";
 
 interface VerificationRow {
   readonly verification_id: string;
-  readonly work_id: string;
+  readonly work_id: string | null;
   readonly target_work_revision: number;
   readonly owner_workspace_id: string;
   readonly mission_snapshot: string;
@@ -38,6 +41,12 @@ interface VerificationRow {
   readonly summary_ref?: string | null;
   readonly criteria_results?: string | null;
   readonly snapshot_status?: string;
+  readonly trigger_kind?: string;
+  readonly verification_tier?: string;
+  readonly source_execution_id?: string | null;
+  readonly changeset_digest?: string | null;
+  readonly created_at?: string;
+  readonly updated_at?: string;
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -53,12 +62,27 @@ const hasExactKeys = (
 
 const decodeMission = (raw: string, requireValidMission: boolean) => {
   const value: unknown = JSON.parse(raw);
+  const validKeys =
+    isRecord(value) &&
+    Object.hasOwn(value, "goal") &&
+    Object.hasOwn(value, "criteria") &&
+    Object.hasOwn(value, "riskRequirements") &&
+    Object.keys(value).every(
+      (key) =>
+        key === "goal" ||
+        key === "criteria" ||
+        key === "riskRequirements" ||
+        key === "preflightCommands",
+    );
   if (
-    !hasExactKeys(value, ["goal", "criteria", "riskRequirements"]) ||
+    !validKeys ||
     typeof value.goal !== "string" ||
     !Array.isArray(value.criteria) ||
     !Array.isArray(value.riskRequirements) ||
     !value.riskRequirements.every((item) => typeof item === "string") ||
+    (value.preflightCommands !== undefined &&
+      (!Array.isArray(value.preflightCommands) ||
+        !value.preflightCommands.every((item) => typeof item === "string"))) ||
     !value.criteria.every(
       (criterion) =>
         hasExactKeys(criterion, ["criterionId", "requirement", "required"]) &&
@@ -193,6 +217,22 @@ const toVerification = (row: VerificationRow): Verification => {
     evidenceRefs: [],
     verificationExecutionIds: JSON.parse(row.verification_execution_ids),
     summaryRef: row.summary_ref ?? null,
+    ...(row.trigger_kind !== undefined
+      ? { triggerKind: row.trigger_kind as VerificationTriggerKind }
+      : {}),
+    ...(row.verification_tier !== undefined
+      ? { verificationTier: row.verification_tier as VerificationTier }
+      : {}),
+    ...(row.source_execution_id !== undefined
+      ? {
+          sourceExecutionId: row.source_execution_id as ExecutionId | null,
+        }
+      : {}),
+    ...(row.changeset_digest !== undefined
+      ? { changesetDigest: row.changeset_digest }
+      : {}),
+    ...(row.created_at !== undefined ? { createdAt: row.created_at } : {}),
+    ...(row.updated_at !== undefined ? { updatedAt: row.updated_at } : {}),
     state:
       row.state === "Open"
         ? { status: "Open" }
@@ -229,25 +269,52 @@ export const VerificationRepositoryLive: Layer.Layer<
         Effect.gen(function* () {
           yield* TransactionScope;
           const now = new Date().toISOString();
+          const columns = yield* run(
+            getCachedTableColumns(sql, "verifications"),
+          );
+          const supportsUnifiedV61 = columns.has("trigger_kind");
           yield* run(
             sql.unsafe(
-              "INSERT INTO verifications (verification_id, project_id, work_id, target_work_revision, owner_workspace_id, mission_snapshot, target_deliverables, target_artifact_versions, target_environment_revision, environment_snapshot_ref, verification_execution_ids, state, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-              [
-                verification.verificationId,
-                projectId,
-                verification.workId,
-                verification.targetWorkRevision,
-                ownerWorkspaceId,
-                JSON.stringify(verification.missionSnapshot),
-                JSON.stringify(verification.targetDeliverables),
-                JSON.stringify(verification.targetArtifactVersions),
-                verification.targetEnvironmentRevision,
-                verification.environmentSnapshotRef,
-                JSON.stringify(verification.verificationExecutionIds),
-                "Open",
-                now,
-                now,
-              ],
+              supportsUnifiedV61
+                ? "INSERT INTO verifications (verification_id, project_id, work_id, target_work_revision, owner_workspace_id, mission_snapshot, target_deliverables, target_artifact_versions, target_environment_revision, environment_snapshot_ref, verification_execution_ids, state, created_at, updated_at, trigger_kind, verification_tier, source_execution_id, changeset_digest) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
+                : "INSERT INTO verifications (verification_id, project_id, work_id, target_work_revision, owner_workspace_id, mission_snapshot, target_deliverables, target_artifact_versions, target_environment_revision, environment_snapshot_ref, verification_execution_ids, state, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+              supportsUnifiedV61
+                ? [
+                    verification.verificationId,
+                    projectId,
+                    verification.workId,
+                    verification.targetWorkRevision,
+                    ownerWorkspaceId,
+                    JSON.stringify(verification.missionSnapshot),
+                    JSON.stringify(verification.targetDeliverables),
+                    JSON.stringify(verification.targetArtifactVersions),
+                    verification.targetEnvironmentRevision,
+                    verification.environmentSnapshotRef,
+                    JSON.stringify(verification.verificationExecutionIds),
+                    "Open",
+                    now,
+                    now,
+                    verification.triggerKind ?? "WorkCompletion",
+                    verification.verificationTier ?? "Standard",
+                    verification.sourceExecutionId ?? null,
+                    verification.changesetDigest ?? null,
+                  ]
+                : [
+                    verification.verificationId,
+                    projectId,
+                    verification.workId,
+                    verification.targetWorkRevision,
+                    ownerWorkspaceId,
+                    JSON.stringify(verification.missionSnapshot),
+                    JSON.stringify(verification.targetDeliverables),
+                    JSON.stringify(verification.targetArtifactVersions),
+                    verification.targetEnvironmentRevision,
+                    verification.environmentSnapshotRef,
+                    JSON.stringify(verification.verificationExecutionIds),
+                    "Open",
+                    now,
+                    now,
+                  ],
             ),
           );
         }),
@@ -307,6 +374,53 @@ export const VerificationRepositoryLive: Layer.Layer<
             sql.unsafe<VerificationRow>(
               `SELECT ${VERIFICATION_COLUMNS} FROM verifications WHERE work_id = ? ORDER BY target_work_revision, verification_id`,
               [workId],
+            ),
+          );
+          return rows.map((row) => toVerification(row as VerificationRow));
+        }),
+      findOpenByWorkspace: (ownerWorkspaceId: WorkspaceId) =>
+        Effect.gen(function* () {
+          yield* TransactionScope;
+          const rows = yield* run(
+            sql.unsafe<VerificationRow>(
+              `SELECT ${VERIFICATION_COLUMNS} FROM verifications WHERE owner_workspace_id = ? AND work_id IS NULL AND state = 'Open' ORDER BY created_at DESC, verification_id DESC LIMIT 1`,
+              [ownerWorkspaceId],
+            ),
+          );
+          return rows.length > 0
+            ? Option.some(toVerification(rows[0] as VerificationRow))
+            : Option.none();
+        }),
+      findLatestPassedByWorkspaceAndDigest: (
+        ownerWorkspaceId: WorkspaceId,
+        changesetDigest: string,
+      ) =>
+        Effect.gen(function* () {
+          yield* TransactionScope;
+          const columns = yield* run(
+            getCachedTableColumns(sql, "verifications"),
+          );
+          if (!columns.has("changeset_digest")) {
+            return Option.none();
+          }
+          const rows = yield* run(
+            sql.unsafe<VerificationRow>(
+              `SELECT ${VERIFICATION_COLUMNS} FROM verifications WHERE owner_workspace_id = ? AND changeset_digest = ? AND state = 'Concluded' AND verdict = 'Pass' ORDER BY updated_at DESC, verification_id DESC LIMIT 1`,
+              [ownerWorkspaceId, changesetDigest],
+            ),
+          );
+          return rows.length > 0
+            ? Option.some(toVerification(rows[0] as VerificationRow))
+            : Option.none();
+        }),
+      listByWorkspace: (ownerWorkspaceId: WorkspaceId, limit = 20) =>
+        Effect.gen(function* () {
+          yield* TransactionScope;
+          const safeLimit = Math.max(1, Math.min(100, Math.floor(limit)));
+          const rows = yield* run(
+            sql.unsafe<VerificationRow>(
+              `SELECT ${VERIFICATION_COLUMNS} FROM verifications WHERE owner_workspace_id = ? ORDER BY created_at DESC, verification_id DESC LIMIT ?`,
+              [ownerWorkspaceId, safeLimit],
             ),
           );
           return rows.map((row) => toVerification(row as VerificationRow));

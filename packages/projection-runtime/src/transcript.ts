@@ -34,6 +34,9 @@ export type ConversationResponseStatusView =
       readonly revision: number;
       readonly executionId: string;
       readonly attemptNo: number;
+      readonly verifying?: boolean;
+      readonly verificationId?: string;
+      readonly verificationReworkCount?: number;
     }
   | {
       readonly state: "RetryScheduled";
@@ -53,6 +56,9 @@ export type ConversationResponseStatusView =
       readonly state: "Answered";
       readonly revision: number;
       readonly executionId: string;
+      readonly verificationId?: string;
+      readonly verificationVerdict?: "Pass" | "Fail" | "Unknown";
+      readonly verificationReworkCount?: number;
     }
   | {
       readonly state: "Cancelled";
@@ -128,6 +134,9 @@ export type ConversationTurnView =
       readonly occurredAt: string;
       readonly messageId?: string;
       readonly trace?: ConversationTurnTraceView;
+      readonly verificationId?: string;
+      readonly verificationVerdict?: "Pass" | "Fail" | "Unknown";
+      readonly verificationReworkCount?: number;
     };
 
 /** Mirrors the frozen TranscriptEntry core (P10 `05` §1) extended by P14 `03`:

@@ -234,7 +234,7 @@ export const DeadlockAttentionRequested = Schema.TaggedStruct(
 export const MessageSent = Schema.TaggedStruct("MessageSent", {});
 export const VerificationStarted = Schema.TaggedStruct("VerificationStarted", {
   verificationId: Schema.String,
-  workId: Schema.String,
+  workId: Schema.NullOr(Schema.String),
   targetWorkRevision: Schema.Number,
   missionDigest: Schema.String,
 });
@@ -242,7 +242,7 @@ export const VerificationConcluded = Schema.TaggedStruct(
   "VerificationConcluded",
   {
     verificationId: Schema.String,
-    workId: Schema.String,
+    workId: Schema.NullOr(Schema.String),
     targetWorkRevision: Schema.Number,
     verdict: Schema.String,
     conclusionReason: Schema.String,
@@ -259,6 +259,7 @@ export const VerificationConcluded = Schema.TaggedStruct(
           }),
         ),
         riskRequirements: Schema.Array(Schema.String),
+        preflightCommands: Schema.optional(Schema.Array(Schema.String)),
       }),
     ),
     criteriaResults: Schema.optional(
