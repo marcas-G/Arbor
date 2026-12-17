@@ -6,6 +6,7 @@ export type {
   ProviderTurnId,
   SessionId,
 } from "@arbor/domain";
+export * from "./provider/admission.js";
 export * from "./provider/model-context.js";
 export * from "./provider/portable-request.js";
 export * from "./provider/protocol.js";

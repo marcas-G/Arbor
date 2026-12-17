@@ -290,6 +290,10 @@ export const runSummaryCompaction = (
           outputContractRef: "compaction-result-v1",
           manifestJson: JSON.stringify(manifest),
           request,
+          admissionHint: {
+            lane: "interactive",
+            fairKey: String(input.execution.workspaceId),
+          },
         }),
         {
           onFailure: (cause) => ({ ok: false as const, cause }),
@@ -455,6 +459,10 @@ export const runNativeCompaction = (
           manifestJson:
             input.nativeRecovery?.manifestJson ?? JSON.stringify(manifest),
           request,
+          admissionHint: {
+            lane: "interactive",
+            fairKey: String(input.execution.workspaceId),
+          },
         }),
         {
           onFailure: (cause) => ({ ok: false as const, cause }),

@@ -1,4 +1,5 @@
 import type { ResolvedModelBinding } from "@arbor/ports";
+import { isLoopbackEndpointUrl } from "@arbor/provider-runtime";
 import { Layer } from "effect";
 import {
   makeSemanticCpuExecutorBridgeLayer,
@@ -16,6 +17,7 @@ export interface BuildSemanticCpuLayersInput {
   readonly deploymentBinding: ResolvedModelBinding | undefined;
   readonly keylessLoopback: boolean | undefined;
   readonly provider: Layer.Layer<never, unknown, never>;
+  readonly providerAdmission: Layer.Layer<never, unknown, never>;
   readonly providerRuntime: Layer.Layer<never, unknown, never>;
   readonly secretStore: Layer.Layer<never, unknown, never>;
   readonly capability: Layer.Layer<never, unknown, never>;
@@ -66,14 +68,36 @@ export const buildSemanticCpuRuntimeLayers = (
       roleModelResolver,
     ),
   );
+  const resolveAdmissionTarget = () => {
+    const isUnconfigured =
+      input.config.providerHotReload?.isUnconfigured?.() === true;
+    const live = isUnconfigured
+      ? undefined
+      : input.config.providerHotReload?.getActiveSelection?.();
+    const activeBinding = isUnconfigured
+      ? undefined
+      : (live?.deploymentBinding ?? input.deploymentBinding);
+    return {
+      deploymentKey:
+        activeBinding?.deployment.deploymentId ??
+        live?.deploymentFingerprint ??
+        activeBinding?.deployment.modelRef,
+      isLocalEndpoint: isLoopbackEndpointUrl(
+        activeBinding?.deployment.endpoint,
+      ),
+    };
+  };
+
   const dreamingService = provideMemo(
     makeWorkspaceDreamingServiceLayer({
       readPolicy: () => dreamingSettings.read(),
       savePolicy: (next) => dreamingSettings.save(next),
       resolveSecretRef,
+      resolveAdmissionTarget,
     }),
     Layer.mergeAll(
       input.provider as never,
+      input.providerAdmission as never,
       input.providerRuntime as never,
       input.secretStore as never,
       input.capability as never,

@@ -61,6 +61,7 @@ import {
   type ProjectRepository,
   type ProjectResourceProfilePort,
   type ProjectResourceProfilePortService,
+  type ProviderAdmission,
   type ProviderExecutionPolicyOverrides,
   type ProviderPort,
   type ProviderPortService,
@@ -398,7 +399,8 @@ export type SingleWorkspaceServices =
   | SemanticCpuWarmRegistry
   | SemanticCpuExecutorBridge
   | SemanticCpuRoleModelResolver
-  | McpToolBridgeService;
+  | McpToolBridgeService
+  | ProviderAdmission;
 
 export interface RuntimeLayerInjectionOptions {
   readonly providerLayer?: Layer.Layer<ProviderPort>;

@@ -12,21 +12,12 @@ import type {
   ProviderFailureTaxonomyVersion,
 } from "../errors.js";
 import type { TransactionOperationalFailure } from "../session.js";
+import type { ProviderAdmissionHint } from "./admission.js";
+import type { ProviderCancellationSignal } from "./cancellation.js";
 import type { PortableModelRequest } from "./portable-request.js";
 import type { SecretMaterial, SecretRef, SecretStoreError } from "./secrets.js";
 
-/** Structural form of the standard Web AbortSignal contract. Keeping the
- * provider port independent of DOM/Node types still lets adapters pass the
- * signal unchanged to fetch and stream readers. */
-export interface ProviderCancellationSignal {
-  readonly aborted: boolean;
-  addEventListener(
-    type: "abort",
-    listener: () => void,
-    options?: { readonly once?: boolean },
-  ): void;
-  removeEventListener(type: "abort", listener: () => void): void;
-}
+export type { ProviderCancellationSignal } from "./cancellation.js";
 
 export interface ProviderExecutionContext {
   readonly providerTurnId: ProviderTurnId;
@@ -243,6 +234,8 @@ export interface ProviderRunInput {
   readonly cancellationSignal?: ProviderCancellationSignal;
   readonly executionPolicyOverrides?: ProviderExecutionPolicyOverrides;
   readonly recovery?: ProviderTurnResumeInput;
+  /** Optional adaptive concurrency & priority scheduling hint for ProviderAdmission. */
+  readonly admissionHint?: ProviderAdmissionHint | undefined;
   /** Process-local observation of provider events while an attempt is live.
    * Observers are presentation-only and cannot affect provider success. */
   readonly onProgress?: ((event: ProviderRuntimeProgress) => void) | undefined;
