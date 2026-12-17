@@ -1,24 +1,24 @@
 {
   "status": "ACCEPTED_AND_APPLIED",
-  "version": "3.0",
-  "decisionRecord": "docs/decisions/2026-12-16-arbor-v3-dual-llm-semantic-cpu-and-memory.md",
-  "decisionSha256": "a71ea62bad97e4be12716c227f591d959f5d36e7c8470d87384635b93fd445b9",
+  "version": "3.1",
+  "decisionRecord": "docs/decisions/2026-12-17-arbor-v3-1-long-horizon-autonomy-and-unified-verification.md",
+  "decisionSha256": "5451ee24dcfff28b49a06b7fd3ff93585b58ab782e01e573805a105b1d0ba508",
   "files": [
     {
       "path": "docs/design/00-problem-goals.md",
-      "sha256": "d97670760e75ca757d0b795f9f56a7387d78927321b2d8fdfd9ebd448118f368"
+      "sha256": "3250fb7bec84e35d94b615fedff97db7420435191698af22972bb14cd9712e2c"
     },
     {
       "path": "docs/design/01-scenarios.md",
-      "sha256": "c0da85453b9c9cefb9b1da09efb4ff7cfd95cc32abecb31e49ed9f094f2d1a54"
+      "sha256": "9cbf6094a0eabbfbbf13b8193dfac1756495a954c5b017dc0547cebc1aa1cd69"
     },
     {
       "path": "docs/design/02-system-design.md",
-      "sha256": "2c4d53de80a618821be2d8f009485a186a519987c81e4047ad7d8afde4e5c163"
+      "sha256": "0df8c8353ed3d9902b8aec7379cc96475617d195dab1e66317453c8ce3e3228e"
     },
     {
       "path": "docs/design/03-detailed-implementation-design.md",
-      "sha256": "1b02779c29baa8562e2ce7b2a1bcff654ef768dc8cca14f0b25326cec5ab3f6f"
+      "sha256": "1ea63deb0e796f0ee7ab8933e103b473b5a9e62e3f41ff8e54bd259c28370982"
     },
     {
       "path": "docs/design/implementation/00-naming-conventions.md",
@@ -34,31 +34,31 @@
     },
     {
       "path": "docs/design/implementation/domains/02-work-verification-acceptance.md",
-      "sha256": "61d55a132bcfe0eaddedc46b6fe5b79b56492639317af4f9f26e94375b79e0d3"
+      "sha256": "f52dafecece259e5822e727dc80780da44204ab444ef2e23fc42c24d23335ffb"
     },
     {
       "path": "docs/design/implementation/domains/03-permissions-sandbox-network.md",
-      "sha256": "2038ec33e0c3a59677d00071ccf3521de78a77d0532363b1605a04e9d9b17a0f"
+      "sha256": "08018d4eaef28ac08d1946b173bd43be61ffafd6a59ee7e88ab799d1373c93f2"
     },
     {
       "path": "docs/design/implementation/domains/04-conversation-context-runtime.md",
-      "sha256": "d1241dab6877d9b4c976555e75cef434f7c624019976817dd9f76babceb17ac2"
+      "sha256": "73a48cef272bb7e9b671dbe5f2efa2c0c2ef9bc70d1b9dddd25cfdef5dd4443c"
     },
     {
       "path": "docs/design/implementation/domains/05-tools-and-providers.md",
-      "sha256": "543639aa47efe4dc5039a8dd0821f5a5f3af5a983f9ef1638e0a425434e42361"
+      "sha256": "94b60b7a56e411a364251dec44453faf5270e390564c4b4784f83be1ed349308"
     },
     {
       "path": "docs/design/implementation/domains/06-persistence-recovery-ops.md",
-      "sha256": "f34c961fc4186f91dce4e878fe80e8ab98729beb7817acb52557e79f05e10d39"
+      "sha256": "54b52851442d554f6f6df867f26ff54e3707f3d246d0c6d99720b02fce5a74f7"
     },
     {
       "path": "docs/design/implementation/domains/07-transport-and-web-surface.md",
-      "sha256": "c571c6883a743e1342c10d479478bb1897b37946f13c2818d587ab75b4949969"
+      "sha256": "fd5233a57e5bc657dd88abda9020443870911c02d4f7e6bc356686573d81784e"
     },
     {
       "path": "docs/design/implementation/domains/08-inter-workspace-protocol.md",
-      "sha256": "cc02be10f1bb123fcbe896b7f552fef4197aed4eb83eacbb4155f6a876d4cd05"
+      "sha256": "efcf9e2f555129a612fcab2d76c9a24af07e4609a6e3db98555f77ec7a6ab64d"
     }
   ]
 }

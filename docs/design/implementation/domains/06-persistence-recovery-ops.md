@@ -1,32 +1,24 @@
-# Domain Contract 06 — Single-Node SQLite Schema 60, Two-Phase Recovery & Release Ops
+# Domain Contract 06 — Single-Node SQLite Schema 61, Two-Phase Recovery & Release Ops
 
-**Version:** 3.0
+**Version:** 3.1
 **Owner:** `03-detailed-implementation-design.md` §5.1, §7
 **Replaces historical fragments:** `P1/03..06`, `P2/03..06`, `P4/06..07`, `P9/01..07`, `P12/03..06`, `P12/08`, `P12/14`
 
 ---
 
-## 1. Single-Node SQLite Schema 60 & Unified Runtime Context
+## 1. Single-Node SQLite Schema 61 & Unified Runtime Context
 
 1. **Unified `${ARBOR_DATA_DIR}` Context**:
    - `arbor.db`, `.blobs/`, `workspace-memory/`, `sandbox-authority/`, `workspaces/`, `verification-runs/`, and `backups/` MUST derive from the same explicit runtime context (`0700` directory permissions; `0600` secret/db files). Production never uses `/tmp` for persistent blobs or verification copies, never writes long-term memory into user Git repositories, and never falls back silently to `~/.local/share` when an explicit context is set.
 2. **Single-Writer Permit**:
    - Arbor runs as a single local daemon holding an exclusive writer permit verified via PID + Linux `/proc/<pid>/stat` start-time ticks.
-3. **Public Schema Lineage & Schema 60 Alignment (`arbor_release_lineage`)**:
-   - Schema **59** (`v1.0.0`) is the public upgrade baseline; Arbor `v3.0.0` migrates non-destructively to **Schema 60** (recorded in `arbor_release_lineage`).
-   - All foreign keys strictly target live Schema 59 table and primary key names (`workspaces(workspace_id)`, `executions(execution_id)`, `sessions(session_id)`, `works(work_id)`, `tool_invocations(invocation_id)`, `action_approvals(approval_id)`):
-     - **Existing Table Extensions**:
-       - `workspaces`: adds `current_frontier_epoch INTEGER NOT NULL DEFAULT 0`;
-       - `action_approvals` (reusing existing `consumed_at`): adds `cpu_packet_id TEXT NULL`, `cpu_instruction_index INTEGER NULL`, `args_canonical_sha256 TEXT NULL`, `source_audit_refs_json TEXT NULL`.
-     - **8 New Kernel & Consolidation Tables (all ACID inside Arbor `TransactionPort`)**:
-       1. `cpu_runs`: 1:1 with active Dual-LLM Semantic-CPU `executions(execution_id)`, tracking Planner & WarmMainExecutor session bindings, `frontier_epoch`, `context_epoch_number`, `turn_seq`, `next_packet_seq`, `status` (`RUNNING | SUSPENDED_APPROVAL | SUSPENDED_WAIT_HUMAN | SUSPENDED_WAIT_EXTERNAL | BLOCKED_OUTCOME_UNKNOWN | BLOCKED_ENV_PROVIDER | BLOCKED_BUDGET | COMPLETED | FAILED`), `wait_target_kind`, and `wait_watch_workspaces_json`;
-       2. `cpu_packets`: micro-instruction packet records storing `tool_call_refs_json` (ordered native `tool_use_id` array for exact Scheme-A multi-tool pairing), status (`EXECUTING | SUSPENDED_APPROVAL | BLOCKED_OUTCOME_UNKNOWN | REPORT_COMMITTED`), and committed `report_json`;
-       3. `cpu_instruction_intents`: append-only instruction WAL (`attempt` incremented on `ReExecute` with deterministic `callRef = "${base}:i${idx}:a${attempt}"`, `non_idempotent`, `tool_invocation_id`, `approval_id`, `command_id`, terminal closure statuses);
-       4. `cpu_registers`: `Primary Session`-scoped SSA registers (`t{turn}_p{n}.name` / `t{turn}_irq{seq}.payload`) with `frontier_epoch`, `value_mode` (`INLINE | BLOB_REF`), and audit provenance (`trust_level`, `source_kind`, `external_tainted`, `origin_tag`);
-       5. `cpu_working_notes`: session-frontier `WorkingNotes` (`A5 Soft`, `trust_level = 'UNTRUSTED_DATA'`, `char_count`, `materialized_at_context_epoch`);
-       6. `cpu_blob_pins`: active strong-reference pin table (`WORKING_NOTE | REGISTER_SLOT | IRQ_PAYLOAD | APPROVAL_EVIDENCE`) protecting `.blobs` files from GC until `pinCount === 0` and unreferenced by canonical tables;
-       7. `cpu_irq_queue`: durable priority interrupt queue (`0 | 1 | 2`, `UNIQUE(workspace_id, dedup_key)`, `origin_frontier_epoch`, 4 KiB `.blobs` offload);
-       8. `workspace_dream_runs`: Dreaming consolidation ledger tracking `workspace_id`, `last_covered_seq`, `trigger_kind` (`AUTO | MANUAL`), `status`, `daily_bucket`, and `finished_at` to enforce the 4 mandatory guardrails cleanly across restarts.
+3. **Public Schema Lineage & Schema 61 Alignment (`arbor_release_lineage`)**:
+   - Schema **59** (`v1.0.0`) → **Schema 60** (`v3.0.0`) → **Schema 61** (`v3.1.0`) migrate non-destructively (each recorded in `arbor_release_lineage` with consistent pre-migration backup).
+   - **Schema 60 Foundation** (strictly targeting live Schema 59 table & PK names): `workspaces.current_frontier_epoch`, `action_approvals` packet/audit columns, and the 8 kernel/consolidation tables (`cpu_runs`, `cpu_packets`, `cpu_instruction_intents`, `cpu_registers`, `cpu_working_notes`, `cpu_blob_pins`, `cpu_irq_queue`, `workspace_dream_runs`).
+   - **Schema 61 Long-Horizon Autonomy & Unified Verification Additions**:
+     1. `verifications` table rebuild supporting nullable `work_id TEXT NULL REFERENCES works(work_id)` alongside `trigger_kind TEXT NOT NULL DEFAULT 'WorkCompletion'` (`PlannerVerify | WorkCompletion | HumanManual`), `verification_tier TEXT NOT NULL DEFAULT 'Standard'` (`Fast | Standard`), `source_execution_id TEXT NULL`, `changeset_digest TEXT NULL`, dual partial unique indexes (`idx_verifications_one_open_work` on `(work_id, target_work_revision) WHERE work_id IS NOT NULL AND state = 'Open'` and `idx_verifications_one_open_workspace` on `(owner_workspace_id) WHERE work_id IS NULL AND state = 'Open'`), and content-addressed lookup index `idx_verifications_ws_changeset` on `(owner_workspace_id, changeset_digest, state, verdict)`;
+     2. `cpu_warm_sessions`: keyed by `(workspace_id, frontier_epoch)`, durably persisting `WarmMainExecutor` state (`warm_epoch`, `estimated_tokens`, `messages_json`, `dcache_json`, `paused_approval_json`, monotonic `next_inner_tool_seq`, `updated_at`) so daemon restarts and `Ask`-mode approval pauses never lose warm context or collide on synthetic child `tool_invocations`;
+     3. `conversation_response_jobs` additive columns: `verification_id TEXT NULL`, `verification_verdict TEXT NULL`, `baseline_changeset_digest TEXT NULL`, `unverified_nudge_count INTEGER NOT NULL DEFAULT 0`.
 
 ---
 

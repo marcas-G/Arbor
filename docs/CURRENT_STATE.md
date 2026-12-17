@@ -1,6 +1,6 @@
 # Current State (Factual Snapshot)
 
-Updated: 2026-12-16
+Updated: 2026-12-17
 
 > This document records executable implementation facts and release boundaries on `master`. Historical day-by-day verification logs and pre-`v2.0` phase archives live in Git history (tag `v0.1.0`) and Release Notes. Active defects and roadmap items are tracked in **GitHub Issues** and **GitHub Milestones** (`11` open issues across Milestones M#1–M#3); historical ID mappings are indexed in [`docs/KNOWN_PROBLEMS.md`](KNOWN_PROBLEMS.md).
 
@@ -10,8 +10,8 @@ Updated: 2026-12-16
 
 | Dimension | Current Fact |
 |---|---|
-| Frozen Design Chain | `docs/design/00`–`03` (`v3.0`) and `docs/design/implementation/domains/01..08`, SHA-256 verified by `scripts/governance/check-design-chain.mjs` against `docs/design/v3-baseline-manifest.json` (implementation slices `V3-S1`–`V3-S3` pending after Stage 0 baseline landing) |
-| SQLite Schema | **Schema `59`** (`arbor_release_lineage` `v1.0.0` public baseline; `V58` Workspace permission modes and rule tables, `V59` release lineage and `SealedReadOnly` archive tables) |
+| Frozen Design Chain | `docs/design/00`–`03` (`v3.1`) and `docs/design/implementation/domains/01..08`, SHA-256 verified by `scripts/governance/check-design-chain.mjs` against `docs/design/v3-baseline-manifest.json` (`V3-S1`–`V3-S3` + internal Linux sandbox auto-self-heal landed on `master`; `V3.1-S1`–`V3.1-S3` long-horizon autonomy & unified verification slices pending after Stage 0 baseline landing) |
+| SQLite Schema | **Schema `60`** (`arbor_release_lineage` `v3.0.0`, upgraded non-destructively from `v1.0.0` Schema `59`; Schema `61` planned for `V3.1-S1`) |
 | Public Upgrade Commitment | Automatic migration applies to public releases from `v1.0.0` onward (creating consistent SQLite + `.blobs` pre-migration backups and aborting non-destructively on failure); pre-release development schemas `1–58` are outside public user auto-migration commitments |
 | GitHub Releases | Official **`v1.0.0`** Linux release published (`2026-12-02`) with **11 release assets** (`x64` & `arm64` self-contained `.tar.gz` bundles + `.sha256`, CycloneDX SBOMs + `.sha256`, `install.sh`, `release-manifest.json`, `SHA256SUMS`) and SLSA provenance attestation |
 | Security & Issue Posture | **`0`** open CodeQL alerts, **`0`** open Dependabot alerts, **`0`** Secret Scanning alerts; **`0`** open Design Gaps; **`11`** open GitHub Issues across Milestones M#1–M#3 (`Engineering & Governance Convergence`: 2, `Runtime & Product Hardening`: 6, `Release Qualification & Packaging`: 3) |

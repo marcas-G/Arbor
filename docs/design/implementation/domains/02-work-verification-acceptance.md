@@ -1,6 +1,6 @@
 # Domain Contract 02 — Work Lifecycle, Steering, Verification & Atomic Acceptance
 
-**Version:** 3.0
+**Version:** 3.1
 **Owner:** `03-detailed-implementation-design.md` §2.3–2.4, §3.1, §4.1
 **Replaces historical fragments:** `MAC/02..04`, `P2/05`, `P6/04`, `P8/01..06`
 
@@ -29,9 +29,9 @@
 
 ---
 
-## 3. In-Place Fault Recovery (`RetryWorkExecution`)
+## 3. In-Place Fault Recovery (`RetryWorkExecution`) & Transient Backoff
 
-When an execution halts due to environment/sandbox unavailability or terminal Provider errors (network outage, HTTP 429 exhaustion, quota/credential failure), runtime records a durable `ReadmissionHold` on `(workId, workRevision)` so the scheduler never spins in an infinite retry loop.
+When an execution hits a transient provider/network failure (`RateLimited`, `ProviderUnavailable`, `TransportFailed`, `StreamInterrupted`, or pre-side-effect timeout), `WorkReadmissionGateStore` classifies it as **transient** and routes it through `ProviderDeploymentBreaker` + bounded exponential cooldown auto-retry rather than permanently halting a long-horizon Work. When an execution halts due to environment/sandbox unavailability or terminal Provider errors (auth/authorization/invalid request or exhausted retries), runtime records a durable `ReadmissionHold` on `(workId, workRevision)` so the scheduler never spins in an infinite retry loop.
 
 Once the user repairs the environment or updates model credentials:
 - Submitting **`RetryWorkExecution`** clears the `ReadmissionHold` and admits a fresh `WorkEpisode` **at the exact same `(workId, workRevision)`**;
@@ -39,23 +39,26 @@ Once the user repairs the environment or updates model credentials:
 
 ---
 
-## 4. Tamper-Proof Tiered Verification
+## 4. Unified `verify` Core — Single Authoritative Tamper-Proof Verification Engine
 
-1. **Isolated Verification Copy**:
-   - `StartVerification` copies the target Workspace's admitted files (excluding `.git/worktrees`, build temp sockets, and active child runtime folders) into `${ARBOR_DATA_DIR}/verification-runs/<verificationId>/` (never `/tmp`; preparation errors fail closed with explicit diagnostics and are never swallowed).
-   - Temporary copy is always cleaned up via `Effect.ensuring` when verification concludes, fails, or cancels, while structured verification logs and blobs remain persisted.
-2. **Strict Tool Confinement & Zero Shared Memory**:
-   - `TurnProfile("Verifier")` exposes **only** `read@2`, `list@2`, `glob@1`, `grep@1`, and `shell@3` (bound to the temporary copy's `bwrap` sandbox) plus `record_verification_evidence` and `conclude_verification`.
-   - **`write@1`, `edit@1`, `patch@2`, `delete@1`, and `move@1` are strictly excluded**, preventing a Verifier from mutating source or test files to fabricate a `Pass`.
-   - `IndependentVerifier` runs with **zero shared cognitive state**: it never inherits Producer `WorkingNotes`, `cpu_registers`, or `${ARBOR_DATA_DIR}/workspace-memory/<wsId>/` long-term memory, and never triggers background Dreaming. Producer-side `assert` checks belong exclusively to Layer-1 self-checking and never replace `IndependentVerifier`.
-3. **Verification Tiers**:
-   - `Standard` (default): Independent `Verifier` episode checks requirements, runs test/build commands in the isolated copy, probes edge cases, and emits `Pass | Fail | Unknown`.
-   - `FastCheck`: Deterministic command + diff verification profile usable for low-risk documentation/config edits when configured.
-4. **Verdict Routing & Orphan Auto-Recovery**:
-   - `Pass`: transitions `Work` projection to `AwaitingAcceptance` (and delivers upward `Deliver` to Parent for Child Work);
-   - `Fail`: enqueues structured failure evidence as a **P1 `IRQ`** into the owning Workspace's `cpu_irq_queue` (payloads `> 4 KiB` offloaded to `.blobs` with handle `t{turn}_irq{seq}.payload`) to wake in-place rework on the same `WorkRevision` without disturbing Parent or Human;
-   - `Unknown`: halts automatic progression and emits an explicit `ActionRequired` `Attention` to Parent (for Child Work) or Human (for Root Work);
-   - **Orphan Self-Healing**: If a running `Verification` is orphaned by a daemon crash/restart, startup recovery automatically cleans its stale `verification-runs/<verId>` directory and re-queues a fresh verification run (up to `MAX_ORPHAN_VERIFICATION_RETRIES = 2` before escalating to human `Attention`).
+The ad-hoc flat-JSON verification side-channel (`workspace-verify-agent` / `workspace-verify-reports.json`) is retired. All verification runs — Planner-scheduled `verify` instructions, `Work` completion verifications, and human UI on-demand re-checks — converge onto SQLite `verifications` / `verification_executions` / `verification_evidence` and `${ARBOR_DATA_DIR}/verification-runs/<verificationId>/`:
+
+1. **Planner-Scheduled 4th Core & Content-Addressed Deduplication (Zero Duplicate Verification)**:
+   - Planner explicitly schedules `verify(target, tier, focusChecks?)` as a first-class step in its plan (deciding whether to verify at child granularity or once after parent integration, avoiding redundant child + parent + root sweeps).
+   - Every canonical `Verification` binds `(owner_workspace_id, changeset_digest)`. When a target Workspace's `changeset_digest` is unchanged and already has a canonical `Pass`, `verify` and merge checks immediately reuse the authoritative `Pass` receipt (zero duplicate copy, zero duplicate test run, zero duplicate tokens).
+   - Supports both **Work-bound (`work_id IS NOT NULL`, `trigger_kind = 'WorkCompletion'`)** and **Workspace-scoped (`work_id IS NULL`, `trigger_kind IN ('PlannerVerify', 'HumanManual')`)** records without creating synthetic `Open Work` rows.
+2. **Kernel-Injected Authoritative Goal, Isolated Copy & Phase 0 Deterministic Preflight**:
+   - Planner may pass additive `focusChecks[]`, **never override or weaken the authoritative requirement**: the OS Kernel deterministically loads the original Human request or Parent Work contract + exact real Diff and injects them into `IndependentVerifier`.
+   - Copies the target Workspace's admitted files into `${ARBOR_DATA_DIR}/verification-runs/<verificationId>/` (never `/tmp`; preparation errors fail closed and copies are always cleaned up via `Effect.ensuring`).
+   - `Fast` tier runs Phase 0 deterministic preflight (`runProductionVerificationPreflight`, 0 LLM) only; `Standard` tier runs Phase 0 preflight first (immediate 0-LLM `Fail` on red build/tests) and invokes `IndependentVerifier` only when preflight passes or no preflight command exists.
+3. **Strict Tool Confinement, Zero Shared Memory & Objective Verdict Discipline**:
+   - `TurnProfile("Verifier")` exposes **only** `read@2`, `list@2`, `glob@1`, `grep@1`, and `shell@3` (bound to the temporary copy's `bwrap` sandbox) plus `record_verification_evidence` and `conclude_verification`. **`write@1`, `edit@1`, `patch@2`, `delete@1`, and `move@1` are strictly excluded.**
+   - `IndependentVerifier` inherits **zero shared cognitive state** (no `WorkingNotes`, `cpu_registers`, or `workspace-memory/`, never triggers Dreaming).
+   - Only **objective, falsifiable violations** (build/type/test failure, missing requested behavior, observable bug/security flaw, deleted/weakened tests) may conclude `Fail`; stylistic opinions remain non-blocking notes on `Pass`.
+4. **1-Hop Fix Loop, Anti-Lazy-Skip Nudge, Unforgeable Badges & Orphan Auto-Recovery**:
+   - For Planner `verify`, the structured `{ verificationId, verdict, changesetDigest, cached, criteriaResults, evidenceSummary }` receipt returns directly to Planner so `Fail` triggers an immediate next-tick `dispatch_executor(WarmMain)` fix loop without multi-hop async ping-pong.
+   - Pure Q&A / 0-mutation turns skip verification with zero overhead. When mutated code attempts to conclude without any `verify` record for its current `changeset_digest`, runtime emits a **one-time lightweight nudge** and stamps every delivery with an unforgeable SQLite-derived verification badge (`Verified Pass` / `Verification Failed` / `Verification Unknown` / `Unverified`).
+   - For Work-bound `claim_completion` flows, `Fail` enqueues a P1 `IRQ` into `cpu_irq_queue`, `Pass` transitions to `AwaitingAcceptance` / Parent `Deliver`, and orphaned `Verification` runs auto-heal on startup up to `MAX_ORPHAN_VERIFICATION_RETRIES = 2`.
 
 ---
 

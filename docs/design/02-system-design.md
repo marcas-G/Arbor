@@ -1,9 +1,9 @@
 # Arbor System Design Specification
 
-**Version:** 3.0
-**Status:** FROZEN — Unified v3.0 Dual-LLM Semantic-CPU, Two-Tier Dreaming Memory, Isolation, Permission & Recovery Architecture
-**Date:** 2026-12-16
-**Depends on:** `Arbor Problem Definition & Goals v3.0`, `Arbor Scenarios S1–S4 v3.0`
+**Version:** 3.1
+**Status:** FROZEN — Unified v3.1 Long-Horizon Autonomous Delivery, Single Verification Engine, Dual-LLM Semantic-CPU, Two-Tier Dreaming Memory, Isolation, Permission & Recovery Architecture
+**Date:** 2026-12-17
+**Depends on:** `Arbor Problem Definition & Goals v3.1`, `Arbor Scenarios S1–S4 v3.1`
 **Owns:** 核心领域概念与生命周期、双大模型 Semantic-CPU 执行分层（Planner × 常驻热缓存 Executor × 确定性 OS 底座）、工作区三合一模型、两层记忆与受控 Dreaming 边界、双轴权限与轻量审计溯源平面、分级验证与原子验收、单机持久化与原位恢复语义、系统级不变量
 **Does not own:** 具体 TypeScript/Effect 接口签名、物理 SQLite DDL 表名与列定义、HTTP/WebSocket 传输报文格式（均由 `03-detailed-implementation-design.md` 拥有）
 
@@ -13,9 +13,10 @@
 
 本文定义支撑 `00-problem-goals.md`（v3.0）与 `01-scenarios.md`（v3.0）的权威领域语义与系统不变量：
 
-1. **单一当前真相与 v3.0 演进边界**：本文已将 `v2.0` 规范升级为统一自洽的 `v3.0` 单引擎正文（详见决策记录 `docs/decisions/2026-12-16-arbor-v3-dual-llm-semantic-cpu-and-memory.md`）。以下旧概念继续保持正式退役，严禁在新增设计或新写路径中重新引入：
-   - 领域聚合级 `MemoryId` 及干活途中实时直写项目仓库的自由 `memory_write`（`v3.0` 演进为严格分层的「只读权威 `WorkspaceKnowledgeView` + 会话内 `WorkingNotes` 草稿本 + 独立数据目录长期记忆 `workspace-memory/` + 四道护栏离线 Dreaming 整理」）；
+1. **单一当前真相与 v3.1 演进边界**：本文已在 `v3.0` 基础上收敛为面向**长时自动工作与统一自动交付闭环**的 `v3.1` 单引擎权威正文（详见决策记录 `docs/decisions/2026-12-16-arbor-v3-dual-llm-semantic-cpu-and-memory.md` 与 `docs/decisions/2026-12-17-arbor-v3-1-long-horizon-autonomy-and-unified-verification.md`）。以下旧概念保持正式退役，严禁在新增设计或新写路径中重新引入：
+   - 领域聚合级 `MemoryId` 及干活途中实时直写项目仓库的自由 `memory_write`（`v3.x` 演进为严格分层的「只读权威 `WorkspaceKnowledgeView` + 会话内 `WorkingNotes` 草稿本 + 独立数据目录长期记忆 `workspace-memory/` + 四道护栏离线 Dreaming 整理」）；
    - 双引擎并存模式（`classic_react | semantic_cpu`）、独立 `Specialist` 实体与 `spawn_specialist`、以及与主 Executor 割裂的旁路 `spawn_agent` / `compute` 重复子系统（统一收口为 Semantic Executor 的并行只读与 0 工具纯提炼受控模式）；
+   - 扁平 JSON 手动验证侧信道（`workspace-verify-agent` / `workspace-verify-reports.json`）以及绕过独立验证的子工作区纯对话派工（统一收口为单一领域 `Verification` 引擎与结构化子 `Work` 交付闭环）；
    - 机械 0-LLM 单行折叠（`D19`）、`ExecutionFocus = Work | Coordination` 二分法、`CoordinationCompleted` 与 `QueryCompleted`；
    - 独立的 `VerificationRuntime` 组件（验证作为受控隔离 `IndependentVerifier` 运行）；
    - `ConversationOnly` 空资源边界项目模式、共享宿主目录 `allow minus exclusions` 反链挖空、`Accepted-but-Open` 悬空工作状态、逐次人工 `DecideSandboxPolicy` 候选流、Windows AppContainer 首发候选与 V0/V1 旧网络代理。
@@ -119,7 +120,7 @@
 |---|---|---|---|
 | **`Plan`（只读规划）** | `fs:read` 文件检索工具 + 工作区允许联网时的 `net:read`（`fetch`/`websearch`） | **拒绝**一切 `fs:write` 文件增删改与 `shell:exec` 命令执行 | 独立 `Verifier` 在自身隔离副本内不受待检工作区 `Plan` 档位阻断测试命令 |
 | **`Ask`（默认推荐）** | 工作区隔离边界内的 `fs:write` 文件工具、`fs:read`、`net:read`、常规内部控制动作（如 `assign_work`），以及经 `shell-risk-classifier` 判定为常规本地读取/构建/测试的 `shell` 命令 | 凡识别为**向外写副作用**（`git push`、包发布、PR 创建/合并、`scp/rsync`、带写方法或上传参数的 `curl/wget` 等）或高危边界命令，挂起进入**流内透明人工审批**（支持“仅批准本次”或“本工作区记住同类规则”） | **`net:read` 读取权与 `shell` 外发写权限严格解耦**：允许 `fetch` 某域名绝不隐式豁免向该域名 `shell` 上传或推送的审批 |
-| **`Bypass`（沙箱内自治）** | 在当前工作区的 Linux `bwrap` 隔离边界内跳过常规工具与 `shell` 审批弹窗 | 越出工作区边界的操作依然由轴 1 物理拦截 | **绝不**关闭 OS 沙箱、**绝不**跳过独立验证、**绝不**跳过人类/父级最终验收、**绝不**豁免 `OutcomeUnknown` 禁止自动重放底线 |
+| **`Bypass`（单工作区沙箱内自治）** | 仅在**当前工作区内部**的 Linux `bwrap` 隔离边界内跳过常规工具与 `shell` 审批弹窗 | 越出工作区边界的操作依然由轴 1 物理拦截；**L0→L1 顶层子工作区拆分在所有模式（含 `Bypass`）下始终保留人类审批** | **绝不**放开 L0→L1 自主建区、**绝不**关闭 OS 沙箱、**绝不**跳过独立验证、**绝不**跳过人类/父级最终验收、**绝不**豁免 `OutcomeUnknown` 禁止自动重放底线 |
 
 ### 3.2 Linux 工作区三档网络策略与受控开发预览网关
 
@@ -146,10 +147,10 @@
 
 ### 4.1 根对话探索与 `Work` 推进衔接
 
-1. **全工作区统一对话执行模型（Root + Child `RootConversation` 工具面）**：Root 与所有 Child 工作区统一通过对话回合（`ConversationResponseEpisode`）执行探索、编码、命令运行、子工作区委派与验证，面向用户彻底消除“对话”与“当前 Work / `SteerWork`”的双轨割裂：
-   - 任意活跃工作区在对话回合中直接获得该工作区沙箱上限与当前 `permissionMode` 准入的全部工具（本地文件读写、`shell@3`、工作区允许联网时的 `fetch@1` 与已配置时的 `websearch@1` 及已接通 MCP 工具）与控制工具（`assign_work`、`propose_workspace`、`guide_child`、`review_delivery`、`cancel_child_work`、`list_workspaces`、`read_workspace`、`allocate_workspace_sandbox`、`spawn_agent`、`ask_question`，以及**仅限子工作区暴露的 `escalate`**）：`Plan` 模式严格只读；`Ask` 模式（默认）直接执行并在命中需审批操作时于同一对话流内挂起 `ExecutableApproval`，批准后原位恢复；`Bypass` 模式在工作区沙箱上限内直通执行。
-   - **Parent → Child 直接对话委派与溯源**：父工作区创建子工作区时优先通过 `FormationProposal.initialPrompt` 发起初始指令，后续通过 `guide_child` 下达指导；当子工作区无活跃 `Open Work` 时，两者直接路由至子工作区统一对话流（`SubmitHumanMessage`，`principal = "workspace:<parentWorkspaceId>"`），并在投影中显式标注 `senderKind: "ParentWorkspace"` 与父工作区名称，Root 与多个子工作区并行推进互不阻塞；子工作区完成或进入待关注时幂等向直接父工作区回报（`Report`）。
-   - **工作区级直接 Diff、合入与按需验证**：工作区 Diff、Merge-to-Parent 与按需临时副本验证直接面向 `Workspace` 生效，不再要求先建立 `Open Work`。
+1. **统一长时自治交付执行模型（对外单一对话流 × 对内目标驱动闭环）**：面向用户始终保持单一工作区对话体验，不再割裂为“对话 vs 当前 Work”；在运行时层面彻底消除 Track A 单轮聊天天花板：
+   - **Root 工作区**：纯只读/问答回合 1 轮直接答复结算（零验证开销）；一旦进入工程工具推进或产生文件改动，自动具备长时目标驱动续航能力（超 `MAX_TURNS = 96` 优雅检查点续跑、同回合历史 `dispatch_executor` 可压缩、`wait_external` 真正释放租约静默挂起并由 IRQ 唤醒），并由 Planner 将独立验证指令 **`verify`** 显式纳入规划（辅以按 `changesetDigest` 去重、未验证改码收尾轻量提醒与诚实徽章，见 §5.1）。
+   - **子工作区委派统一走结构化 `Work` 契约**：L0→L1 拆分经人类 `RecordDecision(Approve)` 批准后（L1+→L2+ 在父范围上限内自主拆分），子工作区任务统一封装为结构化 `Work`（`WorkEpisode`，向后兼容 `initialPrompt` 自动封装），天然享受工作区内写文件免弹窗、防中途停摆、超轮次自动续跑与结构化 `readyResults` Diff 交付；父工作区可按模块重要性决定该子工作区是否必须在子层先过 `verify`（`requireVerification`），或先合入父级再由父级统一集成 `verify`，避免多层重复验证。
+   - **工作区级直接 Diff、统一 `verify` 与合入**：工作区 Diff、受控 Merge-to-Parent 与统一领域 `Verification` 均可直接面向活跃 `Workspace` 运作，不伪造多余的 `Open Work` 行。
 2. **存量 `Work` 契约与自然语言增量纠偏（`SteerWork`，向后兼容）**：
    - 当某工作区因历史数据或显式委派存在活跃 `Open Work` 时，保留既有 `Work` 生命周期与自然语言 `SteerWork` 兼容路径；
    - 系统明确区分两类纠偏语义：
@@ -181,19 +182,26 @@
 ### 5.1 三层质量分离但零悬空闭环
 
 ```text
-Producer 自检（Executor 内编译/测试与第一层 assert 自查，绝不替代独立验收）
-        ↓ Planner 调用 claim_completion (SYS DELIVER)
-独立 Verification（隔离临时副本，只读工具 + 受控测试 shell，0 源码写，0 共享草稿/寄存器/记忆）
-   ├── Fail    → 携带结构化失败证据转为 P1 IRQ 唤醒原工作区原位返工
-   ├── Unknown → 挂起并生成待上级/人类裁决的 Attention（不伪装为 Pass）
-   └── Pass    → 进入 Acceptance 待验收态
-                    ├── Child Work：Parent 校验变更范围并调用 review_delivery(Accept) 合并 → 原子 Completed + 推进 frontier_epoch
-                    └── Root Work ：人类审阅高亮 Diff 与验证日志提交 AcceptWorkOutcome → 原子 Completed + 推进 frontier_epoch
+Planner 规划统筹四类执行核：
+  内环干活：dispatch_executor(WarmMain / ParallelReadOnly / PureExtract)（编译/单测/assert 自查，不算独立验证）
+        ↓ Planner 在规划的合适里程碑/收尾节点显式调用 `verify(target, tier, focusChecks?)`
+          （或 Work 完成 / 人类 UI 手动复验调用同一引擎）
+        ↓ 内核先按 (workspaceId, changesetDigest) 查重：若快照未变且已有权威 Pass，秒返回缓存凭证（0 重复验证）
+        ↓ 否则进入单一权威领域 Verification 引擎（内核强注入原始需求 + 真实 Diff，禁止 Planner 削弱目标）：
+          - Tier fast    ：隔离临时副本 0-LLM 确定性 Preflight（构建/类型/测试）
+          - Tier standard：Step 1 0-LLM 确定性 Preflight（红灯直接秒判 Fail）→ Step 2 独立 Verifier 审漏与边界验证
+                           （物理 0 源码写工具、0 共享草稿/记忆；仅客观可证伪项判 Fail，禁止风格吹毛求疵）
+        ↓ 结果落 SQLite verifications 表并直接回执 Planner（1 跳直达）：
+   ├── Fail    → Planner 当场读取客观失败证据 → 下一拍 dispatch_executor(WarmMain) 原位修复 → 重调 verify
+   ├── Unknown → 明确报告环境/条件缺失，绝不伪装 Pass
+   └── Pass    → 签发绑定 changesetDigest 的权威 Pass 凭证
+                    ├── 子工作区：Parent 审阅 Diff 并调用 review_delivery(Accept) 原子合并 → Completed
+                    └── Root 交付：交付卡片携带确定性 Pass 徽章与证据；若未验直接收尾触发一次性轻提醒并标「未验证」
 ```
 
 ### 5.2 独立验证的硬性安全与高可用规则
 
-1. **临时副本防篡改（支持 `Work` 验证与工作区级按需验证）**：独立验证（无论绑定 `Work` 还是直接面向活跃 `Workspace` 触发按需验证）均在 `${ARBOR_DATA_DIR}/verification-runs/<runId>/` 下基于当前工作区精确输入快照运行（严禁使用 `/tmp`，严禁静默吞没准备异常，工作区级按需验证不创建 `Open Work` 行、不修改活工作区并在完成后清理临时副本）。**验证器的工具集严格锁定为只读文件检索工具 + 受控测试 `shell`，物理剥夺一切写文件工具（`write`/`edit`/`patch`/`delete`/`move`）**，防止验证器修改待检代码或篡改断言制造假 `Pass`。
+1. **单一权威持久化、内容寻址防重与临时副本防篡改**：系统彻底下线扁平 JSON 验证侧信道（`workspace-verify-agent`），所有 `verify` 指令、`Work` 验证与人类手动复验统一落入 SQLite `verifications` / `verification_executions` / `verification_evidence` 并绑定精确 `changeset_digest`（同快照已 `Pass` 直接命中防重复验证）；每次执行均在 `${ARBOR_DATA_DIR}/verification-runs/<verId>/` 临时副本运行（严禁使用 `/tmp`，工作区级验证不创建 `Open Work` 行、不修改活工作区并在完成后清理临时副本）。**验证器工具集严格锁定为只读文件检索工具 + 受控测试 `shell`，物理剥夺一切写文件工具（`write`/`edit`/`patch`/`delete`/`move`），且目标需求由内核从权威原始需求/契约强制注入，严禁 Planner 覆写削弱。**
 2. **按风险与规模分级验证（Tiered Verification）**：
    - **标准独立验证（默认）**：启动独立 `Verifier` 在临时副本中核对需求约束、执行构建与测试套件、检查边界反例并产出结构化证据；
    - **轻量快速验证（`FastCheck`）**：针对纯文档微调或用户显式指定快速模式的低风险任务，可在临时快照上直接执行确定性命令检查与 Diff 完整性核验，降低不必要的多轮推理延迟与重复拷贝开销。
@@ -210,7 +218,7 @@ Producer 自检（Executor 内编译/测试与第一层 assert 自查，绝不�
 
 1. **单写者守护进程边界**：Arbor 是本机单用户守护进程应用，所有数据锚定于单一运行时上下文派生的 `${ARBOR_DATA_DIR}`（统一绑定 SQLite 主库、持久 `.blobs` 目录、沙箱资格目录、独立子工作区目录与验证副本目录，严禁静默回退宿主机默认目录或 `/tmp`）。
 2. **轻量恢复租约替代跨机远程 Worker 假设**：守护进程通过本机单写者锁（Writer Permit）保证同一数据目录单实例运行；启动时先在事务内完成中断 `Execution` 与未决调用的确定性恢复清扫，再开启调度循环，不引入远程 Worker RPC 协议或多节点脑裂假设。
-3. **公开版本升级基线与自动一致性备份**：以 `v1.0.0`（Schema 59）为首个公开用户库升级起点，`v3.0.0` 升级至 **Schema 60**（登记于 `arbor_release_lineage`）。检测到较低公开版本库或执行 `arbor upgrade` 时，先对 SQLite（合入 WAL）、`.blobs/`、`workspace-memory/` 与目录绑定执行带 SHA-256 清单的一致性自动备份（保留最近 5 份且不超过 30 天），迁移或校验失败时无损保留原库与备份并阻断就绪。
+3. **公开版本升级基线与自动一致性备份**：以 `v1.0.0`（Schema 59）为首个公开用户库升级起点，`v3.0.0` 升级至 Schema 60，`v3.1.0` 无损升级至 **Schema 61**（登记于 `arbor_release_lineage`，新增统一工作区验证字段与 `cpu_warm_sessions` 热会话持久化）。检测到较低公开版本库或执行 `arbor upgrade` 时，先对 SQLite（合入 WAL）、`.blobs/`、`workspace-memory/` 与目录绑定执行带 SHA-256 清单的一致性自动备份（保留最近 5 份且不超过 30 天），迁移或校验失败时无损保留原库与备份并阻断就绪。
 
 ### 6.2 统一阻塞分类与不升版本号的原位故障恢复
 

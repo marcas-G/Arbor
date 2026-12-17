@@ -1,8 +1,8 @@
 # Arbor Problem Definition & Goals
 
-**Version:** 3.0
-**Status:** FROZEN — Unified v3.0 Baseline (Dual-LLM Semantic-CPU × Responsibility × Permission × Isolated Environment × Two-Tier Dreaming Memory)
-**Date:** 2026-12-16
+**Version:** 3.1
+**Status:** FROZEN — Unified v3.1 Baseline (Long-Horizon Autonomous Delivery × Unified Verification Engine × Dual-LLM Semantic-CPU × Two-Tier Dreaming Memory)
+**Date:** 2026-12-17
 **Position in document chain:** Problem & Goals → Scenarios → System Design → Detailed Implementation Design
 **Owns:** 问题定义（`P1–P8`）、根本矛盾、系统使命、系统目标（`G1–G8`）、目标级成功判据、非目标边界
 **Does not own:** 端到端交互细节、领域状态机、Runtime 模块划分、持久化表结构与 HTTP/IPC 协议
@@ -103,11 +103,14 @@
 ### 1.7 期望的用户工作模式
 
 ```text
-用户 ↔ 主工作区对话（直接只读调研代码 / 讨论方案 / 自然语言下达或微调目标）
-            ↓（涉及文件修改或命令执行时进入 Work）
-    主工作区直接完成，或按需派生隔离的子工作区（git worktree / 快照副本）并行推进
+用户 ↔ 主工作区对话（纯问答直接答复；工程交付自动享有长时续航与断点恢复）
+            ↓（支持超 96 轮检查点续跑、瞬态故障熔断退避重试与按需派生经人类批准的 L1 子工作区）
+    Planner 规划并统筹四类受控执行核：
+      WarmMain（热缓存编码自测）× ParallelReadOnly（并行调研）× PureExtract（纯提炼）× verify（独立隔离验证核）
             ↓
-    独立验证（防篡改临时副本检查）→ 子成果按变更集验收合入 → 人类审阅 Diff 最终验收
+    按 changesetDigest 去重的单一权威独立验证（防重复验证、内核强注入原始目标、收尾防偷懒提醒与诚实徽章）
+            ↓
+    子成果按变更集合入（关键模块强制 verify Pass，小模块支持父级集成统一 verify）→ 人类审阅 Diff 与验证证据最终验收
 ```
 
 - **用户主要负责**：绑定真实项目目录与真实模型；在主对话中沟通需求与方案；按需切换工作区 `Plan / Ask / Bypass` 权限档位；审批高危外发动作或裁决结果未知命令；审阅代码 Diff 与验证报告后点击最终验收。
