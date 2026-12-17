@@ -28,6 +28,7 @@ import {
   resolveTrustedProjectDirectoriesPath,
 } from "./settings/trusted-project-directories.js";
 import { LOCAL_PRINCIPAL, makeStaticAuthenticator } from "./transport/auth.js";
+import { ensureInternalLinuxSandboxReady } from "./transport/linux-environment-install.js";
 import type { WorkspacePreviewBridgeRegistry } from "./transport/workspace-preview-gateway.js";
 
 export {
@@ -176,145 +177,167 @@ if (
   entrypoint !== undefined &&
   import.meta.url === pathToFileURL(entrypoint).href
 ) {
-  const explicitConfigPath =
-    process.env.ARBOR_CONFIG && process.env.ARBOR_CONFIG.length > 0
-      ? process.env.ARBOR_CONFIG
-      : parseExplicitConfigArg(process.argv);
-  const workspaceId = process.env.ARBOR_WORKSPACE_ID;
-  const parsedWebPort = parseArborHttpPort(process.env.ARBOR_HTTP_PORT);
-  const webHost = process.env.ARBOR_HTTP_HOST;
-  let resolveStop: () => void = () => {};
-  const stopSignal = new Promise<void>((resolvePromise) => {
-    resolveStop = resolvePromise;
-  });
-  let restartRequested = false;
-  let shutdownRequested = false;
-  const requestGracefulShutdown = (): void => {
-    if (shutdownRequested) return;
-    shutdownRequested = true;
-    resolveStop();
-  };
-  process.once("SIGTERM", requestGracefulShutdown);
-  process.once("SIGINT", requestGracefulShutdown);
-  const removeSafetyHandlers = installDaemonSafetyHandlers(() => {
-    requestGracefulShutdown();
-  });
-  const loadedConfig = findArborConfigFile(undefined, explicitConfigPath);
-  const firstRunProcessExecutionMode =
-    process.platform === "linux" &&
-    hasLinuxWorkspaceWriteEnabledQualificationSync(
-      defaultSandboxAuthoritySource(),
-    )
-      ? ("NativeOsSupportedOnly" as const)
-      : ("Disabled" as const);
-  const modelSetup = makeModelSetup({
-    loaded: loadedConfig,
-    configured: hasConfiguredModel(loadedConfig),
-    firstRunProcessExecutionMode,
-    ...(explicitConfigPath !== undefined
-      ? { configPath: explicitConfigPath }
-      : {}),
-    requestRestart: () => {
-      restartRequested = true;
+  void (async () => {
+    const explicitConfigPath =
+      process.env.ARBOR_CONFIG && process.env.ARBOR_CONFIG.length > 0
+        ? process.env.ARBOR_CONFIG
+        : parseExplicitConfigArg(process.argv);
+    const workspaceId = process.env.ARBOR_WORKSPACE_ID;
+    const parsedWebPort = parseArborHttpPort(process.env.ARBOR_HTTP_PORT);
+    const webHost = process.env.ARBOR_HTTP_HOST;
+    const runtimePaths = resolveDaemonRuntimePaths();
+
+    // Internal Linux sandbox gate: fast-path when already valid, transparent
+    // ~12s self-heal on first run or after upgrades, strict fail-closed block
+    // (no fallback to Disabled) when the host cannot provide OS isolation.
+    const sandboxGate = await ensureInternalLinuxSandboxReady({
+      databaseFile: runtimePaths.databaseFile,
+      ...(explicitConfigPath !== undefined ? { explicitConfigPath } : {}),
+      onNotice: (line) => {
+        process.stderr.write(`${line}\n`);
+      },
+    });
+    if (sandboxGate.status === "blocked") {
+      process.stderr.write(
+        `arbor daemon blocked: Linux sandbox is unavailable (${sandboxGate.reason}). Refusing to start without OS isolation.\n`,
+      );
+      process.exitCode = 3;
+      return;
+    }
+
+    let resolveStop: () => void = () => {};
+    const stopSignal = new Promise<void>((resolvePromise) => {
+      resolveStop = resolvePromise;
+    });
+    let restartRequested = false;
+    let shutdownRequested = false;
+    const requestGracefulShutdown = (): void => {
+      if (shutdownRequested) return;
+      shutdownRequested = true;
       resolveStop();
-    },
-  });
-  const runtimePaths = resolveDaemonRuntimePaths();
-  const dataDirectory = dirname(resolve(runtimePaths.databaseFile));
-  const hasExplicitAuthEnv =
-    (process.env.ARBOR_SERVER_PASSWORD !== undefined &&
-      process.env.ARBOR_SERVER_PASSWORD.length > 0) ||
-    (process.env.ARBOR_AUTH_TOKENS !== undefined &&
-      process.env.ARBOR_AUTH_TOKENS.trim().length > 0);
-  const allowUnauthenticatedLoopback =
-    process.env.ARBOR_ALLOW_UNAUTHENTICATED_LOOPBACK === "1";
-  const ephemeralDaemonToken =
-    !hasExplicitAuthEnv && !allowUnauthenticatedLoopback
-      ? issueEphemeralDaemonToken(
-          runtimePaths.databaseFile,
-          process.env.ARBOR_DAEMON_TOKEN,
-        )
-      : (() => {
-          removeStaleDaemonTokenFile(runtimePaths.databaseFile);
-          return undefined;
-        })();
-  const trustRegistryPath = resolveTrustedProjectDirectoriesPath(
-    runtimePaths.databaseFile,
-  );
-  const trustedProjectDirectories =
-    trustRegistryPath !== undefined
-      ? makeTrustedProjectDirectories({
-          registryPath: trustRegistryPath,
-          deniedRoots: [dataDirectory],
-        })
-      : undefined;
-  const projectDirectories = makeHostProjectDirectories({
-    registryDirectory: `${resolve(runtimePaths.databaseFile)}.project-directories`,
-    startupProfiles: projectResourceProfilesFromEnvironment(),
-    deniedRoots: [dataDirectory],
-  });
-  const providerHotReload = makeProviderHotReloadController(explicitConfigPath);
-  const previewBridgeRef: {
-    current: WorkspacePreviewBridgeRegistry | undefined;
-  } = { current: undefined };
-  const config: ProductionDaemonRunConfig = {
-    previewBridgeRef,
-    resolvePreviewBridge: () => previewBridgeRef.current,
-    databaseFile: runtimePaths.databaseFile,
-    ...(runtimePaths.blobRoot !== undefined
-      ? { blobRoot: runtimePaths.blobRoot }
-      : {}),
-    ...(explicitConfigPath !== undefined ? { explicitConfigPath } : {}),
-    ...(ephemeralDaemonToken !== undefined
-      ? {
-          authenticator: makeStaticAuthenticator({
-            [ephemeralDaemonToken.token]: parse(Principal)(LOCAL_PRINCIPAL),
-          }),
-          governance: {
-            authenticatedHumans: [parse(Principal)(LOCAL_PRINCIPAL)],
-            directParentOf: [],
-          },
-        }
-      : {}),
-    modelSetup,
-    providerHotReload,
-    projectResourceProfiles: projectDirectories.profiles,
-    projectDirectories,
-    ...(trustedProjectDirectories !== undefined
-      ? {
-          trustedProjectDirectories,
-          trustRegistryPath: trustedProjectDirectories.registryPath,
-        }
-      : {}),
-    ...(workspaceId !== undefined
-      ? { workspaceId: parse(WorkspaceId)(workspaceId) }
-      : {}),
-    ...(process.env.ARBOR_WEB_DIST !== undefined || parsedWebPort !== undefined
-      ? {
-          webTransport: {
-            ...(process.env.ARBOR_WEB_DIST !== undefined
-              ? { staticRoot: process.env.ARBOR_WEB_DIST }
-              : {}),
-            ...(parsedWebPort !== undefined ? { port: parsedWebPort } : {}),
-            ...(webHost !== undefined ? { host: webHost } : {}),
-          },
-        }
-      : {}),
-  };
-  let restartingProcess = false;
-  const program = process.argv.includes("--once")
-    ? Effect.scoped(runDaemonOnce(config))
-    : Effect.scoped(runDaemonForever(config));
-  Effect.runPromise(
-    Effect.provide(
-      Effect.raceFirst(
-        program,
-        Effect.promise(() => stopSignal),
-      ),
-      main(config),
-    ),
-  )
-    .then(() => {
+    };
+    process.once("SIGTERM", requestGracefulShutdown);
+    process.once("SIGINT", requestGracefulShutdown);
+    const removeSafetyHandlers = installDaemonSafetyHandlers(() => {
+      requestGracefulShutdown();
+    });
+    const loadedConfig = findArborConfigFile(undefined, explicitConfigPath);
+    const firstRunProcessExecutionMode =
+      process.platform === "linux" &&
+      hasLinuxWorkspaceWriteEnabledQualificationSync(
+        defaultSandboxAuthoritySource(),
+      )
+        ? ("NativeOsSupportedOnly" as const)
+        : ("Disabled" as const);
+    const modelSetup = makeModelSetup({
+      loaded: loadedConfig,
+      configured: hasConfiguredModel(loadedConfig),
+      firstRunProcessExecutionMode,
+      ...(explicitConfigPath !== undefined
+        ? { configPath: explicitConfigPath }
+        : {}),
+      requestRestart: () => {
+        restartRequested = true;
+        resolveStop();
+      },
+    });
+    const dataDirectory = dirname(resolve(runtimePaths.databaseFile));
+    const hasExplicitAuthEnv =
+      (process.env.ARBOR_SERVER_PASSWORD !== undefined &&
+        process.env.ARBOR_SERVER_PASSWORD.length > 0) ||
+      (process.env.ARBOR_AUTH_TOKENS !== undefined &&
+        process.env.ARBOR_AUTH_TOKENS.trim().length > 0);
+    const allowUnauthenticatedLoopback =
+      process.env.ARBOR_ALLOW_UNAUTHENTICATED_LOOPBACK === "1";
+    const ephemeralDaemonToken =
+      !hasExplicitAuthEnv && !allowUnauthenticatedLoopback
+        ? issueEphemeralDaemonToken(
+            runtimePaths.databaseFile,
+            process.env.ARBOR_DAEMON_TOKEN,
+          )
+        : (() => {
+            removeStaleDaemonTokenFile(runtimePaths.databaseFile);
+            return undefined;
+          })();
+    const trustRegistryPath = resolveTrustedProjectDirectoriesPath(
+      runtimePaths.databaseFile,
+    );
+    const trustedProjectDirectories =
+      trustRegistryPath !== undefined
+        ? makeTrustedProjectDirectories({
+            registryPath: trustRegistryPath,
+            deniedRoots: [dataDirectory],
+          })
+        : undefined;
+    const projectDirectories = makeHostProjectDirectories({
+      registryDirectory: `${resolve(runtimePaths.databaseFile)}.project-directories`,
+      startupProfiles: projectResourceProfilesFromEnvironment(),
+      deniedRoots: [dataDirectory],
+    });
+    const providerHotReload =
+      makeProviderHotReloadController(explicitConfigPath);
+    const previewBridgeRef: {
+      current: WorkspacePreviewBridgeRegistry | undefined;
+    } = { current: undefined };
+    const config: ProductionDaemonRunConfig = {
+      previewBridgeRef,
+      resolvePreviewBridge: () => previewBridgeRef.current,
+      databaseFile: runtimePaths.databaseFile,
+      ...(runtimePaths.blobRoot !== undefined
+        ? { blobRoot: runtimePaths.blobRoot }
+        : {}),
+      ...(explicitConfigPath !== undefined ? { explicitConfigPath } : {}),
+      ...(ephemeralDaemonToken !== undefined
+        ? {
+            authenticator: makeStaticAuthenticator({
+              [ephemeralDaemonToken.token]: parse(Principal)(LOCAL_PRINCIPAL),
+            }),
+            governance: {
+              authenticatedHumans: [parse(Principal)(LOCAL_PRINCIPAL)],
+              directParentOf: [],
+            },
+          }
+        : {}),
+      modelSetup,
+      providerHotReload,
+      projectResourceProfiles: projectDirectories.profiles,
+      projectDirectories,
+      ...(trustedProjectDirectories !== undefined
+        ? {
+            trustedProjectDirectories,
+            trustRegistryPath: trustedProjectDirectories.registryPath,
+          }
+        : {}),
+      ...(workspaceId !== undefined
+        ? { workspaceId: parse(WorkspaceId)(workspaceId) }
+        : {}),
+      ...(process.env.ARBOR_WEB_DIST !== undefined ||
+      parsedWebPort !== undefined
+        ? {
+            webTransport: {
+              ...(process.env.ARBOR_WEB_DIST !== undefined
+                ? { staticRoot: process.env.ARBOR_WEB_DIST }
+                : {}),
+              ...(parsedWebPort !== undefined ? { port: parsedWebPort } : {}),
+              ...(webHost !== undefined ? { host: webHost } : {}),
+            },
+          }
+        : {}),
+    };
+    let restartingProcess = false;
+    const program = process.argv.includes("--once")
+      ? Effect.scoped(runDaemonOnce(config))
+      : Effect.scoped(runDaemonForever(config));
+    try {
+      await Effect.runPromise(
+        Effect.provide(
+          Effect.raceFirst(
+            program,
+            Effect.promise(() => stopSignal),
+          ),
+          main(config),
+        ),
+      );
       if (
         restartRequested &&
         !shutdownRequested &&
@@ -329,20 +352,19 @@ if (
             : process.env,
         );
       }
-    })
-    .catch((error) => {
+    } catch (error) {
       // Structured diagnosis (Cause/Rollback objects do not stringify).
       process.stderr.write(
         `arbor daemon failed: ${inspect(error, { depth: 6, breakLength: 120 })}\n`,
       );
       process.exitCode = 1;
-    })
-    .finally(() => {
+    } finally {
       if (!restartingProcess) {
         ephemeralDaemonToken?.cleanup();
       }
       removeSafetyHandlers();
       process.off("SIGTERM", requestGracefulShutdown);
       process.off("SIGINT", requestGracefulShutdown);
-    });
+    }
+  })();
 }

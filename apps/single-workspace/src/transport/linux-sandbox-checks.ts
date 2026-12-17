@@ -51,6 +51,13 @@ export const LINUX_SETUP_LIMITS = Object.freeze({
   cpuTimeMs: 120_000,
 });
 
+// Fast probe limits verify that systemd LimitCPU and RuntimeMaxSec + cgroup
+// tree termination actually enforce limits on this kernel in seconds rather
+// than spinning CPU for 2 minutes and sleeping for 5 minutes during startup.
+export const LINUX_SETUP_PROBE_CPU_TIME_MS = 2_000;
+export const LINUX_SETUP_PROBE_WALL_TIME_MS = 2_000;
+export const LINUX_SETUP_PROBE_CPU_WALL_GUARD_MS = 15_000;
+
 const MiB = 1024 * 1024;
 const GiB = 1024 * MiB;
 const LOW_RAM_THRESHOLD_BYTES = 6 * GiB;
@@ -254,11 +261,17 @@ export const checkLinuxSandboxEnvironment = async (input: {
         signal?: AbortSignal;
         workspace?: string;
         args?: readonly string[];
+        limitsOverride?: Partial<OsEnforcedSandboxProcessPolicyV2["limits"]>;
       } = {},
     ) => {
       const activeWorkspace = options.workspace ?? workspace;
+      const effectiveLimits =
+        options.limitsOverride === undefined
+          ? policy.limits
+          : { ...policy.limits, ...options.limitsOverride };
       const currentPolicy = {
         ...policy,
+        limits: effectiveLimits,
         admittedMounts: policy.admittedMounts.map((mount) =>
           mount.ref === "workspace"
             ? { ...mount, rootPath: activeWorkspace }
@@ -290,7 +303,7 @@ export const checkLinuxSandboxEnvironment = async (input: {
       if (plan._tag !== "Ready") throw new Error(JSON.stringify(plan));
       return await runSystemdBwrap(
         plan,
-        policy.limits.wallTimeMs,
+        effectiveLimits.wallTimeMs,
         options.signal ?? new AbortController().signal,
       );
     };
@@ -497,20 +510,33 @@ export const checkLinuxSandboxEnvironment = async (input: {
       return outcome;
     });
     await runCase("resource-cpu", async () => {
+      const probeCpuMs = Math.min(
+        policy.limits.cpuTimeMs,
+        LINUX_SETUP_PROBE_CPU_TIME_MS,
+      );
+      const probeWallMs = Math.min(
+        policy.limits.wallTimeMs,
+        Math.max(LINUX_SETUP_PROBE_CPU_WALL_GUARD_MS, probeCpuMs * 5),
+      );
       const start = Date.now();
-      const outcome = await run("for(;;){}");
+      const outcome = await run("for(;;){}", {
+        limitsOverride: {
+          cpuTimeMs: probeCpuMs,
+          wallTimeMs: probeWallMs,
+        },
+      });
       const elapsedMs = Date.now() - start;
       assert.notEqual(outcome.exitCode, 0, JSON.stringify(outcome));
       assert.equal(outcome.timedOut, false);
       assert.ok(
-        elapsedMs >= policy.limits.cpuTimeMs - 2000 &&
-          elapsedMs < policy.limits.wallTimeMs - 5000,
+        elapsedMs >= Math.max(500, probeCpuMs - 1000) &&
+          elapsedMs < probeWallMs - 1000,
       );
       assert.ok(
         matchesCpuLimitTerminationStderr(outcome.stderr),
         `Expected CPU-limit termination status in stderr: ${outcome.stderr}`,
       );
-      return { outcome, elapsedMs };
+      return { outcome, elapsedMs, probeCpuMs };
     });
     await runCase("cancel-before-spawn", async () => {
       const abort = new AbortController();
@@ -569,12 +595,23 @@ export const checkLinuxSandboxEnvironment = async (input: {
     await runCase("timeout-tree", async () => {
       await rm(join(workspace, "parent-ticks"), { force: true });
       await rm(join(workspace, "child-ticks"), { force: true });
+      const probeWallMs = Math.min(
+        policy.limits.wallTimeMs,
+        LINUX_SETUP_PROBE_WALL_TIME_MS,
+      );
       const start = Date.now();
-      const outcome = await run(treeScript);
+      const outcome = await run(treeScript, {
+        limitsOverride: { wallTimeMs: probeWallMs },
+      });
       const elapsedMs = Date.now() - start;
       assert.equal(outcome.timedOut, true, JSON.stringify(outcome));
-      assert.ok(elapsedMs >= policy.limits.wallTimeMs - 1000);
-      return { outcome, elapsedMs, tickCounts: await assertStoppedTree() };
+      assert.ok(elapsedMs >= Math.max(500, probeWallMs - 500));
+      return {
+        outcome,
+        elapsedMs,
+        probeWallMs,
+        tickCounts: await assertStoppedTree(),
+      };
     });
     assert.equal(
       await verifyLinuxQualificationArtifacts(

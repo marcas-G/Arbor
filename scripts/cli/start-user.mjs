@@ -33,7 +33,7 @@ import {
   resolveCliLocale,
 } from "./i18n-cli.mjs";
 import { runModelsCli } from "./models-cli.mjs";
-import { ensureFirstRunLinuxSandbox, runSandboxCli } from "./sandbox-cli.mjs";
+import { ensureLinuxSandboxReady, runSandboxCli } from "./sandbox-cli.mjs";
 import { runBackupCli, runUpgradeCli } from "./upgrade-cli.mjs";
 import {
   currentBuild,
@@ -340,8 +340,9 @@ const launchDaemon = async ({ background }) => {
     return EXIT_CODES.ENV_NOT_READY;
   }
 
-  // First-run Linux sandbox qualification for any fresh data directory.
-  const firstRunSandbox = await ensureFirstRunLinuxSandbox({
+  // Internal Linux sandbox gate: fast-path when valid, automatic ~10-15s
+  // self-heal on first run or after upgrades, fail-closed block if unavailable.
+  const sandboxGate = await ensureLinuxSandboxReady({
     root,
     cliEntryPath: fileURLToPath(import.meta.url),
     databaseFile,
@@ -349,8 +350,8 @@ const launchDaemon = async ({ background }) => {
     json: flags.json,
     quiet: flags.quiet,
   });
-  if (firstRunSandbox.exitCode !== EXIT_CODES.SUCCESS) {
-    return firstRunSandbox.exitCode;
+  if (sandboxGate.exitCode !== EXIT_CODES.SUCCESS) {
+    return sandboxGate.exitCode;
   }
 
   mkdirSync(dirname(databaseFile), { recursive: true, mode: 0o700 });

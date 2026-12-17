@@ -32,9 +32,16 @@ import { validateProtectedDirectory } from "@arbor/persistence-sqlite";
 import { SANDBOX_ENV_ALLOWLIST } from "@arbor/ports";
 import { Effect } from "effect";
 import lockfile from "proper-lockfile";
-import { defaultSandboxAuthorityPaths } from "../sandbox/sandbox-authority-default.js";
+import {
+  defaultSandboxAuthorityPaths,
+  defaultSandboxAuthoritySource,
+} from "../sandbox/sandbox-authority-default.js";
 import { makeSandboxAuthorityProvisioningFileStore } from "../sandbox/sandbox-authority-provisioning-file-store.js";
 import { probeInstalledLinuxSandbox } from "../sandbox/sandbox-linux-capability.js";
+import {
+  findArborConfigFile,
+  isExplicitlyDisabledOverride,
+} from "../settings/provider-config.js";
 import { LOCAL_PRINCIPAL } from "./auth.js";
 import { checkLinuxSandboxEnvironment } from "./linux-sandbox-checks.js";
 
@@ -306,3 +313,153 @@ export const installLinuxSandboxEnvironment = (
 export const reinstallLinuxSandboxEnvironment = (
   input: Parameters<typeof checkLinuxSandboxEnvironment>[0],
 ) => installLinuxSandboxEnvironmentInternal(input, true);
+
+export type InternalLinuxSandboxEnsureResult =
+  | { readonly status: "not-applicable" }
+  | { readonly status: "explicitly-disabled" }
+  | {
+      readonly status: "ready";
+      readonly refreshed: boolean;
+      readonly authorityDirectory: string;
+    }
+  | {
+      readonly status: "blocked";
+      readonly reason: string;
+      readonly failureCode?: string;
+    };
+
+export interface InternalLinuxSandboxEnsureOptions {
+  readonly databaseFile?: string;
+  readonly explicitConfigPath?: string;
+  readonly outputDirectory?: string;
+  readonly platform?: NodeJS.Platform;
+  readonly onNotice?: (line: string) => void;
+  readonly onProgress?: (
+    caseId: string,
+    state: "running" | "PASS" | "FAIL",
+  ) => void;
+  readonly deps?: {
+    readonly findConfig?: typeof findArborConfigFile;
+    readonly isDisabledOverride?: typeof isExplicitlyDisabledOverride;
+    readonly getPaths?: typeof defaultSandboxAuthorityPaths;
+    readonly getSource?: typeof defaultSandboxAuthoritySource;
+    readonly probe?: typeof probeInstalledLinuxSandbox;
+    readonly install?: typeof installLinuxSandboxEnvironment;
+    readonly reinstall?: typeof reinstallLinuxSandboxEnvironment;
+  };
+}
+
+/**
+ * Internal daemon startup gate for Linux sandboxing.
+ * - Fast-path (~20ms): returns `ready` immediately when the existing authority
+ *   already validates as `Supported` for this host/build.
+ * - Auto-self-heal (~10-15s): transparently runs real Linux isolation checks on
+ *   first run or after Arbor/kernel/bwrap updates when `sandbox-authority` is
+ *   missing or a regular directory.
+ * - Strict fail-closed (`blocked`): refuses to fall back to `Disabled` if the
+ *   host cannot run real OS isolation or if the authority path is tampered with.
+ */
+export const ensureInternalLinuxSandboxReady = async (
+  options: InternalLinuxSandboxEnsureOptions = {},
+): Promise<InternalLinuxSandboxEnsureResult> => {
+  if ((options.platform ?? process.platform) !== "linux") {
+    return { status: "not-applicable" };
+  }
+  const findConfig = options.deps?.findConfig ?? findArborConfigFile;
+  const isDisabledOverride =
+    options.deps?.isDisabledOverride ?? isExplicitlyDisabledOverride;
+  const getPaths = options.deps?.getPaths ?? defaultSandboxAuthorityPaths;
+  const getSource = options.deps?.getSource ?? defaultSandboxAuthoritySource;
+  const probe = options.deps?.probe ?? probeInstalledLinuxSandbox;
+  const install = options.deps?.install ?? installLinuxSandboxEnvironment;
+  const reinstall = options.deps?.reinstall ?? reinstallLinuxSandboxEnvironment;
+
+  const configResult = findConfig(
+    options.databaseFile,
+    options.explicitConfigPath,
+  );
+  if (configResult?.ok === true && isDisabledOverride(configResult.config)) {
+    return { status: "explicitly-disabled" };
+  }
+
+  const paths = getPaths();
+  const initial = await probe(getSource());
+  if (initial.status === "Supported") {
+    return {
+      status: "ready",
+      refreshed: false,
+      authorityDirectory: paths.protectedRoot,
+    };
+  }
+
+  const existing = await lstat(paths.protectedRoot).catch((error: unknown) => {
+    if (
+      typeof error === "object" &&
+      error !== null &&
+      "code" in error &&
+      error.code === "ENOENT"
+    ) {
+      return undefined;
+    }
+    throw error;
+  });
+  if (existing !== undefined && !existing.isDirectory()) {
+    return {
+      status: "blocked",
+      failureCode: "AuthorityPathInvalid",
+      reason: `Sandbox authority path ${paths.protectedRoot} is not a regular directory; refusing to start.`,
+    };
+  }
+
+  const outputDirectory =
+    options.outputDirectory ??
+    join(dirname(paths.protectedRoot), "environment-checks");
+  const isRefresh = existing !== undefined;
+  options.onNotice?.(
+    isRefresh
+      ? "arbor: refreshing internal Linux sandbox qualification (~10-15s)..."
+      : "arbor: initializing internal Linux sandbox (~10-15s)...",
+  );
+  try {
+    const report = await (isRefresh ? reinstall : install)({
+      outputDirectory,
+      ...(options.onProgress === undefined
+        ? {}
+        : { onProgress: options.onProgress }),
+    });
+    if (!report.installed) {
+      const failedCases = report.checks
+        .filter((c) => c.verdict === "FAIL")
+        .map((c) => c.caseId);
+      const detail =
+        failedCases.length > 0
+          ? `failed checks: ${failedCases.join(", ")}`
+          : `status=${report.status}`;
+      return {
+        status: "blocked",
+        failureCode: "QualificationFailed",
+        reason: `Linux sandbox self-check failed (${detail}).`,
+      };
+    }
+    const verified = await probe(getSource());
+    if (verified.status !== "Supported") {
+      return {
+        status: "blocked",
+        failureCode: verified.failureCode ?? "QualificationFailed",
+        reason: `Linux sandbox remained unavailable after self-check (${verified.failureCode ?? verified.status}).`,
+      };
+    }
+    return {
+      status: "ready",
+      refreshed: true,
+      authorityDirectory: paths.protectedRoot,
+    };
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    return {
+      status: "blocked",
+      failureCode: "QualificationError",
+      reason: detail,
+    };
+  }
+};

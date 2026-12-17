@@ -13,11 +13,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  ensureInternalLinuxSandboxReady,
   installLinuxSandboxEnvironment,
   reinstallLinuxSandboxEnvironment,
 } from "../src/transport/linux-environment-install.js";
 import {
   LINUX_SETUP_LIMITS,
+  LINUX_SETUP_PROBE_CPU_TIME_MS,
+  LINUX_SETUP_PROBE_WALL_TIME_MS,
   matchesCpuLimitTerminationStderr,
   resolveLinuxSetupLimits,
 } from "../src/transport/linux-sandbox-checks.js";
@@ -182,5 +185,181 @@ describe("linux-sandbox-checks host compatibility", () => {
     const vps2 = resolveLinuxSetupLimits(2 * GiB);
     expect(vps2.memoryBytes).toBeGreaterThanOrEqual(512 * MiB);
     expect(vps2.memoryBytes).toBeLessThanOrEqual(1280 * MiB);
+  });
+
+  it("uses short second-scale probe limits while preserving full production validatedLimits", () => {
+    expect(LINUX_SETUP_PROBE_CPU_TIME_MS).toBeGreaterThanOrEqual(1_000);
+    expect(LINUX_SETUP_PROBE_CPU_TIME_MS).toBeLessThanOrEqual(5_000);
+    expect(LINUX_SETUP_PROBE_WALL_TIME_MS).toBeGreaterThanOrEqual(1_000);
+    expect(LINUX_SETUP_PROBE_WALL_TIME_MS).toBeLessThanOrEqual(5_000);
+    expect(LINUX_SETUP_LIMITS.wallTimeMs).toBe(300_000);
+    expect(LINUX_SETUP_LIMITS.cpuTimeMs).toBe(120_000);
+  });
+});
+
+describe("ensureInternalLinuxSandboxReady", () => {
+  it("fast-paths immediately when sandbox is already Supported", async () => {
+    const { authority } = await prepare();
+    const installSpy = vi.fn();
+    const reinstallSpy = vi.fn();
+    const res = await ensureInternalLinuxSandboxReady({
+      platform: "linux",
+      deps: {
+        findConfig: () => undefined,
+        isDisabledOverride: () => false,
+        getPaths: () => ({
+          protectedRoot: authority,
+          sourceFile: join(authority, "authority-bundle.json"),
+          highWaterFile: join(authority, "authority-high-water.json"),
+          forensicDirectory: join(authority, "forensic"),
+          sourceIdentity: "host:test",
+        }),
+        getSource: () => undefined,
+        probe: async () =>
+          ({ status: "Supported", failureCode: null }) as never,
+        install: installSpy as never,
+        reinstall: reinstallSpy as never,
+      },
+    });
+    expect(res).toEqual({
+      status: "ready",
+      refreshed: false,
+      authorityDirectory: authority,
+    });
+    expect(installSpy).not.toHaveBeenCalled();
+    expect(reinstallSpy).not.toHaveBeenCalled();
+  });
+
+  it("auto-installs when missing and auto-refreshes when a regular authority directory drifted", async () => {
+    const { authority } = await prepare();
+    let probeCount = 0;
+    const installSpy = vi.fn(async () => ({
+      installed: true,
+      status: "QualifiedCandidate",
+      checks: [],
+    }));
+    const reinstallSpy = vi.fn(async () => ({
+      installed: true,
+      status: "QualifiedCandidate",
+      checks: [],
+    }));
+    const paths = {
+      protectedRoot: authority,
+      sourceFile: join(authority, "authority-bundle.json"),
+      highWaterFile: join(authority, "authority-high-water.json"),
+      forensicDirectory: join(authority, "forensic"),
+      sourceIdentity: "host:test",
+    };
+
+    const first = await ensureInternalLinuxSandboxReady({
+      platform: "linux",
+      deps: {
+        findConfig: () => undefined,
+        isDisabledOverride: () => false,
+        getPaths: () => paths,
+        getSource: () => undefined,
+        probe: async () => {
+          probeCount += 1;
+          return {
+            status: probeCount === 1 ? "Experimental" : "Supported",
+            failureCode:
+              probeCount === 1 ? "QualificationMaterialMismatch" : null,
+          } as never;
+        },
+        install: installSpy as never,
+        reinstall: reinstallSpy as never,
+      },
+    });
+    expect(first).toEqual({
+      status: "ready",
+      refreshed: true,
+      authorityDirectory: authority,
+    });
+    expect(installSpy).toHaveBeenCalledTimes(1);
+    expect(reinstallSpy).not.toHaveBeenCalled();
+
+    // Simulate existing regular authority directory after an upgrade -> auto-refreshes via reinstall.
+    await mkdir(authority, { mode: 0o700 });
+    probeCount = 0;
+    const second = await ensureInternalLinuxSandboxReady({
+      platform: "linux",
+      deps: {
+        findConfig: () => undefined,
+        isDisabledOverride: () => false,
+        getPaths: () => paths,
+        getSource: () => undefined,
+        probe: async () => {
+          probeCount += 1;
+          return {
+            status: probeCount === 1 ? "Experimental" : "Supported",
+            failureCode:
+              probeCount === 1 ? "QualificationMaterialMismatch" : null,
+          } as never;
+        },
+        install: installSpy as never,
+        reinstall: reinstallSpy as never,
+      },
+    });
+    expect(second).toEqual({
+      status: "ready",
+      refreshed: true,
+      authorityDirectory: authority,
+    });
+    expect(reinstallSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("blocks startup fail-closed (no fallback) on symlink authority or failed qualification", async () => {
+    const { authority } = await prepare();
+    const external = join(root as string, "ext-target");
+    await mkdir(external);
+    await symlink(external, authority);
+    const paths = {
+      protectedRoot: authority,
+      sourceFile: join(authority, "authority-bundle.json"),
+      highWaterFile: join(authority, "authority-high-water.json"),
+      forensicDirectory: join(authority, "forensic"),
+      sourceIdentity: "host:test",
+    };
+
+    const symlinkRes = await ensureInternalLinuxSandboxReady({
+      platform: "linux",
+      deps: {
+        findConfig: () => undefined,
+        isDisabledOverride: () => false,
+        getPaths: () => paths,
+        getSource: () => undefined,
+        probe: async () =>
+          ({
+            status: "Experimental",
+            failureCode: "QualificationMaterialMismatch",
+          }) as never,
+      },
+    });
+    expect(symlinkRes.status).toBe("blocked");
+
+    await rm(authority, { force: true });
+    const failedRes = await ensureInternalLinuxSandboxReady({
+      platform: "linux",
+      deps: {
+        findConfig: () => undefined,
+        isDisabledOverride: () => false,
+        getPaths: () => paths,
+        getSource: () => undefined,
+        probe: async () =>
+          ({
+            status: "Unavailable",
+            failureCode: "PrerequisitesMissing",
+          }) as never,
+        install: (async () => ({
+          installed: false,
+          status: "Failed",
+          checks: [{ caseId: "file-rw", verdict: "FAIL" }],
+        })) as never,
+      },
+    });
+    expect(failedRes.status).toBe("blocked");
+    if (failedRes.status === "blocked") {
+      expect(failedRes.reason).toContain("file-rw");
+    }
   });
 });

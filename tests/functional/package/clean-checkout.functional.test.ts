@@ -373,9 +373,15 @@ describe("release-functional clean committed checkout", () => {
       const arborPort = await reserveLoopbackPort();
       const baseUrl = `http://127.0.0.1:${String(arborPort)}`;
 
+      // Packaged smoke runs under /tmp on GitHub-hosted Linux runners (no
+      // systemd --user cgroup session), so explicitly opt out of Linux sandbox
+      // enforcement while testing tarball packaging, auth, HTTP, and SQLite.
       writeFileSync(
         join(dataDirectory, "arbor.config.json"),
         JSON.stringify({
+          runtime: {
+            overrideMode: "Disabled",
+          },
           provider: {
             deploymentId: "dep-installed-smoke",
             modelRef: "model-openai-responses",
