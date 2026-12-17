@@ -244,50 +244,59 @@ export const formationAssignPlan = (args: {
   if (initialWork === undefined && trimmedPrompt.length === 0) {
     return null;
   }
-  const synthesizedConstraints: ReadonlyArray<string> = [
-    ...proposal.responsibilityDraft.excludes.map(
-      (excluded) => `Do not modify excluded path: ${excluded}`,
-    ),
-    ...(proposal.responsibilityScope !== undefined
-      ? [
-          `Stay within allowedWriteGlobs: ${proposal.responsibilityScope.allowedWriteGlobs.join(", ")}`,
-        ]
-      : []),
-    ...(proposal.requireVerification === true
-      ? ["Independent Verification PASS required before parent merge."]
-      : []),
-  ];
-  const synthesizedGoal =
-    trimmedPrompt.length > 240
-      ? `${trimmedPrompt.slice(0, 237)}...`
-      : trimmedPrompt;
   const effectiveWork =
     initialWork !== undefined
       ? initialWork
-      : {
-          objective: trimmedPrompt,
-          why:
-            proposal.rationale.trim().length > 0
+      : (() => {
+          const excludes = Array.isArray(proposal.responsibilityDraft?.excludes)
+            ? proposal.responsibilityDraft.excludes
+            : [];
+          const synthesizedConstraints: ReadonlyArray<string> = [
+            ...excludes.map(
+              (excluded) => `Do not modify excluded path: ${excluded}`,
+            ),
+            ...(proposal.responsibilityScope !== undefined
+              ? [
+                  `Stay within allowedWriteGlobs: ${proposal.responsibilityScope.allowedWriteGlobs.join(", ")}`,
+                ]
+              : []),
+            ...(proposal.requireVerification === true
+              ? ["Independent Verification PASS required before parent merge."]
+              : []),
+          ];
+          const synthesizedGoal =
+            trimmedPrompt.length > 240
+              ? `${trimmedPrompt.slice(0, 237)}...`
+              : trimmedPrompt;
+          const rationale =
+            typeof proposal.rationale === "string"
               ? proposal.rationale.trim()
-              : `Execute delegated mission for child workspace "${proposal.name}".`,
-          constraints: synthesizedConstraints,
-          completionExpectation:
-            "Complete the delegated mission inside this Workspace boundary, verify locally with tests/checks, and claim completion with concrete observed evidence.",
-          verificationMission: {
-            goal: `Verify completion of ${proposal.name}: ${synthesizedGoal}`,
-            criteria: [
-              {
-                criterionId: "crit-delegated-mission",
-                requirement: trimmedPrompt,
-                required: true,
-              },
-            ],
-            riskRequirements:
-              proposal.requireVerification === true
-                ? ["Independent Verification PASS required before merge."]
-                : [],
-          },
-        };
+              : "";
+          return {
+            objective: trimmedPrompt,
+            why:
+              rationale.length > 0
+                ? rationale
+                : `Execute delegated mission for child workspace "${proposal.name}".`,
+            constraints: synthesizedConstraints,
+            completionExpectation:
+              "Complete the delegated mission inside this Workspace boundary, verify locally with tests/checks, and claim completion with concrete observed evidence.",
+            verificationMission: {
+              goal: `Verify completion of ${proposal.name}: ${synthesizedGoal}`,
+              criteria: [
+                {
+                  criterionId: "crit-delegated-mission",
+                  requirement: trimmedPrompt,
+                  required: true,
+                },
+              ],
+              riskRequirements:
+                proposal.requireVerification === true
+                  ? ["Independent Verification PASS required before merge."]
+                  : [],
+            },
+          };
+        })();
   const payload = {
     workId: args.ids.workId,
     workspaceId: args.ids.workspaceId,

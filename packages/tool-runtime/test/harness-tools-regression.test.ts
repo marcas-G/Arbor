@@ -600,7 +600,7 @@ describe("3.3: shell-risk-classifier bypasses, Ask false positives, and Verifier
     ).toBe("Allow");
   });
 
-  it("allows strictly read-only shell commands in Ask mode and gates build/test/mutating commands", () => {
+  it("allows read-only and local build/test shell commands in Ask mode and gates mutating/dangerous-env commands (V3.1-D4)", () => {
     for (const command of [
       "git status --short",
       "git branch -a",
@@ -610,6 +610,12 @@ describe("3.3: shell-risk-classifier bypasses, Ask false positives, and Verifier
       'grep -n "pattern" src/index.ts',
       "jq '.name' package.json",
       'find src -name "*.ts"',
+      "npm run test",
+      "pnpm run test",
+      "pnpm run build",
+      'pytest -k "foo"',
+      "CI=1 pnpm test",
+      "NODE_ENV=test npx vitest run",
     ]) {
       expect(
         classifyShellCommand(command, { mode: "Ask" }).decision,
@@ -617,12 +623,6 @@ describe("3.3: shell-risk-classifier bypasses, Ask false positives, and Verifier
       ).toBe("Allow");
     }
     for (const command of [
-      "npm run test",
-      "pnpm run test",
-      "pnpm run build",
-      'pytest -k "foo"',
-      "CI=1 pnpm test",
-      "NODE_ENV=test npx vitest run",
       "find . -delete",
       "find . -exec rm {} ;",
       "LD_PRELOAD=/tmp/x.so pnpm test",

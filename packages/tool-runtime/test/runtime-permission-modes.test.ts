@@ -472,7 +472,7 @@ describe("ToolRuntimeLive workspace 3-tier permission modes", () => {
     });
   });
 
-  it("Ask mode auto-allows read-only tools & read-only shell, gates write & build/test/outbound shell, and honors remembered rules", async () => {
+  it("Ask mode auto-allows read-only tools, intra-workspace writes, and read-only/local-build shell, gates outbound shell, and honors remembered rules (V3.1-D4)", async () => {
     const modes = [modeRecord(parentWorkspaceId, "Ask")];
     const readTool = await runWithRuntime({ modes, toolName: "read" });
     expect(readTool.observation._tag).toBe("Success");
@@ -488,7 +488,7 @@ describe("ToolRuntimeLive workspace 3-tier permission modes", () => {
     expect(readOnlyShell.observation._tag).toBe("Success");
 
     const writeTool = await runWithRuntime({ modes, toolName: "write" });
-    expect(writeTool.observation._tag).toBe("ApprovalRequired");
+    expect(writeTool.observation._tag).toBe("Success");
 
     const testRun = await runWithRuntime({
       modes,
@@ -498,7 +498,7 @@ describe("ToolRuntimeLive workspace 3-tier permission modes", () => {
         cwd: { mount: "workspace", path: "." },
       }),
     });
-    expect(testRun.observation._tag).toBe("ApprovalRequired");
+    expect(testRun.observation._tag).toBe("Success");
 
     const promptPush = await runWithRuntime({
       modes,
