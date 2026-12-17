@@ -35,6 +35,7 @@ import {
   type SecretRef,
   sha256Hex,
   ToolCatalogPort,
+  ToolInvocationStore,
   TransactionPort,
   WorkRepository,
   WorkspaceRepository,
@@ -53,6 +54,7 @@ import {
   SemanticCpuRoleModelResolver,
   type SemanticCpuRoleModelTarget,
 } from "./semantic-cpu-bridge-port.js";
+import { makeInnerToolIndexAllocator } from "./semantic-cpu-helpers.js";
 
 export {
   makeWarmExecutorStateRegistry,
@@ -157,6 +159,8 @@ export const makeSemanticCpuExecutorBridgeLayer = (
       const assertionCheckerOpt =
         yield* Effect.serviceOption(AssertionCheckerPort);
       const approvalsOpt = yield* Effect.serviceOption(ExecutableApprovalStore);
+      const toolInvocationsOpt =
+        yield* Effect.serviceOption(ToolInvocationStore);
       const roleResolverOpt = yield* Effect.serviceOption(
         SemanticCpuRoleModelResolver,
       );
@@ -304,10 +308,18 @@ export const makeSemanticCpuExecutorBridgeLayer = (
             let interceptedTerminalOutcome:
               | SemanticCpuBridgeTerminalOutcome
               | undefined;
-            let innerToolCounter =
-              input.warmState.pausedApproval !== undefined
-                ? input.warmState.pausedApproval.stepMetrics.toolCalls + 1
-                : 0;
+            const innerToolIndexAllocator = makeInnerToolIndexAllocator({
+              executionId: execution.executionId,
+              parentCallRef: invocation.callRef,
+              initialIndex:
+                input.warmState.pausedApproval !== undefined
+                  ? input.warmState.pausedApproval.stepMetrics.toolCalls + 1
+                  : 0,
+              tx,
+              ...(Option.isSome(toolInvocationsOpt)
+                ? { toolInvocations: toolInvocationsOpt.value }
+                : {}),
+            });
             const executionFence =
               input.loopStepFence ??
               (context._tag === "ExecutionOrigin" &&
@@ -422,7 +434,13 @@ export const makeSemanticCpuExecutorBridgeLayer = (
                   toolInput.callRef === resumedApprovalBinding.pendingCallRef
                     ? resumedApprovalBinding
                     : undefined;
-                const idx = resumed !== undefined ? 0 : innerToolCounter++;
+                const idx =
+                  resumed !== undefined
+                    ? 0
+                    : yield* innerToolIndexAllocator.next({
+                        toolName: toolInput.toolName,
+                        argumentsJson: toolInput.argumentsJson,
+                      });
                 const childCallRef =
                   resumed !== undefined
                     ? resumed.callRef

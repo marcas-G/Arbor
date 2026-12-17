@@ -116,12 +116,15 @@ export const runSemanticExecutorStep = <EProvider>(input: {
     const paused = isWarmMain ? activeWarmState.pausedApproval : undefined;
     const checkpointIndex =
       paused !== undefined ? paused.checkpointIndex : messages.length;
-    const startTokens =
+    let startTokens =
       paused !== undefined
         ? paused.stepMetrics.startTokens
         : isWarmMain
           ? activeWarmState.estimatedTokens
           : 0;
+    let observedBaselineCalibrated = paused !== undefined;
+    let observedStaticOverheadTokens = 0;
+    let stepPromptTokens = 0;
 
     let executorTurns = paused?.stepMetrics.executorTurns ?? 0;
     const trackers: WarmStepMutableTrackers = {
@@ -240,7 +243,9 @@ export const runSemanticExecutorStep = <EProvider>(input: {
             summaryItem,
           ];
           nextDCache = purgeInvalidatedDCacheEntries(trackers.dCache);
-          nextEstimatedTokens = estimateItemsTokens(nextWarmMessages);
+          nextEstimatedTokens =
+            observedStaticOverheadTokens +
+            estimateItemsTokens(nextWarmMessages);
         } else if (isWarmMain) {
           deps.onExecutorProgress?.({
             phase: "commit",
@@ -327,8 +332,9 @@ export const runSemanticExecutorStep = <EProvider>(input: {
         role: "user",
         text: `[MICRO-INSTRUCTION #${activeWarmState.stepCount + 1} (${request.mode})]\nGoal: ${request.goal}${scopeLine}${inputsLine}\nExecute this complete closed-loop chunk efficiently (batch independent reads/checks, omit verbose narration between tool calls, resolve routine errors in-place) and return a compact factual summary (<= 2500 chars) when done.`,
       };
+      stepPromptTokens = estimateItemTokens(stepPrompt);
       messages.push(stepPrompt);
-      estimatedTokens += estimateItemTokens(stepPrompt);
+      estimatedTokens += stepPromptTokens;
     }
 
     for (;;) {
@@ -450,6 +456,17 @@ export const runSemanticExecutorStep = <EProvider>(input: {
         }
         const turnOut = turnResult.success;
         if (turnOut.observedInputTokens !== undefined) {
+          if (!observedBaselineCalibrated) {
+            observedBaselineCalibrated = true;
+            observedStaticOverheadTokens = Math.max(
+              0,
+              turnOut.observedInputTokens - estimateItemsTokens(messages),
+            );
+            startTokens = Math.max(
+              0,
+              turnOut.observedInputTokens - stepPromptTokens,
+            );
+          }
           estimatedTokens =
             turnOut.observedInputTokens + (turnOut.observedOutputTokens ?? 0);
         } else {

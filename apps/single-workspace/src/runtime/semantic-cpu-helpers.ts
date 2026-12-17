@@ -5,6 +5,7 @@ import {
 import {
   type CanonicalRegRef,
   DEFAULT_WORKSPACE_PERMISSION_MODE,
+  type ExecutionId,
   emptyWarmDCacheState,
   INLINE_MAX_BYTES,
   makeAuditProvenance,
@@ -15,17 +16,19 @@ import {
   type WorkspacePermissionMode,
 } from "@arbor/domain";
 import { previewPayloadBytes } from "@arbor/model-context";
-import type {
-  BlobStorePortService,
-  CpuBlobPinStoreService,
-  CpuRegisterStoreService,
-  CpuRunStoreService,
-  CpuWarmSessionStoreService,
-  TransactionPortService,
-  WorkspacePermissionStoreService,
-  WorkspaceRepositoryService,
+import {
+  type BlobStorePortService,
+  type CpuBlobPinStoreService,
+  type CpuRegisterStoreService,
+  type CpuRunStoreService,
+  type CpuWarmSessionStoreService,
+  deriveToolInvocationId,
+  type ToolInvocationStoreService,
+  type TransactionPortService,
+  type WorkspacePermissionStoreService,
+  type WorkspaceRepositoryService,
 } from "@arbor/ports";
-import { Effect, Option } from "effect";
+import { Effect, Option, Semaphore } from "effect";
 import type { WarmExecutorStateRegistry } from "./semantic-cpu-bridge-port.js";
 
 const encoder = new TextEncoder();
@@ -36,6 +39,82 @@ const MODE_RANK: Readonly<Record<WorkspacePermissionMode, number>> = {
   Plan: 0,
   Ask: 1,
   Bypass: 2,
+};
+
+export interface InnerToolIndexAllocator {
+  readonly next: (input: {
+    readonly toolName: string;
+    readonly argumentsJson: string;
+  }) => Effect.Effect<number, unknown>;
+}
+
+/**
+ * Allocates inner executor tool sequence indices (`:ex:<idx>`) for one
+ * Planner `dispatch_executor` invocation.
+ * - Starts at `initialIndex` (0 for fresh invocations, preserving P39 `:ex:0`
+ *   crash-recovery expectations).
+ * - Serializes concurrent parallel-read fibers via a 1-permit Semaphore so
+ *   parallel reads in one turn never claim the same slot.
+ * - When `toolInvocations` is available, skips already-occupied slots that are
+ *   not matching crash-replay/receipt candidates, preventing
+ *   `ToolInvocationIdentityConflict` when a Planner action replays after
+ *   `SandboxPolicyRequiredInterruption` or approval suspension while
+ *   preserving exact P39 unsettled intent & MayHaveStarted receipt replay.
+ */
+export const makeInnerToolIndexAllocator = (input: {
+  readonly executionId: ExecutionId;
+  readonly parentCallRef: string;
+  readonly initialIndex: number;
+  readonly tx: TransactionPortService;
+  readonly toolInvocations?: ToolInvocationStoreService;
+}): InnerToolIndexAllocator => {
+  const mutex = Semaphore.makeUnsafe(1);
+  const claimed = new Set<number>();
+  let cursor = Math.max(0, input.initialIndex);
+
+  return {
+    next: ({ toolName, argumentsJson }) =>
+      mutex.withPermits(1)(
+        Effect.gen(function* () {
+          for (;;) {
+            if (claimed.has(cursor)) {
+              cursor += 1;
+              continue;
+            }
+            const candidate = cursor;
+            cursor += 1;
+            if (input.toolInvocations === undefined) {
+              claimed.add(candidate);
+              return candidate;
+            }
+            const childCallRef = `${input.parentCallRef}:ex:${candidate}`;
+            const invocationId = deriveToolInvocationId(
+              input.executionId,
+              childCallRef,
+            );
+            const store = input.toolInvocations;
+            const priorOpt = yield* input.tx.transact(
+              store.findById(invocationId),
+            );
+            if (Option.isNone(priorOpt)) {
+              claimed.add(candidate);
+              return candidate;
+            }
+            const prior = priorOpt.value;
+            const isMatchingReplaySlot =
+              prior.executionId === input.executionId &&
+              prior.toolName === toolName &&
+              prior.argumentsJson === argumentsJson &&
+              (prior.settlement === null ||
+                prior.effectAdmissionState === "MayHaveStarted");
+            if (isMatchingReplaySlot) {
+              claimed.add(candidate);
+              return candidate;
+            }
+          }
+        }),
+      ),
+  };
 };
 
 /** Resolve effective WorkspacePermissionMode across the full ancestor lineage

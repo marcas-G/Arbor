@@ -244,4 +244,211 @@ describe("Semantic-CPU General Execution Efficiency & Budget Packing", () => {
     );
     expect(assertMsg?._tag === "ToolResult" && assertMsg.status).toBe("Failed");
   });
+
+  it("calibrates netTokenDelta against provider observedInputTokens baseline so static system/tool tokens never trigger false Dirty-Step Flush on fresh or post-flush chunks", async () => {
+    const env = makeInMemoryKernelEnv();
+
+    // Step 1 (fresh WarmMain): static system+tool prompt is ~4,150 tokens.
+    // 1 minor tool error occurs, and true step growth is ~8,750 tokens
+    // (total observed reaches 12,900, which exceeded 12,000 ONLY because of static overhead).
+    // Must Clean Commit (flushedDirtyTrace === false).
+    let turnA = 0;
+    const stepA = await Effect.runPromise(
+      env.tx.transact(
+        runSemanticExecutorStep({
+          request: {
+            mode: "WarmMain",
+            goal: "Inspect workspace and summarize",
+          },
+          warmState: createFreshWarmExecutorState({
+            workspaceId: WS,
+            frontierEpoch: 0,
+          }),
+          deps: {
+            workspaceId: WS,
+            frontierEpoch: 0,
+            modelRef: "deepseek-v4-flash",
+            contextWindowTokens: 128_000,
+            maxOutputTokens: 4096,
+            permissionMode: "Bypass",
+            networkEnabled: false,
+            systemInstructions: [
+              { slotId: "sys", authorityRole: "A0", text: "WarmExecutor" },
+            ],
+            availableTools: sampleTools,
+            invokeModel: () =>
+              Effect.sync(() => {
+                turnA += 1;
+                if (turnA === 1) {
+                  return {
+                    text: "",
+                    observedInputTokens: 4_250,
+                    observedOutputTokens: 200,
+                    toolCalls: [
+                      {
+                        callRef: "a_1",
+                        toolName: "read",
+                        argumentsJson: JSON.stringify({ path: "missing.ts" }),
+                      },
+                    ],
+                  };
+                }
+                if (turnA === 2) {
+                  return {
+                    text: "",
+                    observedInputTokens: 9_000,
+                    observedOutputTokens: 300,
+                    toolCalls: [
+                      {
+                        callRef: "a_2",
+                        toolName: "read",
+                        argumentsJson: JSON.stringify({ path: "real.ts" }),
+                      },
+                    ],
+                  };
+                }
+                return {
+                  text: "Inspection complete.",
+                  observedInputTokens: 12_400,
+                  observedOutputTokens: 500,
+                  toolCalls: [],
+                };
+              }),
+            invokeTool: ({ callRef }) =>
+              Effect.succeed(
+                callRef === "a_1"
+                  ? { status: "Failed" as const, error: "ENOENT: missing.ts" }
+                  : {
+                      status: "Succeeded" as const,
+                      output: "export const ok = true;",
+                    },
+              ),
+            blobs: env.blobs,
+            blobPins: env.blobPins,
+            now: () => NOW,
+          },
+        }),
+      ),
+    );
+    expect(stepA.report.status).toBe("OK");
+    expect(stepA.report.metrics.failedRetries).toBe(1);
+    expect(stepA.report.flushedDirtyTrace).toBe(false);
+    expect(stepA.nextWarmState.messages.length).toBeGreaterThan(2);
+
+    // Step 2: genuine >= 12,000 step-local token delta WITH error churn MUST still flush.
+    let turnB = 0;
+    const stepB = await Effect.runPromise(
+      env.tx.transact(
+        runSemanticExecutorStep({
+          request: { mode: "WarmMain", goal: "Heavy noisy investigation" },
+          warmState: createFreshWarmExecutorState({
+            workspaceId: WS,
+            frontierEpoch: 0,
+          }),
+          deps: {
+            workspaceId: WS,
+            frontierEpoch: 0,
+            modelRef: "deepseek-v4-flash",
+            contextWindowTokens: 128_000,
+            maxOutputTokens: 4096,
+            permissionMode: "Bypass",
+            networkEnabled: false,
+            systemInstructions: [
+              { slotId: "sys", authorityRole: "A0", text: "WarmExecutor" },
+            ],
+            availableTools: sampleTools,
+            invokeModel: () =>
+              Effect.sync(() => {
+                turnB += 1;
+                if (turnB === 1) {
+                  return {
+                    text: "",
+                    observedInputTokens: 4_250,
+                    observedOutputTokens: 200,
+                    toolCalls: [
+                      {
+                        callRef: "b_1",
+                        toolName: "read",
+                        argumentsJson: JSON.stringify({ path: "bad.ts" }),
+                      },
+                    ],
+                  };
+                }
+                return {
+                  text: "Done after heavy churn.",
+                  observedInputTokens: 17_200,
+                  observedOutputTokens: 500,
+                  toolCalls: [],
+                };
+              }),
+            invokeTool: () =>
+              Effect.succeed({
+                status: "Failed" as const,
+                error: "tool error",
+              }),
+            blobs: env.blobs,
+            blobPins: env.blobPins,
+            now: () => NOW,
+          },
+        }),
+      ),
+    );
+    expect(stepB.report.flushedDirtyTrace).toBe(true);
+
+    // Step 3 (immediately after Dirty-Step Flush): static overhead (~4,150) must still be
+    // excluded from step-local netTokenDelta so ~8,000 real growth does not false-flush again.
+    let turnC = 0;
+    const stepC = await Effect.runPromise(
+      env.tx.transact(
+        runSemanticExecutorStep({
+          request: { mode: "WarmMain", goal: "Follow-up clean edit" },
+          warmState: stepB.nextWarmState,
+          deps: {
+            workspaceId: WS,
+            frontierEpoch: 0,
+            modelRef: "deepseek-v4-flash",
+            contextWindowTokens: 128_000,
+            maxOutputTokens: 4096,
+            permissionMode: "Bypass",
+            networkEnabled: false,
+            systemInstructions: [
+              { slotId: "sys", authorityRole: "A0", text: "WarmExecutor" },
+            ],
+            availableTools: sampleTools,
+            invokeModel: () =>
+              Effect.sync(() => {
+                turnC += 1;
+                if (turnC === 1) {
+                  return {
+                    text: "",
+                    observedInputTokens: 4_500,
+                    observedOutputTokens: 150,
+                    toolCalls: [
+                      {
+                        callRef: "c_1",
+                        toolName: "read",
+                        argumentsJson: JSON.stringify({ path: "miss2.ts" }),
+                      },
+                    ],
+                  };
+                }
+                return {
+                  text: "Follow-up done.",
+                  observedInputTokens: 12_100,
+                  observedOutputTokens: 400,
+                  toolCalls: [],
+                };
+              }),
+            invokeTool: () =>
+              Effect.succeed({ status: "Failed" as const, error: "ENOENT" }),
+            blobs: env.blobs,
+            blobPins: env.blobPins,
+            now: () => NOW,
+          },
+        }),
+      ),
+    );
+    expect(stepC.report.status).toBe("OK");
+    expect(stepC.report.flushedDirtyTrace).toBe(false);
+  });
 });
