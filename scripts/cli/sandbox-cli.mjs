@@ -1,15 +1,14 @@
 import { execFileSync } from "node:child_process";
-import { statSync } from "node:fs";
+import { lstatSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { EXIT_CODES } from "./cli-parser.mjs";
 
-const pathExists = (targetPath) => {
+const lstatOrUndefined = (targetPath) => {
   try {
-    statSync(targetPath);
-    return true;
+    return lstatSync(targetPath);
   } catch {
-    return false;
+    return undefined;
   }
 };
 
@@ -132,8 +131,8 @@ export const runSandboxCli = async ({
   if (!quiet) {
     progressOut(
       locale === "zh-CN"
-        ? "正在实际检查隔离执行环境，约需 3 分钟。检查只使用临时目录。\n"
-        : "Running real Linux sandbox isolation checks (~3 minutes, temporary directories only)...\n",
+        ? "正在检查隔离执行环境（约需 10–15 秒，仅使用临时目录）…\n"
+        : "Running real Linux sandbox isolation checks (~10-15 seconds, temporary directories only)...\n",
     );
   }
 
@@ -255,11 +254,16 @@ export const runSandboxCli = async ({
 };
 
 /**
- * First-run Linux sandbox qualification for any fresh data directory.
- * Runs automatically even when the user already has a model config so newly
- * created data directories do not silently degrade to `Disabled` mode.
+ * Internal Linux sandbox gate run automatically on every `arbor start`.
+ * - Fast-path (~20ms): returns immediately when the existing authority already
+ *   matches the current build/host as `Supported`.
+ * - Auto-self-heal (~10-15s): transparently runs real isolation checks on first
+ *   run OR after Arbor/kernel/bwrap updates (when `protectedRoot` is absent or
+ *   a regular directory — never a symlink).
+ * - Fail-closed block: refuses to fall back to `Disabled` if sandbox setup
+ *   fails on this host (returns `EXIT_CODES.ENV_NOT_READY`).
  */
-export const ensureFirstRunLinuxSandbox = async ({
+export const ensureLinuxSandboxReady = async ({
   root,
   cliEntryPath,
   databaseFile,
@@ -272,7 +276,7 @@ export const ensureFirstRunLinuxSandbox = async ({
   loadDeps,
   runSetup,
 }) => {
-  if (platform !== "linux" || pathExists(databaseFile)) {
+  if (platform !== "linux") {
     return { status: "skipped", exitCode: EXIT_CODES.SUCCESS };
   }
   const deps =
@@ -335,25 +339,35 @@ export const ensureFirstRunLinuxSandbox = async ({
   }
 
   const paths = deps.defaultSandboxAuthorityPaths();
-  if (pathExists(paths.protectedRoot)) {
+  const existingAuthority = lstatOrUndefined(paths.protectedRoot);
+  if (existingAuthority !== undefined && !existingAuthority.isDirectory()) {
     stderr(
       locale === "zh-CN"
-        ? "已有隔离执行环境与当前安装不匹配；原配置和检查记录已保留。请运行 arbor sandbox setup --force 重新资格化。\n"
-        : "Existing sandbox authority does not match this installation. Run `arbor sandbox setup --force`.\n",
+        ? `隔离执行环境路径不是普通目录（${paths.protectedRoot}），已拒绝启动。\n`
+        : `Sandbox authority path is not a regular directory (${paths.protectedRoot}); refusing to start.\n`,
     );
-    return { status: "drift", exitCode: EXIT_CODES.ENV_NOT_READY };
+    return { status: "blocked", exitCode: EXIT_CODES.ENV_NOT_READY };
   }
 
+  const isRefresh = existingAuthority !== undefined;
   if (!quiet) {
     stderr(
-      locale === "zh-CN"
-        ? "首次初始化数据目录：正在检查并安装 Linux 隔离执行环境，约需 3 分钟…\n"
-        : "First-run setup: checking and installing Linux sandbox (~3 minutes)...\n",
+      isRefresh
+        ? locale === "zh-CN"
+          ? "检测到安装或系统环境已更新，正在自动刷新内部隔离沙箱（约需 10–15 秒）…\n"
+          : "Updating internal Linux sandbox for current installation/host (~10-15 seconds)...\n"
+        : locale === "zh-CN"
+          ? "正在自动初始化内部隔离沙箱（约需 10–15 秒）…\n"
+          : "Initializing internal Linux sandbox (~10-15 seconds)...\n",
     );
   }
   try {
     if (typeof runSetup === "function") {
-      await runSetup({ dataDir: dirname(databaseFile), quiet: json || quiet });
+      await runSetup({
+        dataDir: dirname(databaseFile),
+        force: isRefresh,
+        quiet: json || quiet,
+      });
     } else {
       execFileSync(
         process.execPath,
@@ -361,6 +375,7 @@ export const ensureFirstRunLinuxSandbox = async ({
           cliEntryPath,
           "sandbox",
           "setup",
+          ...(isRefresh ? ["--force"] : []),
           "--data-dir",
           dirname(databaseFile),
           ...(json || quiet ? ["--quiet"] : []),
@@ -372,13 +387,18 @@ export const ensureFirstRunLinuxSandbox = async ({
         },
       );
     }
-    return { status: "installed", exitCode: EXIT_CODES.SUCCESS };
+    return {
+      status: isRefresh ? "refreshed" : "installed",
+      exitCode: EXIT_CODES.SUCCESS,
+    };
   } catch {
     stderr(
       locale === "zh-CN"
-        ? "警告：首次命令隔离环境初始化未完成，Arbor 将以降级只读（Disabled）模式继续启动；可稍后运行 arbor sandbox setup 重试。\n"
-        : "Warning: Initial sandbox setup did not complete; Arbor will continue in degraded Disabled mode. Retry with `arbor sandbox setup`.\n",
+        ? "内部隔离沙箱不可用，已阻断启动（不降级裸跑）。请确认宿主机支持 Linux bwrap、unprivileged user namespace 及 systemd user cgroup v2。\n"
+        : "Linux sandbox is unavailable; startup blocked (no fallback). Verify bwrap, unprivileged user namespaces, and systemd user cgroup v2 on this host.\n",
     );
-    return { status: "degraded", exitCode: EXIT_CODES.SUCCESS };
+    return { status: "blocked", exitCode: EXIT_CODES.ENV_NOT_READY };
   }
 };
+
+export const ensureFirstRunLinuxSandbox = ensureLinuxSandboxReady;

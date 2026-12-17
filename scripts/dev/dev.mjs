@@ -143,10 +143,10 @@ const ensureDevLinuxSandboxAuthority = async ({
   if (process.platform !== "linux") return;
   const bwrapCheck = spawnSync("bwrap", ["--version"], { stdio: "ignore" });
   if (bwrapCheck.status !== 0) {
-    process.stdout.write(
-      "  sandbox:    bwrap not found on PATH; starting without NativeOsSupportedOnly\n",
+    process.stderr.write(
+      "  sandbox:    bwrap not found on PATH; blocking dev startup (Linux sandbox required, no fallback)\n",
     );
-    return;
+    process.exit(3);
   }
   const previousAuthorityDir = process.env.ARBOR_SANDBOX_AUTHORITY_DIR;
   process.env.ARBOR_SANDBOX_AUTHORITY_DIR = sandboxAuthorityDir;
@@ -218,14 +218,16 @@ const ensureDevLinuxSandboxAuthority = async ({
       );
     } else {
       process.stderr.write(
-        `  sandbox:    auto-qualification did not reach Supported (${report.status}); daemon will start fail-closed\n`,
+        `  sandbox:    auto-qualification did not reach Supported (${report.status}); blocking dev startup (no fallback)\n`,
       );
+      process.exit(3);
     }
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
     process.stderr.write(
-      `  sandbox:    auto-qualification skipped/failed (${detail}); daemon will start fail-closed\n`,
+      `  sandbox:    auto-qualification failed (${detail}); blocking dev startup (no fallback)\n`,
     );
+    process.exit(3);
   } finally {
     if (previousAuthorityDir === undefined) {
       delete process.env.ARBOR_SANDBOX_AUTHORITY_DIR;
