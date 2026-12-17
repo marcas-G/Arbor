@@ -22,6 +22,7 @@ import {
   IdGenerator,
   ModelCapabilityPort,
   type PortableModelRequestV2,
+  ProviderAdmission,
   ProviderPort,
   ProviderRuntime,
   type SecretRef,
@@ -34,8 +35,9 @@ import {
   type WorkspaceLongTermMemorySnapshot,
   WorkspaceRepository,
 } from "@arbor/ports";
-import { Context, Effect, Layer, Option, Stream } from "effect";
+import { Context, Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
+import { collectProviderPortWithAdmission } from "./provider-port-admission.js";
 import { SemanticCpuRoleModelResolver } from "./semantic-cpu-bridge-port.js";
 
 const DREAMING_OUTPUT_SCHEMA_JSON = JSON.stringify({
@@ -189,6 +191,10 @@ export interface WorkspaceDreamingLayerConfig {
     next: Partial<DreamingGuardrailPolicy>,
   ) => DreamingGuardrailPolicy;
   readonly resolveSecretRef?: () => SecretRef | undefined;
+  readonly resolveAdmissionTarget?: () => {
+    readonly deploymentKey?: string | undefined;
+    readonly isLocalEndpoint?: boolean | undefined;
+  };
 }
 
 export const makeWorkspaceDreamingServiceLayer = (
@@ -207,6 +213,8 @@ export const makeWorkspaceDreamingServiceLayer = (
       const workspaces = yield* WorkspaceRepository;
       const executions = yield* ExecutionRepository;
       const providerPortOpt = yield* Effect.serviceOption(ProviderPort);
+      const providerAdmissionOpt =
+        yield* Effect.serviceOption(ProviderAdmission);
       const secretStoreOpt = yield* Effect.serviceOption(SecretStorePort);
       const providerRuntimeOpt = yield* Effect.serviceOption(ProviderRuntime);
       const capabilityOpt = yield* Effect.serviceOption(ModelCapabilityPort);
@@ -245,31 +253,47 @@ export const makeWorkspaceDreamingServiceLayer = (
                     },
                   )
                 : undefined;
-            const deadlineIso = new Date(
-              (Number.isFinite(params.nowMs) ? params.nowMs : Date.now()) +
-                DREAMING_TURN_TIMEOUT_MS,
-            ).toISOString();
+            const admissionTarget = config.resolveAdmissionTarget?.();
             const controller = new AbortController();
-            const timer = setTimeout(
-              () => controller.abort(),
-              DREAMING_TURN_TIMEOUT_MS,
-            );
-            const collected = yield* Stream.runCollect(
-              providerPortOpt.value.runTurn({
-                request: params.request,
-                context: {
-                  providerTurnId: params.providerTurnId,
-                  attemptNo: 0,
-                  ...(params.secretRef !== undefined
-                    ? { secretRef: params.secretRef }
-                    : {}),
-                  ...(secretMaterial !== undefined ? { secretMaterial } : {}),
-                  cancellationSignal: controller.signal,
-                  turnDeadlineAt: deadlineIso,
-                },
-              }),
-            ).pipe(
-              Effect.ensuring(Effect.sync(() => clearTimeout(timer))),
+            let timer: ReturnType<typeof setTimeout> | undefined;
+            const collected = yield* collectProviderPortWithAdmission({
+              admission: Option.isSome(providerAdmissionOpt)
+                ? providerAdmissionOpt.value
+                : undefined,
+              deploymentKey: admissionTarget?.deploymentKey ?? params.modelRef,
+              isLocalEndpoint: admissionTarget?.isLocalEndpoint ?? false,
+              lane: "background",
+              fairKey: String(params.workspaceId),
+              cancellationSignal: controller.signal,
+              runStream: () => {
+                const startMs = Date.now();
+                const deadlineIso = new Date(
+                  startMs + DREAMING_TURN_TIMEOUT_MS,
+                ).toISOString();
+                timer = setTimeout(
+                  () => controller.abort(),
+                  DREAMING_TURN_TIMEOUT_MS,
+                );
+                return providerPortOpt.value.runTurn({
+                  request: params.request,
+                  context: {
+                    providerTurnId: params.providerTurnId,
+                    attemptNo: 0,
+                    ...(params.secretRef !== undefined
+                      ? { secretRef: params.secretRef }
+                      : {}),
+                    ...(secretMaterial !== undefined ? { secretMaterial } : {}),
+                    cancellationSignal: controller.signal,
+                    turnDeadlineAt: deadlineIso,
+                  },
+                });
+              },
+            }).pipe(
+              Effect.ensuring(
+                Effect.sync(() => {
+                  if (timer !== undefined) clearTimeout(timer);
+                }),
+              ),
               Effect.result,
             );
             if (collected._tag === "Failure") {
@@ -341,6 +365,10 @@ export const makeWorkspaceDreamingServiceLayer = (
                 triggerKind: params.triggerKind,
               }),
               request: params.request,
+              admissionHint: {
+                lane: "background",
+                fairKey: String(params.workspaceId),
+              },
               ...(params.secretRef === undefined
                 ? {}
                 : { secretRef: params.secretRef }),

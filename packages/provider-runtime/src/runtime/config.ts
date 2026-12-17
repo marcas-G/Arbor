@@ -25,6 +25,15 @@ export interface ProviderRuntimeConfig {
     readonly adapterId: string;
     readonly bindingFingerprint: string;
   };
+  /**
+   * Optional deployment admission defaults supplied by the Composition Root.
+   * Used transparently when a ProviderAdmission service is present in context.
+   */
+  readonly admission?: {
+    readonly deploymentKey?: string | undefined;
+    readonly isLocalEndpoint?: boolean | undefined;
+    readonly queueWaitTimeoutMs?: number | undefined;
+  };
   /** Explicit process-local crash qualification seam. Production Composition
    * leaves it absent; it is never sourced from a request or env var. */
   readonly qualificationProbe?: (

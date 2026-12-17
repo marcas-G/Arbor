@@ -731,6 +731,13 @@ export const prepareTurnForDecision = (
             executionPolicyOverrides: options.executionPolicyOverrides,
           }
         : {}),
+      admissionHint: {
+        lane:
+          isRootWorkspace || conversationExecution
+            ? "interactive"
+            : "delegated",
+        fairKey: String(input.execution.workspaceId),
+      },
     };
     return {
       _tag: "Prepared" as const,

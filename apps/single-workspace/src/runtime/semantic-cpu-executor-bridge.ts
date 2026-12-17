@@ -343,6 +343,10 @@ export const makeSemanticCpuExecutorBridgeLayer = (
                     warmEpoch: input.warmState.warmEpoch,
                   }),
                   request,
+                  admissionHint: {
+                    lane: "delegated",
+                    fairKey: String(execution.workspaceId),
+                  },
                   ...(target.secretRef === undefined
                     ? {}
                     : { secretRef: target.secretRef }),

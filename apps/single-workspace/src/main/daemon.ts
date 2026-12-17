@@ -10,6 +10,7 @@ import {
   PersistenceHealthProbe,
   ProjectDirectory,
   ProjectResourceProfilePort,
+  ProviderAdmission,
   ProviderPort,
   SandboxProcessPort,
   type SecretRef,
@@ -17,6 +18,7 @@ import {
   TransactionPort,
   WorkspaceRepository,
 } from "@arbor/ports";
+import { isLoopbackEndpointUrl } from "@arbor/provider-runtime";
 import { Effect, Option } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { CURRENT_MIGRATIONS, runMigrations } from "../composition.js";
@@ -36,6 +38,7 @@ import {
 import { WorkspaceDreamingService } from "../runtime/workspace-dreaming-service.js";
 import { makeWorkspaceTerminalRunnerFactory } from "../runtime/workspace-terminal-runner.js";
 import { makeWorkspaceVerifyAgentRunner } from "../sandbox/workspace-verify-agent.js";
+import { makeAdmissionAwareDeploymentProbe } from "../settings/admission-aware-probe.js";
 import { makeAgentPreferencesStore } from "../settings/agent-preferences.js";
 import { makeExternalServiceSettings } from "../settings/external-service-settings.js";
 import { hasConfiguredModel } from "../settings/model-setup.js";
@@ -209,6 +212,8 @@ export const runProductionDaemon = (
       const projectDirectory = yield* ProjectDirectory;
       const projectResourceProfiles = yield* ProjectResourceProfilePort;
       const runtimeInfo = yield* RuntimeIdentity;
+      const providerAdmissionOpt =
+        yield* Effect.serviceOption(ProviderAdmission);
       const settingsConfigPath =
         config.modelSetup?.configPath ??
         defaultArborConfigPath(config.databaseFile, config.explicitConfigPath);
@@ -220,7 +225,9 @@ export const runProductionDaemon = (
                 config.modelSetup.firstRunProcessExecutionMode,
             }
           : {}),
-        probeConnection: probeV1DeploymentConnection,
+        probeConnection: Option.isSome(providerAdmissionOpt)
+          ? makeAdmissionAwareDeploymentProbe(providerAdmissionOpt.value)
+          : probeV1DeploymentConnection,
         onConfiguredChange: (configured) => {
           // R7.3: Always reload (including configured=false when last model is deleted)
           // so provider hot-reload transitions fail-closed instead of reusing cached state.
@@ -261,6 +268,9 @@ export const runProductionDaemon = (
         explicitConfigPath: config.explicitConfigPath,
       });
       const workspaceVerifyAgentRunner = makeWorkspaceVerifyAgentRunner({
+        ...(Option.isSome(providerAdmissionOpt)
+          ? { admission: providerAdmissionOpt.value }
+          : {}),
         loadAgentPreferences: () => agentPreferencesStore.readPersisted(),
         getProvider: () => {
           if (config.modelSetup?.configured === false) return null;
@@ -275,6 +285,13 @@ export const runProductionDaemon = (
                 provider: hotProvider,
                 modelRef: selection.modelRef,
                 secretRef: selection.secretRef,
+                deploymentKey:
+                  selection.deploymentBinding?.deployment.deploymentId ??
+                  selection.deploymentFingerprint ??
+                  selection.modelRef,
+                isLocalEndpoint: isLoopbackEndpointUrl(
+                  selection.deploymentBinding?.deployment.endpoint,
+                ),
                 secretStore:
                   config.providerHotReload.getSecretStorePort() ??
                   (Option.isSome(secretStoreOpt)

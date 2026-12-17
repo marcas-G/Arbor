@@ -195,6 +195,7 @@ export const assembleDaemonAndTransportLayers = (params: {
   readonly repos: Layer.Layer<never, unknown>;
   readonly fence: Layer.Layer<never, unknown>;
   readonly provider: Layer.Layer<never, unknown>;
+  readonly providerAdmission: Layer.Layer<never, unknown>;
   readonly providerRuntime: Layer.Layer<never, unknown>;
   readonly secretStore: Layer.Layer<never, unknown>;
   readonly capability: Layer.Layer<never, unknown>;
@@ -229,6 +230,7 @@ export const assembleDaemonAndTransportLayers = (params: {
     repos,
     fence,
     provider,
+    providerAdmission,
     providerRuntime,
     secretStore,
     capability,
@@ -337,6 +339,7 @@ export const assembleDaemonAndTransportLayers = (params: {
     deploymentBinding,
     keylessLoopback,
     provider: provider as never,
+    providerAdmission: providerAdmission as never,
     providerRuntime: providerRuntime as never,
     secretStore: secretStore as never,
     capability: capability as never,
@@ -553,6 +556,7 @@ export const assembleDaemonAndTransportLayers = (params: {
       repos as never,
       fence as never,
       provider as never,
+      providerAdmission as never,
       providerRuntime as never,
       secretStore as never,
       modelContext,

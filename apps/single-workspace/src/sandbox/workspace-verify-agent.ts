@@ -19,12 +19,14 @@ import type {
   PortableInputItem,
   PortableModelRequestV2,
   PortableToolDefinition,
+  ProviderAdmissionService,
   ProviderPortService,
   SandboxProcessPortService,
   SecretRef,
   SecretStorePortService,
 } from "@arbor/ports";
-import { Effect, Stream } from "effect";
+import { Effect } from "effect";
+import { collectProviderPortWithAdmission } from "../runtime/provider-port-admission.js";
 import {
   runCommandInSandboxCopy,
   type WorkspaceVerifyCommandResult,
@@ -245,7 +247,10 @@ export interface WorkspaceVerifyAgentDeps {
     readonly modelRef: string;
     readonly secretRef?: SecretRef | undefined;
     readonly secretStore?: SecretStorePortService | undefined;
+    readonly deploymentKey?: string | undefined;
+    readonly isLocalEndpoint?: boolean | undefined;
   } | null;
+  readonly admission?: ProviderAdmissionService | undefined;
   readonly sandboxProcessPort?: SandboxProcessPortService | undefined;
   readonly loadAgentPreferences?:
     | (() => ResolvedAgentPreferences | undefined)
@@ -393,21 +398,28 @@ export const makeWorkspaceVerifyAgentRunner = (
       let events: ReadonlyArray<import("@arbor/ports").ProviderPortEvent>;
       try {
         const collected = await Effect.runPromise(
-          Stream.runCollect(
-            active.provider.runTurn({
-              request,
-              context: {
-                providerTurnId: turnId,
-                attemptNo: 0,
-                ...(active.secretRef === undefined
-                  ? {}
-                  : { secretRef: active.secretRef }),
-                ...(secretMaterial === undefined ? {} : { secretMaterial }),
-                cancellationSignal: controller.signal,
-                turnDeadlineAt: new Date(deadlineMs).toISOString(),
-              },
-            }),
-          ).pipe(Effect.result),
+          collectProviderPortWithAdmission({
+            admission: deps.admission,
+            deploymentKey: active.deploymentKey ?? active.modelRef,
+            isLocalEndpoint: active.isLocalEndpoint ?? false,
+            lane: "delegated",
+            fairKey: String(input.workspaceId),
+            cancellationSignal: controller.signal,
+            runStream: () =>
+              active.provider.runTurn({
+                request,
+                context: {
+                  providerTurnId: turnId,
+                  attemptNo: 0,
+                  ...(active.secretRef === undefined
+                    ? {}
+                    : { secretRef: active.secretRef }),
+                  ...(secretMaterial === undefined ? {} : { secretMaterial }),
+                  cancellationSignal: controller.signal,
+                  turnDeadlineAt: new Date(deadlineMs).toISOString(),
+                },
+              }),
+          }).pipe(Effect.result),
         );
         clearTimeout(timer);
         if (collected._tag === "Failure") {

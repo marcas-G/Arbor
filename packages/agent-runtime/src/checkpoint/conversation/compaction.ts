@@ -309,6 +309,10 @@ export const runConversationCheckpointCompaction = (
           outputContractRef,
           manifestJson,
           request,
+          admissionHint: {
+            lane: "interactive",
+            fairKey: String(input.execution.workspaceId),
+          },
         }),
         {
           onFailure: (cause) => ({ ok: false as const, cause }),

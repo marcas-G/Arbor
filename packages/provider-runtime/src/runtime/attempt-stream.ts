@@ -29,13 +29,14 @@ import {
   unknownFailure,
 } from "./failures.js";
 
-type AttemptResult =
+export type AttemptResult =
   | {
       readonly _tag: "Success";
       readonly events: ReadonlyArray<CanonicalProviderEvent>;
       readonly canonicalEventPrefixJson: string;
       readonly finishReason: string;
       readonly usageJson: string;
+      readonly ttftMs: number;
     }
   | {
       readonly _tag: "Failure";
@@ -134,6 +135,7 @@ export const consumeAttempt = (
     readonly canonicalEventPrefixJson?: string;
     readonly usage?: CanonicalUsage;
   }) => void,
+  onHealthyActivity?: () => void,
 ): Effect.Effect<
   AttemptResult,
   ProviderFailure | TransactionOperationalFailure
@@ -192,6 +194,7 @@ export const consumeAttempt = (
           : observationForContinuation(checkpoint);
       const attemptStartedAtMs = deps.runtimeClock.monotonicMillis();
       let responseStartedAtMs: number | null = null;
+      let firstSemanticEventAtMs: number | null = null;
       let lastActivityAtMs: number | null = null;
       let lastPersistedAtMs = attemptStartedAtMs;
       let pendingDeltaPersist = false;
@@ -356,6 +359,7 @@ export const consumeAttempt = (
             const heartbeatNowMs = deps.runtimeClock.monotonicMillis();
             if (responseStartedAtMs !== null) {
               lastActivityAtMs = heartbeatNowMs;
+              onHealthyActivity?.();
             }
             streamChunkCount += 1;
             if (streamChunkCount % 16 === 0) {
@@ -365,9 +369,11 @@ export const consumeAttempt = (
           }
           if (event._tag === "ReasoningPreviewDelta") {
             const previewNowMs = deps.runtimeClock.monotonicMillis();
+            firstSemanticEventAtMs ??= previewNowMs;
             if (responseStartedAtMs !== null) {
               lastActivityAtMs = previewNowMs;
             }
+            onHealthyActivity?.();
             try {
               input.onProgress?.({
                 _tag: "ReasoningPreview",
@@ -552,7 +558,9 @@ export const consumeAttempt = (
             yield* Effect.yieldNow;
           }
           if (canonical._tag !== "TurnStarted") {
+            firstSemanticEventAtMs ??= eventNowMs;
             lastActivityAtMs = eventNowMs;
+            onHealthyActivity?.();
           }
         }
       }
@@ -571,6 +579,8 @@ export const consumeAttempt = (
         consumerVisibleOutput: semanticOutputVisible(events),
       });
       yield* persist(visibleObservation);
+      const ttftEndMs =
+        firstSemanticEventAtMs ?? deps.runtimeClock.monotonicMillis();
       return {
         _tag: "Success",
         events,
@@ -579,6 +589,7 @@ export const consumeAttempt = (
         usageJson: JSON.stringify(
           usage === undefined ? UNKNOWN_USAGE : canonicalUsageOfEvent(usage),
         ),
+        ttftMs: Math.max(0, ttftEndMs - attemptStartedAtMs),
       };
     }),
   );

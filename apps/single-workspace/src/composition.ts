@@ -46,7 +46,11 @@ import {
   TransactionPort,
   WorkspaceRepository,
 } from "@arbor/ports";
-import { ProviderRuntimeLive } from "@arbor/provider-runtime";
+import {
+  AdaptiveProviderAdmissionLive,
+  isLoopbackEndpointUrl,
+  ProviderRuntimeLive,
+} from "@arbor/provider-runtime";
 import { Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { buildCommandAndToolFoundation } from "./composition/command-tool-foundation.js";
@@ -198,8 +202,17 @@ const buildSingleWorkspaceLayerInternal = (
     const activeFingerprint = isUnconfigured
       ? undefined
       : (live?.deploymentFingerprint ?? deploymentFingerprint);
+    const activeDeploymentKey =
+      activeBinding?.deployment.deploymentId ?? activeFingerprint ?? modelRef;
+    const activeIsLocalEndpoint = isLoopbackEndpointUrl(
+      activeBinding?.deployment.endpoint,
+    );
     return {
       systemDefault: SINGLE_WORKSPACE_PROVIDER_EXECUTION_POLICY,
+      admission: {
+        deploymentKey: activeDeploymentKey,
+        isLocalEndpoint: activeIsLocalEndpoint,
+      },
       ...(config.providerQualificationProbe !== undefined
         ? { qualificationProbe: config.providerQualificationProbe }
         : {}),
@@ -218,12 +231,14 @@ const buildSingleWorkspaceLayerInternal = (
         : {}),
     };
   };
+  const providerAdmission = memoizeLayer(AdaptiveProviderAdmissionLive());
   const memoizedProvider = memoizeLayer(provider);
   const providerRuntime = memoizeLayer(
     Layer.provide(
       ProviderRuntimeLive(resolveProviderRuntimeConfig),
       Layer.mergeAll(
         memoizedProvider,
+        providerAdmission,
         Layer.provide(ProviderTurnStoreLive, infra),
         transactionPortLayer,
         secretStore,
@@ -352,6 +367,7 @@ const buildSingleWorkspaceLayerInternal = (
     repos,
     fence,
     provider: memoizedProvider,
+    providerAdmission,
     providerRuntime,
     secretStore,
     capability: liveCapability,
