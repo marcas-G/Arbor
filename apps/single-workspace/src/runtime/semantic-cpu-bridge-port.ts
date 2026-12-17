@@ -108,10 +108,11 @@ export type SemanticCpuBridgeTerminalOutcome = Extract<
 >;
 
 export interface SemanticCpuBridgeTerminalDenial {
-  readonly terminalDenial: TerminalActionDenial;
+  readonly terminalDenial?: TerminalActionDenial;
   readonly disposition?: string;
   readonly resultRef?: string;
   readonly invocationId?: ToolInvocationId;
+  readonly reconciliationFactRef?: string;
 }
 
 export interface SemanticCpuExecutorBridgeResult {

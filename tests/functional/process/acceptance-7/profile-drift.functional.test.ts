@@ -21,7 +21,7 @@ const restartWithAh7ProfileDrift = async (
     fixture,
     targetExecutionId,
     targetInvocationId,
-    targetCallRef,
+    targetActionCallRef,
     effectFile,
     attemptsBeforeRecovery,
     bindingBeforeRecovery,
@@ -45,7 +45,7 @@ const restartWithAh7ProfileDrift = async (
       value.actions.some(
         (action) =>
           action.execution_id === targetExecutionId &&
-          action.call_ref === targetCallRef &&
+          action.call_ref === targetActionCallRef &&
           action.state === "ReconciliationPending",
       ) &&
       value.executions.some(
@@ -70,7 +70,8 @@ const restartWithAh7ProfileDrift = async (
     selected_fact_id: null,
   });
   expect(
-    drifted.actions.find((action) => action.call_ref === targetCallRef)?.state,
+    drifted.actions.find((action) => action.call_ref === targetActionCallRef)
+      ?.state,
   ).toBe("ReconciliationPending");
   expect(
     readReconciliationFacts(fixture.databaseFile, targetInvocationId),

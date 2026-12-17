@@ -20,6 +20,34 @@ import {
 
 const fixtures: ProductionFixture[] = [];
 const crashChild = resolve("tests/functional/support/ah-crash-child.mjs");
+const parentCallRefOf = (callRef: string | undefined): string => {
+  if (callRef === undefined) return "";
+  const idx = callRef.indexOf(":ex:");
+  return idx > 0 ? callRef.slice(0, idx) : callRef;
+};
+const actionResultsMatchingCallRef = (
+  snapshot: ReturnType<typeof durableSnapshot>,
+  callRef: string | undefined,
+) => {
+  const parentRef = parentCallRefOf(callRef);
+  return [...snapshot.toolResults, ...snapshot.controlResults].filter(
+    (result) => {
+      try {
+        const payload = JSON.parse(String(result.payload_json)) as {
+          readonly callRef?: unknown;
+        };
+        return (
+          (callRef !== undefined &&
+            callRef.length > 0 &&
+            payload.callRef === callRef) ||
+          (parentRef.length > 0 && payload.callRef === parentRef)
+        );
+      } catch {
+        return false;
+      }
+    },
+  );
+};
 let activePhase: string | undefined;
 let activeExecutionId: string | undefined;
 let activeDiagnosticTimer: ReturnType<typeof setTimeout> | undefined;
@@ -93,10 +121,32 @@ describe("Observation to StepEffectsCommitted process crash", () => {
                   },
                 };
           }
-          const hasRead = call.tools.some(
-            (tool) => tool.function?.name === "read",
-          );
-          if (hasRead && context.includes(marker)) {
+          if (available.has("read") && !available.has("dispatch_executor")) {
+            const lastUserIdx = call.messages.findLastIndex(
+              (message) => message.role === "user",
+            );
+            const stepTools = call.messages
+              .slice(lastUserIdx + 1)
+              .filter((message) => message.role === "tool");
+            if (stepTools.length > 0) {
+              return {
+                _tag: "Text",
+                text: `Read evidence FUNCTIONAL_VERIFIED for ${marker}`,
+              };
+            }
+            return {
+              _tag: "ToolCall",
+              name: "read",
+              arguments: {
+                target: { mount: "workspace", path: "proof.txt" },
+                limit: 200,
+              },
+            };
+          }
+          const targetWorkTurn =
+            available.has("dispatch_executor") &&
+            available.has("claim_completion");
+          if (targetWorkTurn && context.includes(marker)) {
             const hasReadResult = call.messages.some(
               (message) =>
                 message.role === "tool" &&
@@ -123,10 +173,10 @@ describe("Observation to StepEffectsCommitted process crash", () => {
               }
               return {
                 _tag: "ToolCall",
-                name: "read",
+                name: "dispatch_executor",
                 arguments: {
-                  target: { mount: "workspace", path: "proof.txt" },
-                  limit: 200,
+                  mode: "WarmMain",
+                  goal: `Read proof.txt for ${marker}.`,
                 },
               };
             }
@@ -362,8 +412,13 @@ describe("Observation to StepEffectsCommitted process crash", () => {
       const killedTargetInvocations = killed.toolInvocations.filter(
         (invocation) => invocation.execution_id === hit.executionId,
       );
-      const killedTargetResults = killed.toolResults.filter((result) =>
-        JSON.stringify(result).includes(hit.callRef ?? ""),
+      const killedActionCallRef =
+        typeof killedTargetActions[0]?.call_ref === "string"
+          ? killedTargetActions[0].call_ref
+          : undefined;
+      const killedTargetResults = actionResultsMatchingCallRef(
+        killed,
+        hit.callRef ?? killedActionCallRef,
       );
       const killedTargetInvocationIds = new Set(
         killedTargetInvocations.map((invocation) => invocation.invocation_id),
@@ -387,13 +442,18 @@ describe("Observation to StepEffectsCommitted process crash", () => {
         expect.objectContaining({
           execution_id: hit.executionId,
           action_index: 0,
-          action_kind: "read",
+          action_kind: "dispatch_executor",
           state: "Applied",
           result_ref: expect.stringMatching(/^result_/u),
           observation_source_ref: expect.stringMatching(/^observation_/u),
         }),
       ]);
       expect(killedTargetInvocations).toHaveLength(1);
+      expect(killedTargetInvocations[0]).toMatchObject({
+        execution_id: hit.executionId,
+        tool_name: "read",
+        settlement_kind: "Success",
+      });
       expect(killedTargetResults).toHaveLength(1);
       expect(killedTargetArtifacts).toHaveLength(1);
       expect(
@@ -485,8 +545,9 @@ describe("Observation to StepEffectsCommitted process crash", () => {
       const recoveredTargetInvocations = recovered.toolInvocations.filter(
         (invocation) => invocation.execution_id === hit.executionId,
       );
-      const recoveredTargetResults = recovered.toolResults.filter((result) =>
-        JSON.stringify(result).includes(hit.callRef ?? ""),
+      const recoveredTargetResults = actionResultsMatchingCallRef(
+        recovered,
+        hit.callRef ?? killedActionCallRef,
       );
       const recoveredTargetArtifacts = recovered.artifacts.filter((artifact) =>
         killedTargetInvocationIds.has(artifact.invocation_id),

@@ -21,6 +21,7 @@ import {
   type FenceProbe,
   fenceChild,
   type LeaseRow,
+  parentStepKeyOf,
   readApprovalSubjectRoute,
   readBindingForInvocation,
   readExecutableApprovalBinding,
@@ -80,6 +81,9 @@ describe("ToolInvocation settlement under P2 lease takeover", () => {
         if (
           !shellResponseGated &&
           call.tools.some((tool) => tool.function?.name === "shell") &&
+          !call.tools.some(
+            (tool) => tool.function?.name === "dispatch_executor",
+          ) &&
           JSON.stringify(call.messages).includes(steerMarker)
         ) {
           shellResponseGated = true;
@@ -127,7 +131,7 @@ describe("ToolInvocation settlement under P2 lease takeover", () => {
         }
         if (
           available.has("claim_completion") &&
-          available.has("shell") &&
+          available.has("dispatch_executor") &&
           context.includes(marker)
         ) {
           if (!context.includes(steerMarker)) {
@@ -140,6 +144,29 @@ describe("ToolInvocation settlement under P2 lease takeover", () => {
                 waitSpec: { mode: "Any", conditions: [{ _tag: "Manual" }] },
               },
             };
+          }
+          return {
+            _tag: "ToolCall",
+            name: "dispatch_executor",
+            arguments: {
+              mode: "WarmMain",
+              goal: `Proceed with ${steerMarker}: append ${effectMarker} once with shell for ${marker}.`,
+            },
+          };
+        }
+        if (
+          available.has("shell") &&
+          !available.has("dispatch_executor") &&
+          context.includes(steerMarker)
+        ) {
+          const lastUserIdx = call.messages.findLastIndex(
+            (message) => message.role === "user",
+          );
+          const hasToolResult = call.messages
+            .slice(lastUserIdx + 1)
+            .some((message) => message.role === "tool");
+          if (hasToolResult) {
+            return { _tag: "Text", text: `Observed ${marker}` };
           }
           targetToolCalls += 1;
           if (targetToolCalls > 4) {
@@ -274,6 +301,9 @@ describe("ToolInvocation settlement under P2 lease takeover", () => {
       fixture.databaseFile,
       executableApproval.approvalId,
     );
+    const approvalActionCallRef = parentStepKeyOf(approvalBinding.row.call_ref);
+    const isDelegatedApproval =
+      approvalActionCallRef !== approvalBinding.row.call_ref;
     expect(approvalBinding.row).toMatchObject({
       approval_id: executableApproval.approvalId,
       route_kind: "Executable",
@@ -290,8 +320,8 @@ describe("ToolInvocation settlement under P2 lease takeover", () => {
       episode_ref: workId,
       episode_revision: idleWork.revision + 1,
       action_state: "Pending",
-      action_kind: "shell",
-      action_call_ref: approvalBinding.row.call_ref,
+      action_kind: isDelegatedApproval ? "dispatch_executor" : "shell",
+      action_call_ref: approvalActionCallRef,
     });
     expect(JSON.parse(approvalBinding.row.arguments_json)).toEqual({
       command,
@@ -662,8 +692,10 @@ describe("ToolInvocation settlement under P2 lease takeover", () => {
         invocationRefs: [oldInvocationId],
       },
     });
+    const expectedStepCallRef = parentStepKeyOf(oldEffect.callRef ?? "");
+    const isDelegatedStep = expectedStepCallRef !== (oldEffect.callRef ?? "");
     expect(afterCurrentDrive.action).toMatchObject({
-      call_ref: oldEffect.callRef,
+      call_ref: expectedStepCallRef,
       state: "ReconciliationPending",
     });
     const unresolvedResults = toolResultsForCall(
@@ -672,15 +704,26 @@ describe("ToolInvocation settlement under P2 lease takeover", () => {
     );
     expect(unresolvedResults).toHaveLength(1);
     expect(unresolvedResults[0]?.row.source_kind).toBe("AgentLoopAction");
-    expect(unresolvedResults[0]?.payload).toMatchObject({
-      _tag: "ToolResult",
-      callRef: oldEffect.callRef,
-      toolName: "shell",
-      status: "OutcomeUnknown",
-      artifactRefs: [],
-      truncated: false,
-    });
-    expect(unresolvedResults[0]?.payload).not.toHaveProperty("canonicalRefs");
+    if (isDelegatedStep) {
+      expect(unresolvedResults[0]?.payload).toMatchObject({
+        _tag: "ControlResult",
+        callRef: expectedStepCallRef,
+        actionKind: "dispatch_executor",
+        status: "OutcomeUnknown",
+        disposition: "ExecutionSettlement:OutcomeUnknown",
+        truncated: false,
+      });
+    } else {
+      expect(unresolvedResults[0]?.payload).toMatchObject({
+        _tag: "ToolResult",
+        callRef: oldEffect.callRef,
+        toolName: "shell",
+        status: "OutcomeUnknown",
+        artifactRefs: [],
+        truncated: false,
+      });
+      expect(unresolvedResults[0]?.payload).not.toHaveProperty("canonicalRefs");
+    }
     expect(unresolvedResults[0]?.payload).not.toHaveProperty("resultRef");
     expect(unresolvedResults[0]?.payload).not.toHaveProperty("invocationId");
     expect(unresolvedResults[0]?.row.source_ref).toBe(

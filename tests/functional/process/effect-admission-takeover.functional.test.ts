@@ -14,6 +14,7 @@ import {
   fenceChild,
   fixtures,
   type Probe,
+  parentStepKeyOf,
   readExecutableApprovalBinding,
   readRows,
   recordProbe,
@@ -69,6 +70,7 @@ describe("effect-admission generation takeover", () => {
           : `printf '%s\\n' '${effectMarker}' >> '${effectFile}'`;
       const events: Probe[] = [];
       let targetProviderCalls = 0;
+      let targetShellToolCalls = 0;
       let manualWaitCalls = 0;
       let shellResponseGated = false;
       let releaseShellResponse!: () => void;
@@ -97,6 +99,9 @@ describe("effect-admission generation takeover", () => {
           if (
             !shellResponseGated &&
             call.tools.some((tool) => tool.function?.name === "shell") &&
+            !call.tools.some(
+              (tool) => tool.function?.name === "dispatch_executor",
+            ) &&
             context.includes(steerMarker)
           ) {
             shellResponseGated = true;
@@ -144,7 +149,7 @@ describe("effect-admission generation takeover", () => {
           }
           if (
             names.has("claim_completion") &&
-            names.has("shell") &&
+            names.has("dispatch_executor") &&
             context.includes(marker)
           ) {
             if (!context.includes(steerMarker)) {
@@ -168,14 +173,38 @@ describe("effect-admission generation takeover", () => {
             return targetProviderCalls === 1
               ? {
                   _tag: "ToolCall",
-                  name: "shell",
+                  name: "dispatch_executor",
                   arguments: {
-                    command,
-                    cwd: { mount: "workspace", path: "." },
-                    timeoutMs: 5_000,
+                    mode: "WarmMain",
+                    goal: `Proceed with ${steerMarker}: run one allowed shell write for ${marker}.`,
                   },
                 }
               : { _tag: "Text", text: `Observed ${marker}` };
+          }
+          if (
+            names.has("shell") &&
+            !names.has("dispatch_executor") &&
+            context.includes(steerMarker)
+          ) {
+            const lastUserIdx = call.messages.findLastIndex(
+              (message) => message.role === "user",
+            );
+            const hasToolResult = call.messages
+              .slice(lastUserIdx + 1)
+              .some((message) => message.role === "tool");
+            if (hasToolResult || targetShellToolCalls >= 1) {
+              return { _tag: "Text", text: `Observed ${marker}` };
+            }
+            targetShellToolCalls += 1;
+            return {
+              _tag: "ToolCall",
+              name: "shell",
+              arguments: {
+                command,
+                cwd: { mount: "workspace", path: "." },
+                timeoutMs: 5_000,
+              },
+            };
           }
           return { _tag: "Text", text: `Waiting for ${marker}` };
         },
@@ -345,6 +374,11 @@ describe("effect-admission generation takeover", () => {
           "P4 exact Executable approval binding or shell definition snapshot was absent",
         );
       }
+      const approvalActionCallRef = parentStepKeyOf(
+        executableApproval.call_ref,
+      );
+      const isDelegatedApproval =
+        approvalActionCallRef !== executableApproval.call_ref;
       expect(executableApproval).toMatchObject({
         approval_id: executableApprovalId,
         route_kind: "Executable",
@@ -359,8 +393,8 @@ describe("effect-admission generation takeover", () => {
         state: "Pending",
         revision: executableApprovalRevision,
         binding_proven: 1,
-        action_kind: "shell",
-        action_route_kind: "Executable",
+        action_kind: isDelegatedApproval ? "dispatch_executor" : "shell",
+        action_route_kind: isDelegatedApproval ? "Control" : "Executable",
         action_state: "Pending",
       });
       expect(
@@ -488,9 +522,11 @@ describe("effect-admission generation takeover", () => {
         execution_id: executionId,
         generation: oldGeneration,
       });
+      const stepCallRef = parentStepKeyOf(callRef);
+      const isDelegatedStep = stepCallRef !== callRef;
       expect(beforeTakeover.action).toMatchObject({
-        call_ref: callRef,
-        action_kind: "shell",
+        call_ref: stepCallRef,
+        action_kind: isDelegatedStep ? "dispatch_executor" : "shell",
         state: "Pending",
         observation_source_ref: null,
       });
@@ -526,13 +562,22 @@ describe("effect-admission generation takeover", () => {
         consumed_by: invocationId,
         binding_proven: 1,
         tool_invocation_id: invocationId,
-        logical_action_id: beforeTakeover.action?.logical_action_id,
+        logical_action_id: isDelegatedStep
+          ? executableApproval.logical_action_id
+          : beforeTakeover.action?.logical_action_id,
         call_ref: callRef,
-        action_kind: "shell",
-        action_route_kind: "Executable",
+        action_kind: isDelegatedStep ? "dispatch_executor" : "shell",
+        action_route_kind: isDelegatedStep ? "Control" : "Executable",
         action_state: "Pending",
-        action_call_ref: callRef,
+        action_call_ref: stepCallRef,
       });
+      if (isDelegatedStep) {
+        expect(
+          parentStepKeyOf(
+            beforeTakeover.executableApproval?.logical_action_id ?? "",
+          ),
+        ).toBe(beforeTakeover.action?.logical_action_id);
+      }
       expect(beforeTakeover.executableApproval?.state).toBe("Consumed");
       expect(beforeTakeover.executableApproval?.revision).toBeGreaterThan(
         executableApprovalRevision,
@@ -558,7 +603,7 @@ describe("effect-admission generation takeover", () => {
         executionId,
         invocationId,
         callRef,
-        logicalActionId: beforeTakeover.action?.logical_action_id,
+        logicalActionId: beforeTakeover.executableApproval?.logical_action_id,
         toolName: "shell",
         toolVersion: shellDefinition.version,
         sideEffectSemantics: scenario.sideEffectSemantics,

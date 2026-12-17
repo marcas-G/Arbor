@@ -6,18 +6,25 @@ import { durableSnapshot } from "../../support/ah-durable-snapshot.js";
 import { waitForPublic } from "../../support/public-client.js";
 import type { Ah7CrashContext } from "./start-fixture.js";
 import {
+  actionResultsForCall,
   findExactSourceReturn,
   readEffectAttempts,
   readReconciliationFacts,
   readTestExternalEffects,
-  readToolResultForCall,
   readV4InvocationApprovalBinding,
   reconciliationChild,
   waitForReconciliationSourceReturn,
 } from "./support.js";
 
 const runAh7SigkillRecovery = async (ctx: Ah7CrashContext): Promise<void> => {
-  const { fixture, hit, targetExecutionId, effectFile, marker } = ctx;
+  const {
+    fixture,
+    hit,
+    targetExecutionId,
+    targetActionCallRef,
+    effectFile,
+    marker,
+  } = ctx;
   const { reconciliationMode, proofMismatch } = ctx.flags;
   if (reconciliationMode === undefined)
     throw new Error("AH7 SIGKILL recovery requires a reconciliation mode");
@@ -208,7 +215,7 @@ const runAh7SigkillRecovery = async (ctx: Ah7CrashContext): Promise<void> => {
       value.actions.some(
         (action) =>
           action.execution_id === targetExecutionId &&
-          action.call_ref === hit?.callRef &&
+          action.call_ref === targetActionCallRef &&
           action.state === "Applied",
       ),
     45_000,
@@ -269,15 +276,13 @@ const runAh7SigkillRecovery = async (ctx: Ah7CrashContext): Promise<void> => {
       .filter((line) => line === marker),
   ).toHaveLength(1);
   expect(
-    recoveredAfterKill.toolResults.filter(
-      (row) => readToolResultForCall([row], hit?.callRef ?? "") !== undefined,
-    ),
+    actionResultsForCall(recoveredAfterKill, hit?.callRef ?? ""),
   ).toHaveLength(1);
   expect(
     recoveredAfterKill.actions.filter(
       (action) =>
         action.execution_id === targetExecutionId &&
-        action.call_ref === hit?.callRef,
+        action.call_ref === targetActionCallRef,
     ),
   ).toHaveLength(1);
   await waitForReconciliationSourceReturn(

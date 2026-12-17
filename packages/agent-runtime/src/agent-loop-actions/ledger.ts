@@ -678,7 +678,8 @@ export const makeActionLedger = (
                   (route._tag === "Control" &&
                     invocation.toolName === "dispatch_executor" &&
                     status === "Denied" &&
-                    resultMetadata.terminalDenial !== undefined)
+                    (resultMetadata.terminalDenial !== undefined ||
+                      disposition.startsWith("ReconciledNoEffect:")))
                     ? "TerminalRejected"
                     : "Applied",
                 resultRef,

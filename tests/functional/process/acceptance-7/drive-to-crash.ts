@@ -26,6 +26,7 @@ import type {
 import {
   crashChild,
   isToolResultFor,
+  parentCallRefOf,
   readEffectAttempts,
   readExecutableApprovalAfterRecovery,
   readExecutionProviderTurns,
@@ -353,7 +354,7 @@ export const reachAh7BoundaryAndCrash = async (
       parked.actions.filter(
         (action) =>
           action.execution_id === hit?.executionId &&
-          action.call_ref === hit?.callRef,
+          action.call_ref === parentCallRefOf(hit?.callRef),
       ),
     ).toEqual([
       expect.objectContaining({
@@ -372,7 +373,7 @@ export const reachAh7BoundaryAndCrash = async (
       }),
     ]);
     expect(
-      parked.toolResults.filter((row) =>
+      [...parked.toolResults, ...parked.controlResults].filter((row) =>
         isToolResultFor(row, hit?.invocationId ?? "", hit?.callRef ?? ""),
       ),
     ).toEqual([]);
@@ -412,6 +413,7 @@ export const reachAh7BoundaryAndCrash = async (
   }
   const targetExecutionId = hit.executionId;
   const targetCallRef = hit.callRef;
+  const targetActionCallRef = parentCallRefOf(targetCallRef);
   const targetInvocationId = hit.invocationId;
   if (preserveTakeoverFixtureOnFailure) {
     ctx.failureIdentity = {
@@ -515,7 +517,7 @@ export const reachAh7BoundaryAndCrash = async (
     (action) => action.execution_id === targetExecutionId,
   );
   const crashedAction = crashedActions.find(
-    (action) => action.call_ref === hit.callRef,
+    (action) => action.call_ref === targetActionCallRef,
   );
   if (
     crashedAction?.logical_action_id === undefined ||
@@ -524,7 +526,7 @@ export const reachAh7BoundaryAndCrash = async (
     throw new Error("AH7 crash snapshot lacks exact action identity");
   }
   expect(crashedActions).toHaveLength(1);
-  expect(crashedAction.call_ref).toBe(hit.callRef);
+  expect(crashedAction.call_ref).toBe(targetActionCallRef);
   const crashedTarget = readExecutionProviderTurns(
     fixture.databaseFile,
     targetExecutionId,
@@ -562,7 +564,8 @@ export const reachAh7BoundaryAndCrash = async (
       logical_action_id: crashedAction.logical_action_id,
       call_ref: crashedAction.call_ref,
       state: "Pending",
-      action_kind: "shell",
+      action_kind:
+        crashedAction.route_kind === "Control" ? "dispatch_executor" : "shell",
     }),
   ]);
   const effectPath = join(fixture.workspaceDirectory, effectFile);
@@ -584,6 +587,7 @@ export const reachAh7BoundaryAndCrash = async (
     crashedAction: narrowedCrashedAction,
     targetExecutionId,
     targetCallRef,
+    targetActionCallRef,
     targetInvocationId,
     bindingBeforeRecovery,
     attemptsBeforeRecovery,

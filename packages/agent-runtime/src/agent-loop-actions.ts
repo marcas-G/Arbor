@@ -10,7 +10,10 @@ import {
   sha256Hex,
 } from "@arbor/ports";
 import { Effect } from "effect";
-import { actionRejectionObservation } from "./agent-loop-actions/action-errors.js";
+import {
+  actionRejectionObservation,
+  isLeaseFencingRejected,
+} from "./agent-loop-actions/action-errors.js";
 import {
   consumeAuthorizedApprovalIfNeeded,
   ensureLoopStepAction,
@@ -129,6 +132,9 @@ const controlObservationMetadata = (
   ...(outcome.invocationId === undefined
     ? {}
     : { invocationId: outcome.invocationId }),
+  ...(outcome.reconciliationFactRef === undefined
+    ? {}
+    : { reconciliationFactRef: outcome.reconciliationFactRef }),
   ...(outcome.terminalDenial === undefined
     ? {}
     : { terminalDenial: outcome.terminalDenial }),
@@ -623,6 +629,12 @@ export const executeAgentLoopActions = (
       if (!handled.ok) {
         if (handled.cause._tag === "AgentActionRecoveryBlocked") {
           return { _tag: "RecoveryBlocked" };
+        }
+        if (
+          handled.cause._tag === "AgentActionOperationalFailure" &&
+          isLeaseFencingRejected(handled.cause.cause)
+        ) {
+          return yield* Effect.fail(handled.cause.cause);
         }
         if (handled.cause._tag === "AgentActionRejected") {
           const disposition = `ModelUsable:${handled.cause.code}`;

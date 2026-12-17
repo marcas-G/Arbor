@@ -77,8 +77,8 @@ export const startExecutableApproval = async (
           beforeResponse: async (call) => {
             const requestedWorkShell =
               call.tools.some((tool) => tool.function?.name === "shell") &&
-              call.tools.some(
-                (tool) => tool.function?.name === "claim_completion",
+              !call.tools.some(
+                (tool) => tool.function?.name === "dispatch_executor",
               );
             if (requestedWorkShell) {
               markShellActionRequested();
@@ -134,7 +134,7 @@ export const startExecutableApproval = async (
         };
       }
       if (
-        names.has("shell") &&
+        names.has("dispatch_executor") &&
         names.has("claim_completion") &&
         context.includes(marker)
       ) {
@@ -143,6 +143,28 @@ export const startExecutableApproval = async (
             message.role === "tool" && message.content?.includes(marker),
         );
         return effectReturned
+          ? { _tag: "Text", text: `Observed approved effect ${marker}` }
+          : {
+              _tag: "ToolCall",
+              name: "dispatch_executor",
+              arguments: {
+                mode: "WarmMain",
+                goal: `Move proof.txt and write ${marker} once with shell.`,
+              },
+            };
+      }
+      if (
+        names.has("shell") &&
+        !names.has("dispatch_executor") &&
+        context.includes(marker)
+      ) {
+        const lastUserIdx = call.messages.findLastIndex(
+          (message) => message.role === "user",
+        );
+        const hasToolResult = call.messages
+          .slice(lastUserIdx + 1)
+          .some((message) => message.role === "tool");
+        return hasToolResult
           ? { _tag: "Text", text: `Observed approved effect ${marker}` }
           : {
               _tag: "ToolCall",
@@ -270,6 +292,28 @@ export const startExecutableApproval = async (
       `P38 approval did not bind a durable AgentLoopStep for ${marker}`,
     );
   }
+  // Wait for the initial ApprovalRequired exit to finish persisting warm
+  // pausedApproval state and releasing its lease before tests inject
+  // StopExecution, crashes, or lease-acquisition gates.
+  await waitForPublic(
+    async () => {
+      const db = new DatabaseSync(fixture.databaseFile, { readOnly: true });
+      try {
+        return db
+          .prepare(
+            "SELECT expires_at FROM execution_leases WHERE execution_id = ?",
+          )
+          .get(before.approval?.execution_id ?? "") as
+          | { readonly expires_at: string }
+          | undefined;
+      } finally {
+        db.close();
+      }
+    },
+    (lease) =>
+      lease === undefined || Date.parse(lease.expires_at) <= Date.now(),
+    30_000,
+  );
   expect(before.approval.state).toBe("Pending");
   expect(before.approval.revision).toBe(0);
   expect(before.invocation).toBeUndefined();

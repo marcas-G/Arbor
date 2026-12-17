@@ -108,7 +108,7 @@ describe("Provider Runtime Phase 1 — real Runtime + controlled OpenAI Adapter"
       firstEventTimeoutMs: 300,
       streamIdleTimeoutMs: 300,
       turnTimeoutMs: 500,
-      maxAttempts: 2,
+      maxAttempts: 1,
       retryBackoffMs: 0,
     } satisfies ProviderRuntimeExecutionPolicy;
     const harness = makeHarness(

@@ -22,7 +22,10 @@ import {
   isDurableSuccessfulActionProgress,
   isMutatingSuccessfulActionProgress,
 } from "../safety-identity.js";
-import { actionRejectionObservation } from "./action-errors.js";
+import {
+  actionRejectionObservation,
+  isLeaseFencingRejected,
+} from "./action-errors.js";
 import {
   consumeAuthorizedApprovalIfNeeded,
   ensureLoopStepAction,
@@ -601,6 +604,12 @@ export const executeParallelSpawnAgentBatch = (
       if (!handled.ok) {
         if (handled.cause._tag === "AgentActionRecoveryBlocked") {
           return { _tag: "RecoveryBlocked" as const };
+        }
+        if (
+          handled.cause._tag === "AgentActionOperationalFailure" &&
+          isLeaseFencingRejected(handled.cause.cause)
+        ) {
+          return yield* Effect.fail(handled.cause.cause);
         }
         if (handled.cause._tag === "AgentActionRejected") {
           const disposition = `ModelUsable:${handled.cause.code}`;

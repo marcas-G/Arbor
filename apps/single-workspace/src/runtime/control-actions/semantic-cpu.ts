@@ -1,4 +1,5 @@
 import {
+  type AgentActionError,
   type AgentActionHandler,
   executeWorkingNoteInvalidate,
   executeWorkingNoteLoad,
@@ -449,11 +450,26 @@ export const makeSemanticCpuControlActionHandlers = (
               warmState,
             })
             .pipe(
-              Effect.mapError((cause) => ({
-                _tag: "AgentActionOperationalFailure" as const,
-                operation: "DispatchExecutor.bridge",
-                cause,
-              })),
+              Effect.mapError((cause) => {
+                if (
+                  typeof cause === "object" &&
+                  cause !== null &&
+                  "_tag" in cause
+                ) {
+                  const tag = (cause as { readonly _tag: unknown })._tag;
+                  if (
+                    tag === "AgentActionRecoveryBlocked" ||
+                    tag === "AgentActionOperationalFailure"
+                  ) {
+                    return cause as AgentActionError;
+                  }
+                }
+                return {
+                  _tag: "AgentActionOperationalFailure" as const,
+                  operation: "DispatchExecutor.bridge",
+                  cause,
+                };
+              }),
             );
           registry.set(execution.workspaceId, bridged.nextWarmState);
           if (action.mode === "WarmMain") {
@@ -504,12 +520,20 @@ export const makeSemanticCpuControlActionHandlers = (
               },
               status: "Denied" as const,
               disposition: bridged.terminalDenial.disposition ?? "Denied",
-              terminalDenial: bridged.terminalDenial.terminalDenial,
+              ...(bridged.terminalDenial.terminalDenial !== undefined
+                ? { terminalDenial: bridged.terminalDenial.terminalDenial }
+                : {}),
               ...(bridged.terminalDenial.resultRef !== undefined
                 ? { resultRef: bridged.terminalDenial.resultRef }
                 : {}),
               ...(bridged.terminalDenial.invocationId !== undefined
                 ? { invocationId: bridged.terminalDenial.invocationId }
+                : {}),
+              ...(bridged.terminalDenial.reconciliationFactRef !== undefined
+                ? {
+                    reconciliationFactRef:
+                      bridged.terminalDenial.reconciliationFactRef,
+                  }
                 : {}),
             };
           }

@@ -184,6 +184,34 @@ export const fenceChild = resolve(
   "tests/functional/support/tool-lease-fencing-child.mjs",
 );
 
+export const parentStepKeyOf = (value: string): string => {
+  const idx = value.indexOf(":ex:");
+  return idx > 0 ? value.slice(0, idx) : value;
+};
+
+const APPROVAL_ACTION_JOIN_SQL = `JOIN agent_loop_step_actions a
+               ON a.execution_id = ap.execution_id
+              AND a.logical_step_no = ap.logical_step_no
+              AND a.repair_attempt = ap.repair_attempt
+              AND (
+                (
+                  a.route_kind = 'Executable'
+                  AND a.action_index = ap.action_index
+                  AND a.logical_action_id = ap.logical_action_id
+                  AND a.call_ref = ap.call_ref
+                )
+                OR (
+                  a.route_kind = 'Control'
+                  AND a.action_kind = 'dispatch_executor'
+                  AND ap.action_index >= 1000
+                  AND a.action_index = (ap.action_index / 1000) - 1
+                  AND instr(ap.logical_action_id, ':ex:') > 1
+                  AND a.logical_action_id = substr(ap.logical_action_id, 1, instr(ap.logical_action_id, ':ex:') - 1)
+                  AND instr(ap.call_ref, ':ex:') > 1
+                  AND a.call_ref = substr(ap.call_ref, 1, instr(ap.call_ref, ':ex:') - 1)
+                )
+              )`;
+
 export const readRows = (
   databaseFile: string,
   executionId: string,
@@ -192,6 +220,7 @@ export const readRows = (
   workApprovalId: string,
   executableApprovalId: string,
 ): AdmissionRows => {
+  const stepCallRef = parentStepKeyOf(callRef);
   const db = new DatabaseSync(databaseFile, { readOnly: true });
   try {
     // Keep Invocation, Approval, lease and Execution in one SQLite view; the
@@ -230,7 +259,7 @@ export const readRows = (
               AND a.repair_attempt = s.repair_attempt
             WHERE a.execution_id = ? AND a.call_ref = ?`,
         )
-        .get(executionId, callRef) as AdmissionRows["step"],
+        .get(executionId, stepCallRef) as AdmissionRows["step"],
       steps: db
         .prepare(
           `SELECT logical_step_no, repair_attempt, provider_turn_id, state,
@@ -309,17 +338,17 @@ export const readRows = (
              FROM agent_loop_step_actions
             WHERE execution_id = ? AND call_ref = ?`,
         )
-        .get(executionId, callRef) as AdmissionRows["action"],
+        .get(executionId, stepCallRef) as AdmissionRows["action"],
       toolResults: db
         .prepare(
           `SELECT se.source_kind, se.source_ref, se.payload_json
              FROM session_entries se
              JOIN executions e ON e.session_id = se.session_id
             WHERE e.execution_id = ?
-              AND se.item_type = 'ToolResult'
-              AND json_extract(se.payload_json, '$.callRef') = ?`,
+              AND se.item_type IN ('ToolResult', 'ControlResult')
+              AND json_extract(se.payload_json, '$.callRef') IN (?, ?)`,
         )
-        .all(executionId, callRef)
+        .all(executionId, callRef, stepCallRef)
         .map((row) => {
           if (typeof row.payload_json !== "string") {
             throw new Error("ToolResult payload_json was not text");
@@ -383,13 +412,7 @@ export const readRows = (
                   a.state AS action_state, a.call_ref AS action_call_ref
              FROM action_approvals ap
              JOIN executions e ON e.execution_id = ap.execution_id
-             JOIN agent_loop_step_actions a
-               ON a.execution_id = ap.execution_id
-              AND a.logical_step_no = ap.logical_step_no
-              AND a.repair_attempt = ap.repair_attempt
-              AND a.action_index = ap.action_index
-              AND a.logical_action_id = ap.logical_action_id
-              AND a.call_ref = ap.call_ref
+             ${APPROVAL_ACTION_JOIN_SQL}
             WHERE ap.approval_id = ? AND ap.route_kind = 'Executable'`,
         )
         .get(executableApprovalId) as AdmissionRows["executableApproval"],
@@ -429,13 +452,7 @@ export const readExecutableApprovalBinding = (
                 a.state AS action_state, a.call_ref AS action_call_ref
            FROM action_approvals ap
            JOIN executions e ON e.execution_id = ap.execution_id
-           JOIN agent_loop_step_actions a
-             ON a.execution_id = ap.execution_id
-            AND a.logical_step_no = ap.logical_step_no
-            AND a.repair_attempt = ap.repair_attempt
-            AND a.action_index = ap.action_index
-            AND a.logical_action_id = ap.logical_action_id
-            AND a.call_ref = ap.call_ref
+           ${APPROVAL_ACTION_JOIN_SQL}
           WHERE ap.approval_id = ? AND ap.route_kind = 'Executable'
             AND ap.binding_proven = 1`,
       )

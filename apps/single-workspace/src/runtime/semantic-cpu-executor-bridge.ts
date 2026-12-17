@@ -24,7 +24,6 @@ import {
   BlobStorePort,
   Clock,
   CpuBlobPinStore,
-  CpuWarmSessionStore,
   EnvironmentRevisionStore,
   ExecutableApprovalStore,
   IdGenerator,
@@ -142,7 +141,6 @@ export const makeSemanticCpuExecutorBridgeLayer = (
       const works = yield* WorkRepository;
       const environmentRevisions = yield* EnvironmentRevisionStore;
       const blobPinsOpt = yield* Effect.serviceOption(CpuBlobPinStore);
-      const warmSessionsOpt = yield* Effect.serviceOption(CpuWarmSessionStore);
       const sandboxAuthorizationsOpt = yield* Effect.serviceOption(
         WorkspaceSandboxAuthorizationStore,
       );
@@ -298,7 +296,7 @@ export const makeSemanticCpuExecutorBridgeLayer = (
               | undefined;
             let innerToolCounter =
               input.warmState.pausedApproval !== undefined
-                ? input.warmState.pausedApproval.stepMetrics.toolCalls
+                ? input.warmState.pausedApproval.stepMetrics.toolCalls + 1
                 : 0;
             const executionFence =
               input.loopStepFence ??
@@ -404,27 +402,13 @@ export const makeSemanticCpuExecutorBridgeLayer = (
               readonly isBarrier: boolean;
             }): Effect.Effect<ExecutorToolExecutionResult, unknown> =>
               Effect.gen(function* () {
-                const idx = Option.isSome(warmSessionsOpt)
-                  ? yield* Effect.match(
-                      tx.transact(
-                        warmSessionsOpt.value.reserveInnerToolSeq(
-                          execution.workspaceId,
-                          input.frontierEpoch,
-                          nowStr,
-                        ),
-                      ),
-                      {
-                        onFailure: () => innerToolCounter++,
-                        onSuccess: (seq) => seq,
-                      },
-                    )
-                  : innerToolCounter++;
                 const startedAt = Date.now();
                 const resumed =
                   resumedApprovalBinding !== undefined &&
                   toolInput.callRef === resumedApprovalBinding.pendingCallRef
                     ? resumedApprovalBinding
                     : undefined;
+                const idx = resumed !== undefined ? 0 : innerToolCounter++;
                 const childCallRef =
                   resumed !== undefined
                     ? resumed.callRef
@@ -526,6 +510,22 @@ export const makeSemanticCpuExecutorBridgeLayer = (
 
                 const durationMs = Math.max(0, Date.now() - startedAt);
                 if (!handled.ok) {
+                  const err = handled.error as {
+                    readonly _tag?: unknown;
+                    readonly cause?: { readonly _tag?: unknown };
+                  } | null;
+                  if (
+                    err !== null &&
+                    typeof err === "object" &&
+                    (err._tag === "AgentActionRecoveryBlocked" ||
+                      err._tag === "LeaseFencingRejected" ||
+                      (err._tag === "AgentActionOperationalFailure" &&
+                        typeof err.cause === "object" &&
+                        err.cause !== null &&
+                        err.cause._tag === "LeaseFencingRejected"))
+                  ) {
+                    return yield* Effect.fail(handled.error);
+                  }
                   const errText =
                     typeof handled.error === "object" &&
                     handled.error !== null &&
@@ -576,10 +576,15 @@ export const makeSemanticCpuExecutorBridgeLayer = (
                   if (!ok) {
                     if (
                       outcome.status === "Denied" &&
-                      outcome.terminalDenial !== undefined
+                      (outcome.terminalDenial !== undefined ||
+                        outcome.disposition?.startsWith(
+                          "ReconciledNoEffect:",
+                        ) === true)
                     ) {
                       unresolvedDenials.set(toolInput.toolName, {
-                        terminalDenial: outcome.terminalDenial,
+                        ...(outcome.terminalDenial !== undefined
+                          ? { terminalDenial: outcome.terminalDenial }
+                          : {}),
                         ...(outcome.disposition !== undefined
                           ? { disposition: outcome.disposition }
                           : {}),
@@ -589,9 +594,15 @@ export const makeSemanticCpuExecutorBridgeLayer = (
                         ...(outcome.invocationId !== undefined
                           ? { invocationId: outcome.invocationId }
                           : {}),
+                        ...(outcome.reconciliationFactRef !== undefined
+                          ? {
+                              reconciliationFactRef:
+                                outcome.reconciliationFactRef,
+                            }
+                          : {}),
                       });
                       if (
-                        outcome.terminalDenial._tag === "P4NoEffectDenied" &&
+                        outcome.terminalDenial?._tag === "P4NoEffectDenied" &&
                         (outcome.terminalDenial.reasonCode ===
                           "ApprovalRejected" ||
                           outcome.terminalDenial.reasonCode ===

@@ -56,27 +56,47 @@ export const readExecutionProviderTurns = (
   }
 };
 
+export const parentCallRefOf = (callRef: string | undefined): string => {
+  if (callRef === undefined) return "";
+  const idx = callRef.indexOf(":ex:");
+  return idx > 0 ? callRef.slice(0, idx) : callRef;
+};
+
 export const isToolResultFor = (
   row: Readonly<Record<string, unknown>>,
   invocationId: string,
   callRef: string,
 ): boolean => {
+  const parentRef = parentCallRefOf(callRef);
   try {
     const payload = JSON.parse(String(row.payload_json)) as {
+      readonly _tag?: unknown;
       readonly invocationId?: unknown;
       readonly callRef?: unknown;
+      readonly actionKind?: unknown;
     };
+    if (payload._tag === "ControlResult") {
+      return (
+        parentRef.length > 0 &&
+        payload.callRef === parentRef &&
+        payload.actionKind === "dispatch_executor"
+      );
+    }
     return payload.invocationId === invocationId && payload.callRef === callRef;
   } catch {
     return false;
   }
 };
 
-export const readToolResultForCall = (
-  rows: ReadonlyArray<Readonly<Record<string, unknown>>>,
+export const actionResultsForCall = (
+  snapshot: {
+    readonly toolResults: ReadonlyArray<Readonly<Record<string, unknown>>>;
+    readonly controlResults: ReadonlyArray<Readonly<Record<string, unknown>>>;
+  },
   callRef: string,
-) =>
-  rows
+) => {
+  const parentRef = parentCallRefOf(callRef);
+  return [...snapshot.toolResults, ...snapshot.controlResults]
     .map((row) => {
       try {
         return {
@@ -90,7 +110,21 @@ export const readToolResultForCall = (
         return undefined;
       }
     })
-    .find((candidate) => candidate?.payload.callRef === callRef);
+    .filter(
+      (
+        candidate,
+      ): candidate is {
+        readonly row: Readonly<Record<string, unknown>>;
+        readonly payload: Record<string, unknown>;
+      } =>
+        candidate !== undefined &&
+        ((callRef.length > 0 && candidate.payload.callRef === callRef) ||
+          (parentRef.length > 0 &&
+            candidate.payload._tag === "ControlResult" &&
+            candidate.payload.actionKind === "dispatch_executor" &&
+            candidate.payload.callRef === parentRef)),
+    );
+};
 
 export interface ExecutableApprovalQualification {
   readonly approvalId: string;
@@ -121,6 +155,7 @@ export interface ExecutableApprovalQualification {
     readonly episode_ref: string | null;
     readonly episode_revision: number | null;
     readonly action_state: string;
+    readonly action_route_kind: string;
     readonly action_kind: string;
     readonly action_call_ref: string;
     readonly input_hash: string;
@@ -160,6 +195,7 @@ export const waitForExactShellApproval = async (input: {
                 a.action_index, a.logical_action_id, a.call_ref,
                 a.tool_invocation_id, e.episode_kind, e.episode_ref,
                 e.episode_revision, x.state AS action_state,
+                x.route_kind AS action_route_kind,
                 x.action_kind, x.call_ref AS action_call_ref, x.input_hash
            FROM action_approvals a
            JOIN executions e ON e.execution_id = a.execution_id
@@ -167,8 +203,24 @@ export const waitForExactShellApproval = async (input: {
              ON x.execution_id = a.execution_id
             AND x.logical_step_no = a.logical_step_no
             AND x.repair_attempt = a.repair_attempt
-            AND x.action_index = a.action_index
-            AND x.logical_action_id = a.logical_action_id
+            AND (
+              (
+                x.route_kind = 'Executable'
+                AND x.action_index = a.action_index
+                AND x.logical_action_id = a.logical_action_id
+                AND x.call_ref = a.call_ref
+              )
+              OR (
+                x.route_kind = 'Control'
+                AND x.action_kind = 'dispatch_executor'
+                AND a.action_index >= 1000
+                AND x.action_index = (a.action_index / 1000) - 1
+                AND instr(a.logical_action_id, ':ex:') > 1
+                AND x.logical_action_id = substr(a.logical_action_id, 1, instr(a.logical_action_id, ':ex:') - 1)
+                AND instr(a.call_ref, ':ex:') > 1
+                AND x.call_ref = substr(a.call_ref, 1, instr(a.call_ref, ':ex:') - 1)
+              )
+            )
           WHERE a.approval_id = ? AND a.route_kind = 'Executable'
             AND a.binding_proven = 1`,
       )
@@ -183,6 +235,10 @@ export const waitForExactShellApproval = async (input: {
       cwd: { mount: "workspace", path: "." },
       timeoutMs: 5_000,
     };
+    const isWarmExecutorBound = row.action_route_kind === "Control";
+    const expectedActionCallRef = isWarmExecutorBound
+      ? parentCallRefOf(row.call_ref)
+      : row.call_ref;
     expect(row).toMatchObject({
       approval_id: approvalId,
       route_kind: "Executable",
@@ -200,9 +256,11 @@ export const waitForExactShellApproval = async (input: {
       episode_ref: input.workId,
       episode_revision: 1,
       action_state: "Pending",
-      action_kind: "shell",
-      action_call_ref: row.call_ref,
-      input_hash: createHash("sha256").update(row.arguments_json).digest("hex"),
+      action_kind: isWarmExecutorBound ? "dispatch_executor" : "shell",
+      action_call_ref: expectedActionCallRef,
+      input_hash: isWarmExecutorBound
+        ? expect.stringMatching(/^[0-9a-f]{64}$/u)
+        : createHash("sha256").update(row.arguments_json).digest("hex"),
     });
     expect(JSON.parse(row.arguments_json)).toEqual(expectedArguments);
     const targetResourceSpaceIds = JSON.parse(
