@@ -138,6 +138,7 @@ export const runSemanticExecutorStep = <EProvider>(input: {
         : estimateItemsTokens(messages);
 
     const repeatedActionCounts = new Map<string, number>();
+    let maxOutputRetries = 0;
 
     const finalizeStep = (finalArgs: {
       readonly status: WarmStepOutcome;
@@ -379,7 +380,7 @@ export const runSemanticExecutorStep = <EProvider>(input: {
         const portableRequest = buildWarmExecutorPortableRequest({
           modelRef: deps.modelRef,
           systemInstructions: deps.systemInstructions,
-          appendOnlyItems: messages,
+          appendOnlyItems: [...messages],
           tools: stepTools,
           maxOutputTokens: deps.maxOutputTokens,
           ...(deps.promptCacheKey !== undefined
@@ -402,6 +403,33 @@ export const runSemanticExecutorStep = <EProvider>(input: {
           });
         }
         if (turnOut.toolCalls.length === 0) {
+          if (turnOut.finishReason === "MaxOutputTokens") {
+            if (maxOutputRetries < 1 && turnOut.text.trim().length === 0) {
+              maxOutputRetries += 1;
+              trackers.failedRetryCount += 1;
+              const retryPrompt: PortableInputItem = {
+                _tag: "Message",
+                role: "user",
+                text: "Your previous turn hit maxOutputTokens before emitting a tool call or final summary. Emit one concrete tool call now (one file or command at a time) or provide a concise status report.",
+              };
+              messages.push(retryPrompt);
+              estimatedTokens += estimateItemTokens(retryPrompt);
+              continue;
+            }
+            const truncationNote =
+              "Executor hit MaxOutputTokens before completing the micro-instruction; split large multi-file writes into smaller batches.";
+            trackers.failedNotes.push(truncationNote);
+            return yield* finalizeStep({
+              status: "FAILED",
+              summary:
+                turnOut.text.trim().length > 0
+                  ? `[Truncated at MaxOutputTokens] ${turnOut.text.trim()}`
+                  : `Executor stopped after hitting MaxOutputTokens (${trackers.toolCallsCount} tool calls, ${trackers.effectiveChanges.length} file changes). Split remaining work into smaller batches.`,
+              remainingChecklist: [
+                `Continue unfinished parts of goal in smaller batches: ${request.goal}`,
+              ],
+            });
+          }
           return yield* finalizeStep({
             status: "OK",
             summary:
@@ -585,16 +613,29 @@ const runPureExtractStep = <EProvider>(input: {
         : {}),
     });
     const output = yield* deps.invokeModel(req);
+    const truncated = output.finishReason === "MaxOutputTokens";
     const report: ExecutorHandoffReport = {
       mode: "PureExtract",
-      status: "OK",
-      summary: output.text.trim() || "(empty extraction)",
+      status: truncated ? "FAILED" : "OK",
+      summary: truncated
+        ? `[Truncated at MaxOutputTokens] ${output.text.trim() || "(empty extraction)"}`
+        : output.text.trim() || "(empty extraction)",
       effectiveChanges: [],
       verifiedFacts: [],
+      ...(truncated
+        ? {
+            avoidanceMemo:
+              "PureExtract hit MaxOutputTokens; slice operands or narrow the extraction schema.",
+          }
+        : {}),
       blobRefs: [],
       flushedDirtyTrace: false,
       resetAfterStep: false,
-      metrics: { toolCalls: 0, failedRetries: 0, executorTurns: 1 },
+      metrics: {
+        toolCalls: 0,
+        failedRetries: truncated ? 1 : 0,
+        executorTurns: 1,
+      },
     };
     const gated = yield* gateExecutorHandoffReport(
       report,

@@ -92,14 +92,7 @@ const summarizeApprovalRequest = (
   return `${toolName}(${argumentsJson.slice(0, 120)})`;
 };
 
-const buildExecutorSystemPrompt = (
-  mode: ExecutorDispatchMode,
-  scope?: ReadonlyArray<string>,
-): string => {
-  const scopeText =
-    scope !== undefined && scope.length > 0
-      ? `\nFocus scope: ${scope.join(", ")}`
-      : "";
+const buildExecutorSystemPrompt = (mode: ExecutorDispatchMode): string => {
   if (mode === "PureExtract") {
     return [
       "You are Arbor Semantic Executor (PureExtract mode).",
@@ -110,20 +103,14 @@ const buildExecutorSystemPrompt = (
     return [
       "You are Arbor Semantic Executor (ParallelReadOnly mode).",
       "Perform focused read-only investigation using admitted inspection tools and return a concise, factual report citing exact paths, symbols, and line ranges. Never attempt edits or shell execution.",
-      scopeText,
-    ]
-      .filter((part) => part.length > 0)
-      .join("\n");
+    ].join("\n");
   }
   return [
     "You are Arbor Semantic Executor (WarmMain mode).",
     "Execute the Planner's self-contained semantic objective end-to-end inside this Workspace using your admitted tools (file tools, shell, transform, assert).",
     "Use `transform` (zero-AI) for large log filtering/grep/jq/diff instead of dumping raw logs into your reasoning.",
     "When finished, report concisely: what changed, verified facts (tests/commands), any unresolved errors or failed approaches, and exact file paths.",
-    scopeText,
-  ]
-    .filter((part) => part.length > 0)
-    .join("\n");
+  ].join("\n");
 };
 
 export interface SemanticCpuExecutorBridgeConfig {
@@ -200,7 +187,7 @@ export const makeSemanticCpuExecutorBridgeLayer = (
           return {
             modelRef: cap.modelRef,
             contextWindowTokens: cap.contextWindow,
-            maxOutputTokens: Math.min(cap.outputCeiling, 8192),
+            maxOutputTokens: Math.min(cap.outputCeiling, 32768),
             ...(secretRef === undefined ? {} : { secretRef }),
           };
         });
@@ -351,6 +338,7 @@ export const makeSemanticCpuExecutorBridgeLayer = (
                 });
                 let text = "";
                 const toolCalls: WarmExecutorToolCall[] = [];
+                let finishReason: string | undefined;
                 let observedInputTokens: number | undefined;
                 let observedOutputTokens: number | undefined;
                 for (const event of runResult.events) {
@@ -362,6 +350,8 @@ export const makeSemanticCpuExecutorBridgeLayer = (
                       toolName: event.toolName,
                       argumentsJson: event.argumentsJson,
                     });
+                  } else if (event._tag === "TurnCompleted") {
+                    finishReason = event.finishReason;
                   } else if (event._tag === "UsageReported") {
                     observedInputTokens =
                       (observedInputTokens ?? 0) +
@@ -374,6 +364,7 @@ export const makeSemanticCpuExecutorBridgeLayer = (
                 return {
                   text,
                   toolCalls,
+                  ...(finishReason === undefined ? {} : { finishReason }),
                   ...(observedInputTokens === undefined
                     ? {}
                     : { observedInputTokens }),
@@ -644,7 +635,7 @@ export const makeSemanticCpuExecutorBridgeLayer = (
                   {
                     slotId: "semantic-executor-role",
                     authorityRole: "A0",
-                    text: buildExecutorSystemPrompt(input.mode, input.scope),
+                    text: buildExecutorSystemPrompt(input.mode),
                     trust: "CanonicalInstruction",
                     cacheClass: "Stable",
                   },

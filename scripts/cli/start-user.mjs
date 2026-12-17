@@ -33,7 +33,7 @@ import {
   resolveCliLocale,
 } from "./i18n-cli.mjs";
 import { runModelsCli } from "./models-cli.mjs";
-import { runSandboxCli } from "./sandbox-cli.mjs";
+import { ensureFirstRunLinuxSandbox, runSandboxCli } from "./sandbox-cli.mjs";
 import { runBackupCli, runUpgradeCli } from "./upgrade-cli.mjs";
 import {
   currentBuild,
@@ -340,72 +340,17 @@ const launchDaemon = async ({ background }) => {
     return EXIT_CODES.ENV_NOT_READY;
   }
 
-  // First-run Linux sandbox qualification before model setup captures initial process mode.
-  if (process.platform === "linux" && !pathExists(databaseFile)) {
-    const { findArborConfigFile } = await import(
-      pathToFileURL(
-        resolve(root, "apps/single-workspace/dist/settings/provider-config.js"),
-      ).href
-    );
-    const legacyModelConfigured = Boolean(
-      process.env.ARBOR_MODEL_BASE_URL || process.env.ARBOR_MODEL_NAME,
-    );
-    if (findArborConfigFile() === undefined && !legacyModelConfigured) {
-      const { defaultSandboxAuthoritySource, defaultSandboxAuthorityPaths } =
-        await import(
-          pathToFileURL(
-            resolve(
-              root,
-              "apps/single-workspace/dist/sandbox/sandbox-authority-default.js",
-            ),
-          ).href
-        );
-      const { probeInstalledLinuxSandbox } = await import(
-        pathToFileURL(
-          resolve(
-            root,
-            "apps/single-workspace/dist/sandbox/sandbox-linux-capability.js",
-          ),
-        ).href
-      );
-      const capability = await probeInstalledLinuxSandbox(
-        defaultSandboxAuthoritySource(),
-      );
-      if (capability.status !== "Supported") {
-        if (pathExists(defaultSandboxAuthorityPaths().protectedRoot)) {
-          process.stderr.write(
-            locale === "zh-CN"
-              ? "已有隔离执行环境与当前安装不匹配；原配置和检查记录已保留。请运行 arbor sandbox setup --force 重新资格化。\n"
-              : "Existing sandbox authority does not match this installation. Run `arbor sandbox setup --force`.\n",
-          );
-          return EXIT_CODES.ENV_NOT_READY;
-        }
-        process.stderr.write(
-          locale === "zh-CN"
-            ? "首次安装 Arbor：先检查并安装隔离执行环境，再打开模型配置。约需 3 分钟。\n"
-            : "First-run setup: checking and installing Linux sandbox (~3 minutes)...\n",
-        );
-        try {
-          execFileSync(
-            process.execPath,
-            [
-              fileURLToPath(import.meta.url),
-              "sandbox",
-              "setup",
-              "--data-dir",
-              dirname(databaseFile),
-            ],
-            { cwd: root, env: process.env, stdio: "inherit" },
-          );
-        } catch {
-          process.stderr.write(
-            locale === "zh-CN"
-              ? "警告：首次命令隔离环境初始化未完成，Arbor 将以降级只读（Disabled）模式继续启动；可稍后运行 arbor sandbox setup 重试。\n"
-              : "Warning: Initial sandbox setup did not complete; Arbor will continue in degraded Disabled mode. Retry with `arbor sandbox setup`.\n",
-          );
-        }
-      }
-    }
+  // First-run Linux sandbox qualification for any fresh data directory.
+  const firstRunSandbox = await ensureFirstRunLinuxSandbox({
+    root,
+    cliEntryPath: fileURLToPath(import.meta.url),
+    databaseFile,
+    locale,
+    json: flags.json,
+    quiet: flags.quiet,
+  });
+  if (firstRunSandbox.exitCode !== EXIT_CODES.SUCCESS) {
+    return firstRunSandbox.exitCode;
   }
 
   mkdirSync(dirname(databaseFile), { recursive: true, mode: 0o700 });

@@ -52,6 +52,7 @@ export interface WarmExecutorToolCall {
 export interface WarmExecutorTurnOutput {
   readonly text: string;
   readonly toolCalls: ReadonlyArray<WarmExecutorToolCall>;
+  readonly finishReason?: string;
   readonly observedInputTokens?: number;
   readonly observedOutputTokens?: number;
 }

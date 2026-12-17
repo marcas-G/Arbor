@@ -16,7 +16,7 @@ export const DEFAULT_MODEL_CATALOG: ModelCatalog = {
         modelRef: "model-openai-responses",
         family: "openai-responses",
         contextWindow: 200000,
-        outputCeiling: 16384,
+        outputCeiling: 32768,
         toolProtocol: "json",
         portableRequestCompatibility: {
           operationKinds: ["Inference", "CompactionSummary"],
@@ -65,7 +65,7 @@ export const DEFAULT_MODEL_CATALOG: ModelCatalog = {
         modelRef: "model-anthropic",
         family: "anthropic",
         contextWindow: 200000,
-        outputCeiling: 16384,
+        outputCeiling: 32768,
         toolProtocol: "json",
         portableRequestCompatibility: {
           operationKinds: ["Inference", "CompactionSummary"],
@@ -89,7 +89,7 @@ export const DEFAULT_MODEL_CATALOG: ModelCatalog = {
         modelRef: "model-gemini",
         family: "gemini",
         contextWindow: 1000000,
-        outputCeiling: 16384,
+        outputCeiling: 32768,
         toolProtocol: "json",
         portableRequestCompatibility: {
           operationKinds: ["Inference", "CompactionSummary"],

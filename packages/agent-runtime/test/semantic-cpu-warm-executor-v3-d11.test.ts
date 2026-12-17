@@ -380,4 +380,207 @@ describe("Semantic-CPU Warm Executor V3-D11 Guardrails", () => {
       hugeStep.report.blobRefs.some((b) => b.label === "full_executor_report"),
     ).toBe(true);
   });
+
+  it("retries once on empty MaxOutputTokens and fails honestly without faking OK when truncated", async () => {
+    const env = makeInMemoryKernelEnv();
+
+    // Case A: Turn 1 hits MaxOutputTokens with empty text -> retries once -> recovers cleanly.
+    let recoverTurn = 0;
+    const recovered = await Effect.runPromise(
+      env.tx.transact(
+        runSemanticExecutorStep({
+          request: {
+            mode: "WarmMain",
+            goal: "Create src/a.ts",
+            scope: ["src/a.ts"],
+          },
+          warmState: createFreshWarmExecutorState({
+            workspaceId: WS,
+            frontierEpoch: 0,
+          }),
+          deps: {
+            workspaceId: WS,
+            frontierEpoch: 0,
+            modelRef: "deepseek-v4-flash",
+            contextWindowTokens: 100_000,
+            maxOutputTokens: 32768,
+            permissionMode: "Bypass",
+            networkEnabled: false,
+            systemInstructions: [
+              { slotId: "sys", authorityRole: "A0", text: "WarmExecutor" },
+            ],
+            availableTools: sampleTools,
+            invokeModel: (req) =>
+              Effect.sync(() => {
+                recoverTurn += 1;
+                if (recoverTurn === 1) {
+                  return {
+                    text: "",
+                    toolCalls: [],
+                    finishReason: "MaxOutputTokens",
+                  };
+                }
+                if (recoverTurn === 2) {
+                  const lastItem = req.inputItems.at(-1);
+                  expect(
+                    lastItem?._tag === "Message" &&
+                      lastItem.text.includes("hit maxOutputTokens"),
+                  ).toBe(true);
+                  return {
+                    text: "",
+                    toolCalls: [
+                      {
+                        callRef: "c_w1",
+                        toolName: "write",
+                        argumentsJson: JSON.stringify({
+                          path: "src/a.ts",
+                          content: "export const a = 1;",
+                        }),
+                      },
+                    ],
+                    finishReason: "ToolCall",
+                  };
+                }
+                return {
+                  text: "Wrote src/a.ts cleanly.",
+                  toolCalls: [],
+                  finishReason: "Stop",
+                };
+              }),
+            invokeTool: () =>
+              Effect.succeed({
+                status: "Succeeded" as const,
+                output: "ok",
+                mutatedFile: {
+                  path: "src/a.ts",
+                  contentHash: "aaaa1111bbbb",
+                  action: "created" as const,
+                },
+              }),
+            blobs: env.blobs,
+            blobPins: env.blobPins,
+            now: () => NOW,
+          },
+        }),
+      ),
+    );
+    expect(recovered.report.status).toBe("OK");
+    expect(recovered.report.effectiveChanges).toHaveLength(1);
+    expect(recovered.report.metrics.executorTurns).toBe(3);
+
+    // Case B: Repeated MaxOutputTokens after partial write -> FAILED (never OK!), flushes dirty trace, keeps effectiveChanges & checklist.
+    let failTurn = 0;
+    const truncated = await Effect.runPromise(
+      env.tx.transact(
+        runSemanticExecutorStep({
+          request: {
+            mode: "WarmMain",
+            goal: "Write 5 files",
+            scope: ["src/b.ts", "src/c.ts"],
+          },
+          warmState: recovered.nextWarmState,
+          deps: {
+            workspaceId: WS,
+            frontierEpoch: 0,
+            modelRef: "deepseek-v4-flash",
+            contextWindowTokens: 100_000,
+            maxOutputTokens: 32768,
+            permissionMode: "Bypass",
+            networkEnabled: false,
+            systemInstructions: [
+              { slotId: "sys", authorityRole: "A0", text: "WarmExecutor" },
+            ],
+            availableTools: sampleTools,
+            invokeModel: () =>
+              Effect.sync(() => {
+                failTurn += 1;
+                if (failTurn === 1) {
+                  return {
+                    text: "",
+                    toolCalls: [
+                      {
+                        callRef: "c_w2",
+                        toolName: "write",
+                        argumentsJson: JSON.stringify({
+                          path: "src/b.ts",
+                          content: "export const b = 2;",
+                        }),
+                      },
+                    ],
+                    finishReason: "ToolCall",
+                  };
+                }
+                return {
+                  text: "",
+                  toolCalls: [],
+                  finishReason: "MaxOutputTokens",
+                };
+              }),
+            invokeTool: () =>
+              Effect.succeed({
+                status: "Succeeded" as const,
+                output: "ok",
+                mutatedFile: {
+                  path: "src/b.ts",
+                  contentHash: "bbbb2222cccc",
+                  action: "created" as const,
+                },
+              }),
+            blobs: env.blobs,
+            blobPins: env.blobPins,
+            now: () => NOW,
+          },
+        }),
+      ),
+    );
+    expect(truncated.report.status).toBe("FAILED");
+    expect(truncated.report.flushedDirtyTrace).toBe(true);
+    expect(truncated.report.effectiveChanges).toHaveLength(1);
+    expect(truncated.report.effectiveChanges[0]?.path).toBe("src/b.ts");
+    expect(truncated.report.avoidanceMemo).toContain("MaxOutputTokens");
+    expect(truncated.report.remainingChecklist?.[0]).toContain(
+      "smaller batches",
+    );
+
+    // Case C: PureExtract hitting MaxOutputTokens -> FAILED (never OK).
+    const truncatedExtract = await Effect.runPromise(
+      env.tx.transact(
+        runSemanticExecutorStep({
+          request: { mode: "PureExtract", goal: "Extract schema" },
+          warmState: createFreshWarmExecutorState({
+            workspaceId: WS,
+            frontierEpoch: 0,
+          }),
+          deps: {
+            workspaceId: WS,
+            frontierEpoch: 0,
+            modelRef: "deepseek-v4-flash",
+            contextWindowTokens: 100_000,
+            maxOutputTokens: 32768,
+            permissionMode: "Ask",
+            networkEnabled: false,
+            systemInstructions: [
+              { slotId: "sys", authorityRole: "A0", text: "Extract" },
+            ],
+            availableTools: sampleTools,
+            invokeModel: () =>
+              Effect.succeed({
+                text: '{"partial": true',
+                toolCalls: [],
+                finishReason: "MaxOutputTokens",
+              }),
+            invokeTool: () =>
+              Effect.succeed({ status: "Succeeded" as const, output: "n/a" }),
+            blobs: env.blobs,
+            blobPins: env.blobPins,
+            now: () => NOW,
+          },
+        }),
+      ),
+    );
+    expect(truncatedExtract.report.status).toBe("FAILED");
+    expect(truncatedExtract.report.summary).toContain(
+      "[Truncated at MaxOutputTokens]",
+    );
+  });
 });

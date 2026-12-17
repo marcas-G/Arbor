@@ -70,7 +70,7 @@ export const makeSemanticCpuRoleModelResolverLayer = (input: {
             const target: SemanticCpuRoleModelTarget = {
               modelRef,
               contextWindowTokens: cap.contextWindow,
-              maxOutputTokens: Math.min(cap.outputCeiling, 8192),
+              maxOutputTokens: Math.min(cap.outputCeiling, 32768),
               ...(secretRef === undefined ? {} : { secretRef }),
             };
             return target;

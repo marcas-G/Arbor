@@ -159,6 +159,35 @@ describe("useConversationProgress", () => {
     });
   });
 
+  it("inserts paragraph breaks between consecutive turns while keeping same-turn deltas contiguous", async () => {
+    const stream = makeStream([
+      'id: 1\ndata: {"type":"delta","executionId":"exe_p","providerTurnId":"ptn_1","attemptNo":0,"text":"First turn "}\n\n',
+      'id: 2\ndata: {"type":"delta","executionId":"exe_p","providerTurnId":"ptn_1","attemptNo":0,"text":"done."}\n\n',
+      'id: 3\ndata: {"type":"delta","executionId":"exe_p","providerTurnId":"ptn_2","attemptNo":0,"text":"Second turn starts."}\n\n',
+      'id: 4\ndata: {"type":"delta","executionId":"exe_p","providerTurnId":"ptn_2","attemptNo":0,"text":"\\n"}\n\n',
+      'id: 5\ndata: {"type":"delta","executionId":"exe_p","providerTurnId":"ptn_3","attemptNo":0,"text":"Third turn after single newline."}\n\n',
+      'id: 6\ndata: {"type":"settled","executionId":"exe_p"}\n\n',
+    ]);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () =>
+          new Response(stream, {
+            status: 200,
+            headers: { "content-type": "text/event-stream" },
+          }),
+      ),
+    );
+    const { result } = renderHook(
+      () => useConversationProgress("msg_multi_turn", true),
+      { wrapper },
+    );
+    await waitFor(() => expect(result.current?.stage).toBe("done"));
+    expect(result.current?.text).toBe(
+      "First turn done.\n\nSecond turn starts.\n\nThird turn after single newline.",
+    );
+  });
+
   it("matches out-of-order concurrent tool-finished frames by callRef and falls back FIFO without callRef", async () => {
     const stream = makeStream([
       'id: 1\ndata: {"type":"tool-started","executionId":"exe_p","providerTurnId":"ptn_1","attemptNo":0,"callRef":"call_1","toolName":"read","summary":"a.ts"}\n\n',
