@@ -669,4 +669,97 @@ describe("Orphan workspace-level verification recovery (work_id IS NULL / Delive
       conclusionReason: "Orphaned",
     });
   });
+
+  it("does NOT spawn a retry verification when DeliveryGate verifier settled Interrupted(ExecutableToolInvocationRejected)", async () => {
+    const runtimeDir = makeTempDir("arbor-ws-orphan-nonretryable-");
+    const commands: Array<{
+      readonly commandType: string;
+      readonly payload: Record<string, unknown>;
+    }> = [];
+    const result = await Effect.runPromise(
+      makeOrphanVerificationRecovery({
+        sql: {
+          unsafe: () =>
+            Effect.succeed([
+              { verification_id: openVerId, project_id: projectId },
+            ]),
+        } as never,
+        tx: {
+          transact: (eff: Effect.Effect<unknown, unknown, TransactionScope>) =>
+            Effect.provideService(eff, TransactionScope, {
+              session: { id: "tx" },
+            } as never),
+        } as never,
+        verifications: {
+          findById: () =>
+            Effect.succeed(
+              Option.some({
+                verificationId: openVerId,
+                workId: null,
+                ownerWorkspaceId: verifyWsId,
+                targetWorkRevision: parse(WorkRevision)(0),
+                triggerKind: "DeliveryGate" as const,
+                verificationTier: "Standard" as const,
+                changesetDigest: "sha256:def",
+                missionSnapshot: {
+                  goal: "Verify delivery",
+                  criteria: [],
+                  riskRequirements: [],
+                },
+                verificationExecutionIds: [settledExeId],
+                state: { status: "Open" as const },
+              }),
+            ),
+          listByWorkspace: () => Effect.succeed([]),
+        } as never,
+        executions: {
+          findById: () =>
+            Effect.succeed(
+              Option.some({
+                executionId: settledExeId,
+                state: {
+                  status: "Settled" as const,
+                  settlement: {
+                    _tag: "Interrupted" as const,
+                    result: {
+                      _tag: "ControlledInterruption" as const,
+                      reason: "ExecutableToolInvocationRejected",
+                    },
+                  },
+                },
+              }),
+            ),
+        } as never,
+        gateway: {
+          execute: (envelope: {
+            readonly commandType: string;
+            readonly payload: Record<string, unknown>;
+          }) =>
+            Effect.sync(() => {
+              commands.push(envelope);
+              return { resolution: { _tag: "Committed" } };
+            }),
+        } as never,
+        clock: {
+          now: () => Effect.succeed("2026-12-17T00:00:00.000Z"),
+        } as never,
+        ids: {
+          generate: (prefix: string) => Effect.succeed(`${prefix}_1` as never),
+        } as never,
+        principal: parse(Principal)("system:daemon"),
+        runtimeDirectory: runtimeDir,
+      }),
+    );
+
+    expect(result.retriedVerificationIds).toEqual([]);
+    expect(result.escalatedVerificationIds).toEqual([openVerId]);
+    expect(commands.map((c) => c.commandType)).toEqual([
+      "ConcludeVerification",
+    ]);
+    expect(commands[0]?.payload).toMatchObject({
+      verificationId: openVerId,
+      verdict: "Unknown",
+      conclusionReason: "Orphaned",
+    });
+  });
 });

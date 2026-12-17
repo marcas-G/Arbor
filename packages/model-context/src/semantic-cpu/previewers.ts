@@ -57,22 +57,90 @@ const clampChars = (text: string, maxChars: number): string => {
 const safeDecode = (bytes: Uint8Array, maxSliceBytes = 64 * 1024): string =>
   decodeUtf8Pure(bytes, maxSliceBytes);
 
+const clampHeadTailChars = (
+  text: string,
+  maxChars: number,
+  headRatio = 0.35,
+): string => {
+  const limit = Math.max(16, maxChars);
+  if (text.length <= limit) return text;
+  const marker = "\n...\n";
+  const budget = Math.max(8, limit - marker.length);
+  const headLen = Math.max(4, Math.floor(budget * headRatio));
+  const tailLen = Math.max(4, budget - headLen);
+  return `${text.slice(0, headLen)}${marker}${text.slice(text.length - tailLen)}`;
+};
+
+const tryParseJsonObject = (text: string): Record<string, unknown> | null => {
+  const trimmed = text.trim();
+  if (!trimmed.startsWith("{") || !trimmed.endsWith("}")) return null;
+  try {
+    const parsed: unknown = JSON.parse(trimmed);
+    if (
+      typeof parsed === "object" &&
+      parsed !== null &&
+      !Array.isArray(parsed)
+    ) {
+      return parsed as Record<string, unknown>;
+    }
+  } catch {
+    // Non-JSON payload; fall back to plain-text preview.
+  }
+  return null;
+};
+
 export const shellOutputPreviewer: DeterministicPreviewer = {
   id: "shell_output",
   supports: (kind) =>
     kind === "shell_output" || kind === "shell" || kind === "command_output",
   preview: ({ bytes, maxChars }) => {
+    const limit = Math.max(32, Math.min(maxChars, PREVIEW_MAX_CHARS));
     const text = safeDecode(bytes);
+    const parsed = tryParseJsonObject(text);
+    if (
+      parsed !== null &&
+      typeof parsed.exitCode === "number" &&
+      (typeof parsed.stdout === "string" || typeof parsed.stderr === "string")
+    ) {
+      const stdout =
+        typeof parsed.stdout === "string" ? parsed.stdout.trim() : "";
+      const stderr =
+        typeof parsed.stderr === "string" ? parsed.stderr.trim() : "";
+      const timedOut = parsed.timedOut === true ? " TIMEOUT" : "";
+      const header = `[shell exit=${parsed.exitCode}${timedOut}, ${bytes.byteLength}B, out=${stdout.length}c, err=${stderr.length}c]`;
+      const bodyBudget = Math.max(24, limit - header.length - 1);
+      const parts: string[] = [];
+      if (stderr.length > 0 && stdout.length > 0) {
+        const errBudget = Math.min(
+          Math.floor(bodyBudget * 0.45),
+          stderr.length + 8,
+        );
+        const outBudget = Math.max(16, bodyBudget - errBudget - 1);
+        parts.push(
+          `stderr: ${clampHeadTailChars(stderr, Math.max(16, errBudget - 8), 0.25)}`,
+        );
+        parts.push(
+          `stdout: ${clampHeadTailChars(stdout, Math.max(16, outBudget - 8), 0.25)}`,
+        );
+      } else if (stderr.length > 0) {
+        parts.push(
+          `stderr: ${clampHeadTailChars(stderr, Math.max(16, bodyBudget - 8), 0.25)}`,
+        );
+      } else if (stdout.length > 0) {
+        parts.push(clampHeadTailChars(stdout, bodyBudget, 0.3));
+      }
+      return clampChars(
+        parts.length > 0 ? `${header}\n${parts.join("\n")}` : header,
+        limit,
+      );
+    }
     const lines = text.split(/\r?\n/u);
     const totalLines = lines.length;
-    const head = lines.slice(0, 4).join("\n");
-    const tail =
-      totalLines > 8 ? lines.slice(-4).join("\n") : lines.slice(4).join("\n");
-    const body =
-      totalLines > 8
-        ? `[shell ${bytes.byteLength}B, ${totalLines} lines]\n${head}\n...\n${tail}`
-        : `[shell ${bytes.byteLength}B, ${totalLines} lines]\n${text}`;
-    return clampChars(body.trim(), maxChars);
+    const header = `[shell ${bytes.byteLength}B, ${totalLines} lines]`;
+    const bodyBudget = Math.max(24, limit - header.length - 1);
+    const trimmed = text.trim();
+    const body = clampHeadTailChars(trimmed, bodyBudget, 0.35);
+    return clampChars(`${header}\n${body}`.trim(), limit);
   },
 };
 
@@ -150,10 +218,23 @@ export const codeTextPreviewer: DeterministicPreviewer = {
     mediaType?.startsWith("text/") === true,
   preview: ({ bytes, maxChars }) => {
     const text = safeDecode(bytes);
-    const lines = text.split(/\r?\n/u);
+    const parsed = tryParseJsonObject(text);
+    const unwrapped =
+      parsed !== null && typeof parsed.numberedText === "string"
+        ? parsed.numberedText
+        : parsed !== null && typeof parsed.content === "string"
+          ? parsed.content
+          : text;
+    const fileLabel =
+      parsed !== null &&
+      typeof parsed.path === "string" &&
+      parsed.path.length > 0
+        ? `${parsed.path} `
+        : "";
+    const lines = unwrapped.split(/\r?\n/u);
     const head = lines.slice(0, 6).join("\n");
     return clampChars(
-      `[text ${bytes.byteLength}B, ${lines.length} lines]\n${head}`,
+      `[text ${fileLabel}${bytes.byteLength}B, ${lines.length} lines]\n${head}`,
       maxChars,
     );
   },

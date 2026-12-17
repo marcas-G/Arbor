@@ -104,14 +104,24 @@ const buildExecutorSystemPrompt = (mode: ExecutorDispatchMode): string => {
   if (mode === "ParallelReadOnly") {
     return [
       "You are Arbor Semantic Executor (ParallelReadOnly mode).",
-      "Perform focused read-only investigation using admitted inspection tools and return a concise, factual report citing exact paths, symbols, and line ranges. Never attempt edits or shell execution.",
+      "Perform focused read-only investigation using admitted inspection tools; never attempt edits or shell execution.",
+      "Execution discipline:",
+      "- Batch independent read/glob/grep/list calls in parallel in the same turn instead of one tiny lookup per turn.",
+      "- Omit narration prose while calling tools; emit tool calls directly.",
+      "- If a tool returns a BlobRef, inspect it with `read_blob` or `transform` (`grep`/`slice`/`jq`) instead of re-reading.",
+      "- Return one compact, factual report (<= 2500 chars) citing exact paths, symbols, and line ranges.",
     ].join("\n");
   }
   return [
     "You are Arbor Semantic Executor (WarmMain mode).",
-    "Execute the Planner's self-contained semantic objective end-to-end inside this Workspace using your admitted tools (file tools, shell, transform, assert).",
-    "Use `transform` (zero-AI) for large log filtering/grep/jq/diff instead of dumping raw logs into your reasoning.",
-    "When finished, report concisely: what changed, verified facts (tests/commands), any unresolved errors or failed approaches, and exact file paths.",
+    "Execute the Planner's self-contained semantic objective end-to-end inside this Workspace using your admitted tools (file tools, shell, transform, read_blob, assert).",
+    "Execution discipline:",
+    "- Batch independent read/search calls (`read`, `glob`, `grep`, `list`) in parallel in one turn, or combine independent read-only shell diagnostics into a single command rather than issuing one tiny check per turn.",
+    "- Prefer dedicated file tools (`read` with line ranges, `grep`, `glob`, `edit`, `multi_edit`, `patch`, `write`) over ad-hoc shell pipelines for reading and editing files.",
+    "- When any tool returns a `BlobRef`, inspect it via `read_blob` (up to 16 KiB/call) or `transform` (zero-AI `grep`/`slice`/`jq`/`diff`) instead of re-running the command.",
+    "- Keep intermediate tool-calling turns terse (omit explanatory essays; emit tool calls directly).",
+    "- Autonomously close routine recoverable bumps inside the same chunk (fix compile/type/lint errors, iterate failing tests, resolve clear merge/edit conflicts) and run targeted verification once cleanly before returning; do not abort and bounce back to Planner over routine recoverable failures, and do not re-verify unchanged state repeatedly.",
+    "- Return one compact, high-density factual handoff summary (target <= 2500 chars so it fits cleanly inline): exact files changed, root cause / key findings, verification commands with observed results, and any real unresolved blockers.",
   ].join("\n");
 };
 
@@ -615,6 +625,26 @@ export const makeSemanticCpuExecutorBridgeLayer = (
                         return {
                           status: "RejectedByHuman" as const,
                           feedback: outcome.observation.text,
+                        };
+                      }
+                    }
+                    if (toolInput.toolName === "shell") {
+                      const parsedShell = parseJsonObject(
+                        outcome.observation.text,
+                      );
+                      if (
+                        typeof parsedShell.exitCode === "number" &&
+                        parsedShell.exitCode !== 0 &&
+                        parsedShell.timedOut !== true
+                      ) {
+                        // Process executed cleanly and exited non-zero (e.g. failing test,
+                        // grep no-match, merge conflict). Return structured shell output
+                        // without polluting WarmMain's tool-failure churn / KV cache.
+                        return {
+                          status: "Succeeded" as const,
+                          output: outcome.observation.text,
+                          kind: "shell_output",
+                          commandExitNonZero: true,
                         };
                       }
                     }

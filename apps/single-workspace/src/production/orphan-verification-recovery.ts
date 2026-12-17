@@ -46,11 +46,25 @@ const NON_RETRYABLE_PROVIDER_FAILURE_PREFIXES = new Set([
   "ProviderFailure:ContextLimitExceeded",
 ]);
 
+const NON_RETRYABLE_CONTROLLED_INTERRUPTION_REASONS = new Set([
+  "ExecutableToolInvocationRejected",
+  "SandboxProviderUnavailable",
+  "ToolAuthorityDenied",
+  "PermissionDenied",
+]);
+
 const isAutoRetryableOrphanSettlement = (
   settlement: ExecutionSettlement | undefined,
 ): boolean => {
   if (settlement === undefined) return true;
   if (settlement._tag === "OutcomeUnknown") return false;
+  if (
+    settlement._tag === "Interrupted" &&
+    settlement.result._tag === "ControlledInterruption" &&
+    NON_RETRYABLE_CONTROLLED_INTERRUPTION_REASONS.has(settlement.result.reason)
+  ) {
+    return false;
+  }
   if (
     settlement._tag === "Failed" &&
     NON_RETRYABLE_PROVIDER_FAILURE_PREFIXES.has(settlement.failure.reason)

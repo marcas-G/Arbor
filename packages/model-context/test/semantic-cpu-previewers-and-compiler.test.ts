@@ -54,6 +54,41 @@ describe("Semantic-CPU Previewers, Planner Tools & 4-Segment KV Cache Compiler",
     expect(binPreview).toContain(".blobs");
   });
 
+  it("unwraps structured shell & read JSON envelopes in previews so exitCode, stderr, tail errors, and file paths survive within 400 chars", () => {
+    const shellJson = JSON.stringify({
+      exitCode: 1,
+      stdout: `${"collecting items...\n".repeat(400)}FAILED tests/test_math.py::test_sum - AssertionError: 2 != 3\n`,
+      stderr: "Traceback (most recent call last):\n  ValueError: boom\n",
+      stdoutRef: "",
+      stderrRef: "",
+      truncated: false,
+    });
+    const shellPreview = previewPayloadBytes({
+      kind: "shell_output",
+      bytes: toBytes(shellJson),
+    });
+    expect(shellPreview.length).toBeLessThanOrEqual(400);
+    expect(shellPreview).toContain("exit=1");
+    expect(shellPreview).toContain("ValueError: boom");
+    expect(shellPreview).toContain("AssertionError: 2 != 3");
+
+    const readJson = JSON.stringify({
+      path: "src/engine/solver.ts",
+      numberedText: Array.from(
+        { length: 200 },
+        (_, i) => `${i + 1}: export const v${i + 1} = ${i + 1};`,
+      ).join("\n"),
+    });
+    const codePreview = previewPayloadBytes({
+      kind: "code_text",
+      bytes: toBytes(readJson),
+    });
+    expect(codePreview.length).toBeLessThanOrEqual(400);
+    expect(codePreview).toContain("[text src/engine/solver.ts ");
+    expect(codePreview).toContain("1: export const v1 = 1;");
+    expect(codePreview).not.toContain('{"path":');
+  });
+
   it("compiles Planner 4-segment KV Prefix Cache with cacheBreakpoint on Seg 2 and IRQs in Seg 4", () => {
     const compiled = compilePlannerFourSegments({
       seg1CanonicalInstructions: [

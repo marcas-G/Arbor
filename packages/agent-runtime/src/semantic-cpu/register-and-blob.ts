@@ -268,21 +268,54 @@ export const enforceExecutorReportGate = (input: {
         ? value
         : `${value.slice(0, Math.max(0, max - 3))}...`;
 
-    let bounded: ExecutorHandoffReport = {
+    const clampHeadTailChars = (
+      value: string,
+      maxChars: number,
+      blobId: string,
+    ): string => {
+      if (value.length <= maxChars) return value;
+      const marker = `\n...[truncated; full report in blob:${blobId}]...\n`;
+      if (maxChars <= marker.length + 32) {
+        return clamp(value, Math.max(32, maxChars));
+      }
+      const bodyBudget = maxChars - marker.length;
+      const headLen = Math.floor(bodyBudget * 0.65);
+      const tailLen = Math.max(0, bodyBudget - headLen);
+      return `${value.slice(0, headLen)}${marker}${value.slice(value.length - tailLen)}`;
+    };
+
+    const buildBounded = (
+      summaryChars: number,
+      compactLists: boolean,
+    ): ExecutorHandoffReport => ({
       ...input.report,
-      summary: clamp(input.report.summary, 600),
-      effectiveChanges: input.report.effectiveChanges.slice(0, 20),
-      verifiedFacts: input.report.verifiedFacts.slice(0, 8).map((fact) => ({
-        summary: clamp(fact.summary, 180),
-        ...(fact.blobRef !== undefined ? { blobRef: fact.blobRef } : {}),
-      })),
+      summary: clampHeadTailChars(
+        input.report.summary,
+        summaryChars,
+        fullBlobId,
+      ),
+      effectiveChanges: input.report.effectiveChanges.slice(
+        0,
+        compactLists ? 8 : 16,
+      ),
+      verifiedFacts: input.report.verifiedFacts
+        .slice(0, compactLists ? 3 : 6)
+        .map((fact) => ({
+          summary: clamp(fact.summary, compactLists ? 120 : 180),
+          ...(fact.blobRef !== undefined ? { blobRef: fact.blobRef } : {}),
+        })),
       ...(input.report.avoidanceMemo !== undefined
-        ? { avoidanceMemo: clamp(input.report.avoidanceMemo, 240) }
+        ? {
+            avoidanceMemo: clamp(
+              input.report.avoidanceMemo,
+              compactLists ? 160 : 240,
+            ),
+          }
         : {}),
-      ...(input.report.remainingChecklist !== undefined
+      ...(input.report.remainingChecklist !== undefined && !compactLists
         ? {
             remainingChecklist: input.report.remainingChecklist
-              .slice(0, 8)
+              .slice(0, 6)
               .map((item) => clamp(item, 140)),
           }
         : {}),
@@ -292,31 +325,66 @@ export const enforceExecutorReportGate = (input: {
           kind: "json",
           label: "full_executor_report",
         },
-        ...input.report.blobRefs.slice(0, 8),
+        ...input.report.blobRefs.slice(0, compactLists ? 4 : 8),
       ],
+    });
+
+    // Pack summary smoothly into the exact remaining UTF-8 byte budget inside
+    // EXECUTOR_REPORT_MAX_BYTES (4 KiB) instead of cliff-clamping to 600 chars.
+    const packWithinBudget = (compactLists: boolean) => {
+      const skeleton = buildBounded(0, compactLists);
+      const skeletonBytes = encoder.encode(JSON.stringify(skeleton)).byteLength;
+      const availableBytes = EXECUTOR_REPORT_MAX_BYTES - skeletonBytes;
+      if (availableBytes < 120) return null;
+
+      let low = 0;
+      let high = Math.min(input.report.summary.length, availableBytes);
+      let bestReport = buildBounded(0, compactLists);
+      let bestJson = JSON.stringify(bestReport);
+      while (low <= high) {
+        const mid = Math.floor((low + high) / 2);
+        const candidate = buildBounded(mid, compactLists);
+        const candidateJson = JSON.stringify(candidate);
+        if (
+          encoder.encode(candidateJson).byteLength <= EXECUTOR_REPORT_MAX_BYTES
+        ) {
+          bestReport = candidate;
+          bestJson = candidateJson;
+          low = mid + 1;
+        } else {
+          high = mid - 1;
+        }
+      }
+      return { report: bestReport, serialized: bestJson };
     };
 
-    let serialized = JSON.stringify(bounded);
-    if (encoder.encode(serialized).byteLength > EXECUTOR_REPORT_MAX_BYTES) {
+    const standardPacked = packWithinBudget(false);
+    const chosen =
+      standardPacked !== null && standardPacked.report.summary.length >= 1_200
+        ? standardPacked
+        : (packWithinBudget(true) ?? standardPacked);
+
+    let bounded: ExecutorHandoffReport;
+    let serialized: string;
+    if (
+      chosen !== null &&
+      encoder.encode(chosen.serialized).byteLength <= EXECUTOR_REPORT_MAX_BYTES
+    ) {
+      bounded = chosen.report;
+      serialized = chosen.serialized;
+    } else {
       bounded = {
         mode: input.report.mode,
         status: input.report.status,
-        summary: clamp(input.report.summary, 320),
-        effectiveChanges: input.report.effectiveChanges.slice(0, 8),
-        verifiedFacts: input.report.verifiedFacts.slice(0, 3).map((fact) => ({
-          summary: clamp(fact.summary, 120),
-          ...(fact.blobRef !== undefined ? { blobRef: fact.blobRef } : {}),
-        })),
-        ...(input.report.avoidanceMemo !== undefined
-          ? { avoidanceMemo: clamp(input.report.avoidanceMemo, 160) }
-          : {}),
+        summary: clamp(input.report.summary, 200),
+        effectiveChanges: [],
+        verifiedFacts: [],
         blobRefs: [
           {
             blobId: fullBlobId,
             kind: "json",
             label: "full_executor_report",
           },
-          ...input.report.blobRefs.slice(0, 4),
         ],
         flushedDirtyTrace: input.report.flushedDirtyTrace,
         resetAfterStep: input.report.resetAfterStep,
