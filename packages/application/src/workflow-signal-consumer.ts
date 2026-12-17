@@ -11,6 +11,8 @@ import type {
 } from "@arbor/domain";
 import { decodeSupportedEventPayload } from "@arbor/domain";
 import {
+  CpuIrqStore,
+  CpuRunStore,
   DependencyRepository,
   ExecutionRepository,
   ExecutionScheduler,
@@ -199,7 +201,7 @@ const deliverVerificationConcluded = (
     if (
       payload === null ||
       typeof payload.verificationId !== "string" ||
-      typeof payload.workId !== "string" ||
+      (payload.workId !== null && typeof payload.workId !== "string") ||
       typeof payload.targetWorkRevision !== "number" ||
       (payload.verdict !== "Pass" &&
         payload.verdict !== "Fail" &&
@@ -208,6 +210,12 @@ const deliverVerificationConcluded = (
       return yield* Effect.fail(
         invariant(event, "invalid VerificationConcluded payload"),
       );
+    }
+    // Workspace-level verifications (`workId === null`: DeliveryGate /
+    // HumanManual) have no Work row, WorkWait, or Parent Deliver routing;
+    // their lifecycle is owned by the OS Delivery Gate and HTTP UI directly.
+    if (payload.workId === null) {
+      return { _tag: "Ignored", eventId: event.eventId };
     }
     const workId = payload.workId as WorkId;
     const verdict = payload.verdict as VerificationVerdict;
@@ -226,6 +234,58 @@ const deliverVerificationConcluded = (
         },
         deps,
       );
+      if (
+        verdict === "Fail" &&
+        deps.cpuIrqs !== undefined &&
+        deps.cpuRuns !== undefined
+      ) {
+        const cpuIrqs = deps.cpuIrqs;
+        const cpuRuns = deps.cpuRuns;
+        yield* Effect.match(
+          deps.tx.transact(
+            Effect.gen(function* () {
+              const activeRuns = yield* cpuRuns.findActiveByWorkspace(
+                work.value.workspaceId,
+              );
+              const activeRun = activeRuns[0];
+              if (activeRun === undefined) return;
+              yield* cpuIrqs.enqueueIdempotent({
+                irqId: `irq_vfail_${payload.verificationId}`,
+                executionId: activeRun.executionId,
+                workspaceId: work.value.workspaceId,
+                originFrontierEpoch: activeRun.frontierEpoch,
+                priority: 1,
+                sourceKind: "VERIFIER_FAIL",
+                trust: {
+                  trustLevel: "CONTROL",
+                  externalTainted: false,
+                },
+                dedupKey: `verifier-fail:${payload.verificationId}`,
+                payloadMode: "INLINE",
+                inlineJson: JSON.stringify({
+                  verificationId: payload.verificationId,
+                  workId,
+                  targetWorkRevision: payload.targetWorkRevision,
+                  summaryRef:
+                    typeof payload.summaryRef === "string"
+                      ? payload.summaryRef
+                      : null,
+                }),
+                blobId: null,
+                previewText: `Verification ${payload.verificationId} failed for Work ${workId}`,
+                payloadRegRef: null,
+                status: "PENDING",
+                createdAt: event.occurredAt,
+                consumedAt: null,
+              });
+            }),
+          ),
+          {
+            onFailure: () => undefined,
+            onSuccess: () => undefined,
+          },
+        );
+      }
     }
     if (verdict === "Pass") {
       const owner = yield* deps.tx.transact(
@@ -550,6 +610,8 @@ export const WorkflowSignalConsumerLive: Layer.Layer<
   WorkflowSignalConsumer,
   Effect.gen(function* () {
     const blockers = yield* Effect.serviceOption(WorkBlockerStore);
+    const cpuIrqs = yield* Effect.serviceOption(CpuIrqStore);
+    const cpuRuns = yield* Effect.serviceOption(CpuRunStore);
     return makeWorkflowSignalConsumer({
       tx: yield* TransactionPort,
       waits: yield* WorkWaitStore,
@@ -561,6 +623,8 @@ export const WorkflowSignalConsumerLive: Layer.Layer<
       executions: yield* ExecutionRepository,
       inbox: yield* InboxProjectionStore,
       ...(Option.isSome(blockers) ? { blockers: blockers.value } : {}),
+      ...(Option.isSome(cpuIrqs) ? { cpuIrqs: cpuIrqs.value } : {}),
+      ...(Option.isSome(cpuRuns) ? { cpuRuns: cpuRuns.value } : {}),
     });
   }),
 );

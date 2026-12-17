@@ -237,6 +237,17 @@ export type VerifiedCommandAuthority =
       readonly workId: WorkId;
     }
   | {
+      /** v3.1 unified workspace-level verification (`DeliveryGate` or
+       * `HumanManual`), binding `work_id = NULL` on `verifications`. */
+      readonly _tag: "StartWorkspaceVerificationAuthority";
+      readonly principal: Principal;
+      readonly commandId: CommandId;
+      readonly semanticRequestFingerprint: SemanticRequestFingerprint;
+      readonly projectId: ProjectId;
+      readonly targetWorkspaceId: WorkspaceId;
+      readonly triggerKind: "DeliveryGate" | "HumanManual";
+    }
+  | {
       /** P8 `01` §6: Parent Workspace governance chain accepting an
        * outcome (Root milestone = explicit human — SD §9.7). */
       readonly _tag: "AcceptanceAuthority";

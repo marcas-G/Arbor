@@ -224,7 +224,8 @@ export const loadAttentionFacts = (
     }
     const openVerificationFacts: Array<OpenVerificationFact> = [];
     for (const verification of openVerifications) {
-      if (verification.state.status !== "Open") continue;
+      if (verification.state.status !== "Open" || verification.workId === null)
+        continue;
       const owner = ownerOf.get(verification.workId);
       if (owner === undefined) continue;
       openVerificationFacts.push({

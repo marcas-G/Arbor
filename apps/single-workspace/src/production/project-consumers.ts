@@ -15,6 +15,7 @@ import {
 import type {
   AttentionPollStoreService,
   AttentionProjectionStoreService,
+  BlobStorePortService,
   ClockService,
   ConsumerDeadLetterStoreService,
   ConsumerOffsetStoreService,
@@ -87,6 +88,7 @@ export interface MakeProductionConsumersDeps {
     projectId: ProjectId,
     stores: ConsumerLoopStores,
   ) => ConsumerLoopDaemon<ProductionDaemonServices>;
+  readonly blobs?: Pick<BlobStorePortService, "put">;
   readonly preflight?: ProductionPreflightExecutor;
 }
 
@@ -342,6 +344,7 @@ export const makeProductionConsumers = (
     gateway,
     clock,
     principal: config.principal,
+    ...(deps.blobs !== undefined ? { blobs: deps.blobs } : {}),
     ...(deps.preflight !== undefined ? { preflight: deps.preflight } : {}),
   });
 

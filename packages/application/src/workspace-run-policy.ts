@@ -41,6 +41,10 @@ export interface ClassifyWorkspaceRunInput {
   readonly conversation?: boolean | undefined;
   readonly initiatedOpenWorkId?: WorkId | undefined;
   readonly hasActiveOpenWork?: boolean | undefined;
+  /** True when a Conversational run has executed tools during the episode and
+   * therefore qualifies for bounded `TurnBudgetHandoff` continuation if it hits
+   * `MAX_TURNS`. */
+  readonly hasToolProgress?: boolean | undefined;
 }
 
 const WORK_INITIATION_TOOL_NAMES: ReadonlySet<string> = new Set([
@@ -82,12 +86,15 @@ export const classifyWorkspaceRun = (
   }
   const hasInitiatedOpenWork =
     input.initiatedOpenWorkId !== undefined || input.hasActiveOpenWork === true;
+  const conversationCanHandoff =
+    episode?._tag === "ConversationResponseEpisode" &&
+    input.hasToolProgress === true;
   return {
     mode: "Conversational",
     settleOnTextOnly: true,
     nudgeOnTextOnly: false,
-    handoffOnTurnBudgetExhausted: false,
-    allowAutoContinuation: false,
+    handoffOnTurnBudgetExhausted: conversationCanHandoff,
+    allowAutoContinuation: conversationCanHandoff,
     promotedFromConversational: hasInitiatedOpenWork,
     ...(hasInitiatedOpenWork && input.initiatedOpenWorkId !== undefined
       ? { promotedWorkId: input.initiatedOpenWorkId }

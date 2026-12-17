@@ -1,5 +1,7 @@
 import type { WakeCondition, WorkspaceId } from "@arbor/domain";
 import type {
+  CpuIrqStoreService,
+  CpuRunStoreService,
   DependencyRepositoryError,
   DependencyRepositoryService,
   ExecutionRepositoryError,
@@ -98,6 +100,8 @@ export interface WorkflowSignalConsumerDependencies {
     | "markConsumed"
   >;
   readonly blockers?: Pick<WorkBlockerStoreService, "findById">;
+  readonly cpuIrqs?: Pick<CpuIrqStoreService, "enqueueIdempotent">;
+  readonly cpuRuns?: Pick<CpuRunStoreService, "findActiveByWorkspace">;
 }
 
 export interface WorkflowSignalConsumerService {

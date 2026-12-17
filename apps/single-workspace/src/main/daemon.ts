@@ -1,4 +1,4 @@
-import { dirname } from "node:path";
+import { CommandGateway } from "@arbor/application";
 import { Principal, parse, WorkspaceId } from "@arbor/domain";
 import { startupRecovery } from "@arbor/execution-runtime";
 import { withSerializedSqliteRead } from "@arbor/persistence-sqlite";
@@ -11,14 +11,12 @@ import {
   ProjectDirectory,
   ProjectResourceProfilePort,
   ProviderAdmission,
-  ProviderPort,
   SandboxProcessPort,
   type SecretRef,
-  SecretStorePort,
   TransactionPort,
+  VerificationRepository,
   WorkspaceRepository,
 } from "@arbor/ports";
-import { isLoopbackEndpointUrl } from "@arbor/provider-runtime";
 import { Effect, Option } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { CURRENT_MIGRATIONS, runMigrations } from "../composition.js";
@@ -37,9 +35,7 @@ import {
 } from "../runtime/work-diff-provider.js";
 import { WorkspaceDreamingService } from "../runtime/workspace-dreaming-service.js";
 import { makeWorkspaceTerminalRunnerFactory } from "../runtime/workspace-terminal-runner.js";
-import { makeWorkspaceVerifyAgentRunner } from "../sandbox/workspace-verify-agent.js";
 import { makeAdmissionAwareDeploymentProbe } from "../settings/admission-aware-probe.js";
-import { makeAgentPreferencesStore } from "../settings/agent-preferences.js";
 import { makeExternalServiceSettings } from "../settings/external-service-settings.js";
 import { hasConfiguredModel } from "../settings/model-setup.js";
 import {
@@ -243,9 +239,11 @@ export const runProductionDaemon = (
       });
       const sandboxProcessPortOpt =
         yield* Effect.serviceOption(SandboxProcessPort);
-      const providerPortOpt = yield* Effect.serviceOption(ProviderPort);
-      const secretStoreOpt = yield* Effect.serviceOption(SecretStorePort);
       const workspacesOpt = yield* Effect.serviceOption(WorkspaceRepository);
+      const verificationsOpt = yield* Effect.serviceOption(
+        VerificationRepository,
+      );
+      const gatewayOpt = yield* Effect.serviceOption(CommandGateway);
       const blobsOpt = yield* Effect.serviceOption(BlobStorePort);
       const workspaceDreamingOpt = yield* Effect.serviceOption(
         WorkspaceDreamingService,
@@ -260,64 +258,6 @@ export const runProductionDaemon = (
       const environmentService = createEnvironmentRecheckService();
       const workDiffProvider = makeDaemonWorkDiffProvider(sql);
       const workspaceDiffProvider = makeDaemonWorkspaceDiffProvider(sql);
-      const agentPreferencesStore = makeAgentPreferencesStore(
-        dirname(settingsConfigPath),
-      );
-      const bootVerifyProviderSelection = resolveBootVerifyProviderSelection({
-        databaseFile: config.databaseFile,
-        explicitConfigPath: config.explicitConfigPath,
-      });
-      const workspaceVerifyAgentRunner = makeWorkspaceVerifyAgentRunner({
-        ...(Option.isSome(providerAdmissionOpt)
-          ? { admission: providerAdmissionOpt.value }
-          : {}),
-        loadAgentPreferences: () => agentPreferencesStore.readPersisted(),
-        getProvider: () => {
-          if (config.modelSetup?.configured === false) return null;
-          if (config.providerHotReload !== undefined) {
-            if (config.providerHotReload.isUnconfigured?.() === true) {
-              return null;
-            }
-            const hotProvider = config.providerHotReload.getProviderPort();
-            const selection = config.providerHotReload.getActiveSelection?.();
-            if (hotProvider !== undefined && selection !== undefined) {
-              return {
-                provider: hotProvider,
-                modelRef: selection.modelRef,
-                secretRef: selection.secretRef,
-                deploymentKey:
-                  selection.deploymentBinding?.deployment.deploymentId ??
-                  selection.deploymentFingerprint ??
-                  selection.modelRef,
-                isLocalEndpoint: isLoopbackEndpointUrl(
-                  selection.deploymentBinding?.deployment.endpoint,
-                ),
-                secretStore:
-                  config.providerHotReload.getSecretStorePort() ??
-                  (Option.isSome(secretStoreOpt)
-                    ? secretStoreOpt.value
-                    : undefined),
-              };
-            }
-          }
-          if (Option.isSome(providerPortOpt)) {
-            return {
-              provider: providerPortOpt.value,
-              modelRef: bootVerifyProviderSelection.modelRef,
-              ...(bootVerifyProviderSelection.secretRef !== undefined
-                ? { secretRef: bootVerifyProviderSelection.secretRef }
-                : {}),
-              secretStore: Option.isSome(secretStoreOpt)
-                ? secretStoreOpt.value
-                : undefined,
-            };
-          }
-          return null;
-        },
-        ...(Option.isSome(sandboxProcessPortOpt)
-          ? { sandboxProcessPort: sandboxProcessPortOpt.value }
-          : {}),
-      });
       const terminalRunnerForWorkspace = Option.isSome(sandboxProcessPortOpt)
         ? makeWorkspaceTerminalRunnerFactory({
             sql,
@@ -365,6 +305,16 @@ export const runProductionDaemon = (
           ...(Option.isSome(workspacesOpt)
             ? { workspaces: workspacesOpt.value }
             : {}),
+          ...(Option.isSome(verificationsOpt)
+            ? { verifications: verificationsOpt.value }
+            : {}),
+          ...(Option.isSome(gatewayOpt) ? { gateway: gatewayOpt.value } : {}),
+          principal,
+          triggerVerifySpawn: async () => {
+            await Effect.runPromise(
+              Effect.provide(deployment.daemon.pollConsumers, daemonContext),
+            ).catch(() => undefined);
+          },
           tx,
           ...(Option.isSome(blobsOpt) ? { blobs: blobsOpt.value } : {}),
           ...(Option.isSome(workspaceDreamingOpt)
@@ -373,7 +323,6 @@ export const runProductionDaemon = (
           ...(Option.isSome(sandboxProcessPortOpt)
             ? { sandboxProcessPort: sandboxProcessPortOpt.value }
             : {}),
-          workspaceVerifyAgentRunner,
           verificationRuntimeDirectory:
             resolveVerificationRuntimeDirectory(databaseFile),
           ...(terminalRunnerForWorkspace !== undefined

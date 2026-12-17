@@ -1,7 +1,7 @@
 import type {
-  OsEnforcedSandboxProcessPolicy,
   SandboxHandle,
   SandboxProcessPortService,
+  SandboxProcessRequest,
 } from "@arbor/ports";
 import { Effect } from "effect";
 
@@ -36,7 +36,7 @@ const clipTail = (text: string, maxChars = MAX_EXCERPT_CHARS): string => {
  */
 export const runVerificationPreflight = (input: {
   readonly commands: ReadonlyArray<string>;
-  readonly policy: OsEnforcedSandboxProcessPolicy;
+  readonly policy: SandboxProcessRequest["policy"];
   readonly handle: SandboxHandle;
   readonly sandboxProcess: SandboxProcessPortService;
   readonly timeoutMs?: number;

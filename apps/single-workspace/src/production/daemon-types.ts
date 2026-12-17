@@ -134,6 +134,10 @@ export interface ProductionDaemonConfig {
   readonly attentionPollQualificationProbe?: AttentionPollQualificationProbe;
   readonly verificationSignalReconciliationQualificationProbe?: VerificationSignalReconciliationQualificationProbe;
   readonly verificationRuntimeDirectory?: string;
+  /** OS Delivery Gate toggle (defaults to `true` in production). */
+  readonly deliveryGateEnabled?: boolean;
+  /** Maximum automatic rework rounds on Delivery Gate Verifier Fail (default `2`). */
+  readonly deliveryGateMaxAutoReworkRounds?: number;
 }
 
 export type ProductionDaemonServices =

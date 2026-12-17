@@ -19,6 +19,7 @@ import type {
   WorkspaceId,
 } from "@arbor/domain";
 import type {
+  BlobStorePortService,
   ClockService,
   ExecutionRepositoryService,
   TransactionPortService,
@@ -30,6 +31,7 @@ import type { VerificationPreflightSummary } from "../sandbox/verification-prefl
 export type ProductionPreflightOutcome =
   | { readonly _tag: "Skipped" }
   | { readonly _tag: "Passed"; readonly formattedEvidence: string }
+  | { readonly _tag: "PassedAndConcluded"; readonly formattedEvidence: string }
   | { readonly _tag: "FailedAndConcluded"; readonly formattedEvidence: string };
 
 export interface ProductionPreflightExecutor {
@@ -45,6 +47,7 @@ export interface ProductionPreflightDeps extends ProductionPreflightExecutor {
   readonly gateway: CommandGatewayService;
   readonly verifications: VerificationRepositoryService;
   readonly executions: ExecutionRepositoryService;
+  readonly blobs?: Pick<BlobStorePortService, "put">;
   readonly tx: TransactionPortService;
   readonly clock: ClockService;
   readonly principal: Principal;
@@ -94,12 +97,16 @@ export const runProductionVerificationPreflight = (
       return { _tag: "Skipped" as const };
     }
 
-    if (preflight.allPassed) {
+    const concludeFromPreflight =
+      !preflight.allPassed || input.verification.verificationTier === "Fast";
+    if (!concludeFromPreflight) {
       return {
         _tag: "Passed" as const,
         formattedEvidence: preflight.formattedEvidence,
       };
     }
+
+    const finalVerdict: "Pass" | "Fail" = preflight.allPassed ? "Pass" : "Fail";
 
     const required = mission.criteria.filter((c) => c.required).length;
     yield* ensureVerifierSpawned(
@@ -211,19 +218,33 @@ export const runProductionVerificationPreflight = (
       recordedPairs.push({ criterion, evidenceId });
     }
 
+    let summaryRef = `preflight://${finalVerdict.toLowerCase()}/${input.verification.verificationId}?len=${preflight.formattedEvidence.length}`;
+    if (deps.blobs !== undefined) {
+      const storedRef = yield* Effect.match(
+        deps.blobs.put(new TextEncoder().encode(preflight.formattedEvidence)),
+        {
+          onFailure: () => null,
+          onSuccess: (ref) => ref,
+        },
+      );
+      if (storedRef !== null) {
+        summaryRef = storedRef;
+      }
+    }
+
     const concludeCommandId =
       `cmd_${newUuid7("preflight-conclude-cmd", String(input.verification.verificationId))}` as CommandId;
     const concludePayload: ConcludeVerificationPayload = {
       verificationId: input.verification.verificationId,
-      verdict: "Fail",
+      verdict: finalVerdict,
       criteriaResults: recordedPairs.map(({ criterion, evidenceId }) => ({
         criterionId: criterion.criterionId,
         requirement: criterion.requirement,
         required: criterion.required,
-        verdict: "Fail" as const,
+        verdict: finalVerdict,
         evidenceRefs: [evidenceId],
       })),
-      summaryRef: `preflight://fail/${input.verification.verificationId}?len=${preflight.formattedEvidence.length}`,
+      summaryRef,
     };
     const concludeReceipt = yield* deps.gateway.execute<
       ConcludeVerificationPayload,
@@ -266,7 +287,7 @@ export const runProductionVerificationPreflight = (
           result: {
             _tag: "VerificationConcluded",
             verificationId: input.verification.verificationId,
-            verdict: "Fail",
+            verdict: finalVerdict,
           },
         },
         yield* deps.clock.now(),
@@ -274,7 +295,10 @@ export const runProductionVerificationPreflight = (
     );
 
     return {
-      _tag: "FailedAndConcluded" as const,
+      _tag:
+        finalVerdict === "Pass"
+          ? ("PassedAndConcluded" as const)
+          : ("FailedAndConcluded" as const),
       formattedEvidence: preflight.formattedEvidence,
     };
   });

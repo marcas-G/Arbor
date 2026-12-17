@@ -9,6 +9,7 @@ import {
 } from "@arbor/ports";
 import { Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
+import { getCachedTableColumns } from "./client.js";
 import { repositoryFailure } from "./repository-error.js";
 
 interface JobRow {
@@ -29,6 +30,10 @@ interface JobRow {
   revision: number;
   created_at: string;
   updated_at: string;
+  verification_id?: string | null;
+  verification_verdict?: string | null;
+  baseline_changeset_digest?: string | null;
+  verification_rework_count?: number;
 }
 
 interface AttemptRow {
@@ -49,6 +54,8 @@ const JOB_COLUMNS = `message_id, project_id, root_workspace_id, state,
   last_failure_class, last_failure_fingerprint, policy_version, response_body,
   response_execution_id, provider_reasoning_json, revision, created_at,
   updated_at`;
+
+const JOB_COLUMNS_V61 = `${JOB_COLUMNS}, verification_id, verification_verdict, baseline_changeset_digest, verification_rework_count`;
 
 const jobStoreError = repositoryFailure("ConversationJobStore", "job");
 
@@ -125,6 +132,18 @@ const toJob = (row: JobRow): ConversationResponseJob => ({
   revision: row.revision,
   createdAt: row.created_at,
   updatedAt: row.updated_at,
+  ...(row.verification_id !== undefined
+    ? { verificationId: row.verification_id as never }
+    : {}),
+  ...(row.verification_verdict !== undefined
+    ? { verificationVerdict: row.verification_verdict as never }
+    : {}),
+  ...(row.baseline_changeset_digest !== undefined
+    ? { baselineChangesetDigest: row.baseline_changeset_digest }
+    : {}),
+  ...(row.verification_rework_count !== undefined
+    ? { verificationReworkCount: Number(row.verification_rework_count) }
+    : {}),
 });
 
 const encodedState = (state: ConversationResponseJobState) => {
@@ -215,16 +234,37 @@ export const ConversationResponseJobStoreLive = Layer.effect(
   ConversationResponseJobStore,
   Effect.gen(function* () {
     const sql = yield* SqlClient;
+    const selectColumns = () =>
+      getCachedTableColumns(sql, "conversation_response_jobs").pipe(
+        Effect.map((cols) => ({
+          hasV61: cols.has("verification_id"),
+          colsSql: cols.has("verification_id") ? JOB_COLUMNS_V61 : JOB_COLUMNS,
+        })),
+        Effect.mapError(jobStoreError),
+      );
     return ConversationResponseJobStore.of({
       insert: (job) =>
         Effect.gen(function* () {
           yield* TransactionScope;
+          const { hasV61, colsSql } = yield* selectColumns();
+          const values = hasV61
+            ? [
+                ...jobValues(job),
+                job.verificationId ?? null,
+                job.verificationVerdict ?? null,
+                job.baselineChangesetDigest ?? null,
+                job.verificationReworkCount ?? 0,
+              ]
+            : jobValues(job);
+          const placeholders = hasV61
+            ? "?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?"
+            : "?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?";
           const inserted = yield* sql
             .unsafe<{ message_id: string }>(
-              `INSERT INTO conversation_response_jobs (${JOB_COLUMNS})
-               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+              `INSERT INTO conversation_response_jobs (${colsSql})
+               VALUES (${placeholders})
                ON CONFLICT(message_id) DO NOTHING RETURNING message_id`,
-              jobValues(job),
+              values,
             )
             .pipe(Effect.mapError(jobStoreError));
           if (inserted.length === 0) {
@@ -238,9 +278,10 @@ export const ConversationResponseJobStoreLive = Layer.effect(
       find: (messageId) =>
         Effect.gen(function* () {
           yield* TransactionScope;
+          const { colsSql } = yield* selectColumns();
           const rows = yield* sql
             .unsafe<JobRow>(
-              `SELECT ${JOB_COLUMNS} FROM conversation_response_jobs WHERE message_id = ?`,
+              `SELECT ${colsSql} FROM conversation_response_jobs WHERE message_id = ?`,
               [messageId],
             )
             .pipe(Effect.mapError(jobStoreError));
@@ -251,12 +292,13 @@ export const ConversationResponseJobStoreLive = Layer.effect(
       findByExecution: (executionId) =>
         Effect.gen(function* () {
           yield* TransactionScope;
+          const { colsSql } = yield* selectColumns();
           const rows = yield* sql
             .unsafe<JobRow>(
-              `SELECT ${JOB_COLUMNS} FROM conversation_response_jobs
+              `SELECT ${colsSql} FROM conversation_response_jobs
                 WHERE active_execution_id = ?
                UNION ALL
-               SELECT ${JOB_COLUMNS} FROM conversation_response_jobs
+               SELECT ${colsSql} FROM conversation_response_jobs
                 WHERE response_execution_id = ?
                   AND (active_execution_id IS NULL OR active_execution_id <> ?)
                LIMIT 1`,
@@ -270,9 +312,10 @@ export const ConversationResponseJobStoreLive = Layer.effect(
       listEligible: (now) =>
         Effect.gen(function* () {
           yield* TransactionScope;
+          const { colsSql } = yield* selectColumns();
           const rows = yield* sql
             .unsafe<JobRow>(
-              `SELECT ${JOB_COLUMNS} FROM conversation_response_jobs
+              `SELECT ${colsSql} FROM conversation_response_jobs
                WHERE state = 'Queued'
                   OR (state = 'RetryScheduled' AND next_eligible_at <= ?)
                ORDER BY created_at, message_id`,
@@ -284,9 +327,10 @@ export const ConversationResponseJobStoreLive = Layer.effect(
       listRunning: (projectId) =>
         Effect.gen(function* () {
           yield* TransactionScope;
+          const { colsSql } = yield* selectColumns();
           const rows = yield* sql
             .unsafe<JobRow>(
-              `SELECT ${JOB_COLUMNS} FROM conversation_response_jobs
+              `SELECT ${colsSql} FROM conversation_response_jobs
                WHERE project_id = ? AND state = 'Running'
                ORDER BY created_at, message_id`,
               [projectId],
@@ -297,9 +341,10 @@ export const ConversationResponseJobStoreLive = Layer.effect(
       listForWorkspace: (workspaceId) =>
         Effect.gen(function* () {
           yield* TransactionScope;
+          const { colsSql } = yield* selectColumns();
           const rows = yield* sql
             .unsafe<JobRow>(
-              `SELECT ${JOB_COLUMNS} FROM conversation_response_jobs
+              `SELECT ${colsSql} FROM conversation_response_jobs
                WHERE root_workspace_id = ? ORDER BY created_at, message_id`,
               [workspaceId],
             )
@@ -321,42 +366,83 @@ export const ConversationResponseJobStoreLive = Layer.effect(
       transition: (input) =>
         Effect.gen(function* () {
           yield* TransactionScope;
+          const { hasV61, colsSql } = yield* selectColumns();
           const next = input.next;
           const state = encodedState(next.state);
           const rows = yield* sql
             .unsafe<JobRow>(
-              `UPDATE conversation_response_jobs SET
-                 project_id = ?, root_workspace_id = ?, state = ?,
-                 active_execution_id = ?, next_attempt_no = ?,
-                 next_eligible_at = ?, attention_reason = ?,
-                 last_failure_class = ?, last_failure_fingerprint = ?,
-                 policy_version = ?, response_body = ?,
-                 response_execution_id = ?, provider_reasoning_json = ?,
-                 revision = ?, updated_at = ?
-               WHERE message_id = ? AND revision = ? AND state = ?
-               RETURNING ${JOB_COLUMNS}`,
-              [
-                next.projectId,
-                next.rootWorkspaceId,
-                next.state._tag,
-                state.activeExecutionId,
-                next.nextAttemptNo,
-                state.nextEligibleAt,
-                state.attentionReason,
-                next.lastFailureClass,
-                state.failureFingerprint,
-                next.policyVersion,
-                state.responseBody,
-                state.responseExecutionId,
-                next.providerReasoning === null
-                  ? null
-                  : JSON.stringify(next.providerReasoning),
-                next.revision,
-                next.updatedAt,
-                input.messageId,
-                input.expectedRevision,
-                input.expectedState,
-              ],
+              hasV61
+                ? `UPDATE conversation_response_jobs SET
+                     project_id = ?, root_workspace_id = ?, state = ?,
+                     active_execution_id = ?, next_attempt_no = ?,
+                     next_eligible_at = ?, attention_reason = ?,
+                     last_failure_class = ?, last_failure_fingerprint = ?,
+                     policy_version = ?, response_body = ?,
+                     response_execution_id = ?, provider_reasoning_json = ?,
+                     revision = ?, updated_at = ?,
+                     verification_id = ?, verification_verdict = ?,
+                     baseline_changeset_digest = ?, verification_rework_count = ?
+                   WHERE message_id = ? AND revision = ? AND state = ?
+                   RETURNING ${colsSql}`
+                : `UPDATE conversation_response_jobs SET
+                     project_id = ?, root_workspace_id = ?, state = ?,
+                     active_execution_id = ?, next_attempt_no = ?,
+                     next_eligible_at = ?, attention_reason = ?,
+                     last_failure_class = ?, last_failure_fingerprint = ?,
+                     policy_version = ?, response_body = ?,
+                     response_execution_id = ?, provider_reasoning_json = ?,
+                     revision = ?, updated_at = ?
+                   WHERE message_id = ? AND revision = ? AND state = ?
+                   RETURNING ${colsSql}`,
+              hasV61
+                ? [
+                    next.projectId,
+                    next.rootWorkspaceId,
+                    next.state._tag,
+                    state.activeExecutionId,
+                    next.nextAttemptNo,
+                    state.nextEligibleAt,
+                    state.attentionReason,
+                    next.lastFailureClass,
+                    state.failureFingerprint,
+                    next.policyVersion,
+                    state.responseBody,
+                    state.responseExecutionId,
+                    next.providerReasoning === null
+                      ? null
+                      : JSON.stringify(next.providerReasoning),
+                    next.revision,
+                    next.updatedAt,
+                    next.verificationId ?? null,
+                    next.verificationVerdict ?? null,
+                    next.baselineChangesetDigest ?? null,
+                    next.verificationReworkCount ?? 0,
+                    input.messageId,
+                    input.expectedRevision,
+                    input.expectedState,
+                  ]
+                : [
+                    next.projectId,
+                    next.rootWorkspaceId,
+                    next.state._tag,
+                    state.activeExecutionId,
+                    next.nextAttemptNo,
+                    state.nextEligibleAt,
+                    state.attentionReason,
+                    next.lastFailureClass,
+                    state.failureFingerprint,
+                    next.policyVersion,
+                    state.responseBody,
+                    state.responseExecutionId,
+                    next.providerReasoning === null
+                      ? null
+                      : JSON.stringify(next.providerReasoning),
+                    next.revision,
+                    next.updatedAt,
+                    input.messageId,
+                    input.expectedRevision,
+                    input.expectedState,
+                  ],
             )
             .pipe(Effect.mapError(jobStoreError));
           if (rows[0] === undefined) {

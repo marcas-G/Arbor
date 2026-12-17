@@ -100,9 +100,48 @@ export const WorkspaceVerifyStatusSchema = Schema.Literals([
 ]);
 export type WorkspaceVerifyStatus = typeof WorkspaceVerifyStatusSchema.Type;
 
+export const WorkspaceVerifyTriggerKindSchema = Schema.Literals([
+  "WorkCompletion",
+  "DeliveryGate",
+  "HumanManual",
+]);
+export type WorkspaceVerifyTriggerKind =
+  typeof WorkspaceVerifyTriggerKindSchema.Type;
+
+export const WorkspaceVerifyTierSchema = Schema.Literals(["Fast", "Standard"]);
+export type WorkspaceVerifyTier = typeof WorkspaceVerifyTierSchema.Type;
+
+export const WorkspaceVerifyCriterionResultSchema = Schema.Struct({
+  criterionId: Schema.String,
+  requirement: Schema.String,
+  required: Schema.Boolean,
+  verdict: WorkspaceVerifyStatusSchema,
+  evidenceRefs: Schema.Array(Schema.String),
+});
+export type WorkspaceVerifyCriterionResult =
+  typeof WorkspaceVerifyCriterionResultSchema.Type;
+
+export const WorkspaceVerifyHistoryEntrySchema = Schema.Struct({
+  verificationId: Schema.String,
+  state: Schema.Literals(["Open", "Concluded"]),
+  verdict: Schema.NullOr(WorkspaceVerifyStatusSchema),
+  triggerKind: WorkspaceVerifyTriggerKindSchema,
+  verificationTier: WorkspaceVerifyTierSchema,
+  changesetDigest: Schema.NullOr(Schema.String),
+  createdAt: Schema.String,
+  updatedAt: Schema.String,
+});
+export type WorkspaceVerifyHistoryEntry =
+  typeof WorkspaceVerifyHistoryEntrySchema.Type;
+
 export const WorkspaceVerifyResSchema = Schema.Struct({
   workspaceId: WorkspaceIdSchema,
   status: WorkspaceVerifyStatusSchema,
+  verificationId: Schema.optional(Schema.String),
+  state: Schema.optional(Schema.Literals(["Open", "Concluded"])),
+  triggerKind: Schema.optional(WorkspaceVerifyTriggerKindSchema),
+  verificationTier: Schema.optional(WorkspaceVerifyTierSchema),
+  changesetDigest: Schema.optional(Schema.NullOr(Schema.String)),
   command: Schema.NullOr(Schema.String),
   exitCode: Schema.NullOr(Schema.Int),
   summary: Schema.String,
@@ -111,6 +150,10 @@ export const WorkspaceVerifyResSchema = Schema.Struct({
   output: Schema.String,
   changedPaths: Schema.Array(Schema.String),
   checkedAt: Schema.NullOr(Schema.String),
+  criteriaResults: Schema.optional(
+    Schema.Array(WorkspaceVerifyCriterionResultSchema),
+  ),
+  history: Schema.optional(Schema.Array(WorkspaceVerifyHistoryEntrySchema)),
 });
 export type WorkspaceVerifyRes = typeof WorkspaceVerifyResSchema.Type;
 

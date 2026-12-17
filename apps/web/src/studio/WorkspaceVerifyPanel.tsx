@@ -53,7 +53,14 @@ function localizeVerifySummary(
       ? report.summaryCode.toLowerCase()
       : undefined;
   if (code) {
-    if (code === "verify.none" || code === "verify.not_run") {
+    if (code === "running") {
+      return t("studio.workspaceVerifySummaryRunning");
+    }
+    if (
+      code === "verify.none" ||
+      code === "verify.not_run" ||
+      code === "notrun"
+    ) {
       return t("studio.workspaceVerifySummaryNone");
     }
     if (code === "verify.pass" || code === "verify.snapshot_pass") {
@@ -132,6 +139,22 @@ function localizeVerifySummary(
   return raw;
 }
 
+function localizeTriggerKind(
+  triggerKind: WorkspaceVerifyRes["triggerKind"],
+  t: TranslateFn,
+): string | null {
+  switch (triggerKind) {
+    case "DeliveryGate":
+      return t("studio.workspaceVerifyTriggerDeliveryGate");
+    case "WorkCompletion":
+      return t("studio.workspaceVerifyTriggerWorkCompletion");
+    case "HumanManual":
+      return t("studio.workspaceVerifyTriggerHumanManual");
+    default:
+      return null;
+  }
+}
+
 export function WorkspaceVerifyPanel({
   workspaceId,
   disabled = false,
@@ -155,6 +178,8 @@ export function WorkspaceVerifyPanel({
     enabled: token !== null,
     staleTime: 0,
     refetchOnMount: "always",
+    refetchInterval: (query) =>
+      query.state.data?.state === "Open" ? 2_500 : false,
     queryFn: ({ signal }) =>
       fetchWorkspaceVerification(
         workspaceId,
@@ -176,7 +201,7 @@ export function WorkspaceVerifyPanel({
         workspaceId,
         effectiveMode === "command" && trimmed.length > 0
           ? { mode: "command", command: trimmed }
-          : { mode: "agent" },
+          : { mode: "agent", force: true },
         token,
         reportUnauthenticated,
       );
@@ -196,27 +221,66 @@ export function WorkspaceVerifyPanel({
     void executeVerify();
   };
 
-  const report = lastRunResult ?? verifyQuery.data;
+  const report =
+    verifyQuery.data !== undefined &&
+    (lastRunResult === null ||
+      verifyQuery.data.verificationId !== lastRunResult.verificationId ||
+      verifyQuery.data.state === "Concluded")
+      ? verifyQuery.data
+      : (lastRunResult ?? verifyQuery.data);
+  const isOpenRunning = report?.state === "Open";
   const reportChangedPaths = Array.isArray(report?.changedPaths)
     ? report.changedPaths
     : [];
   const reportOutput = typeof report?.output === "string" ? report.output : "";
+  const reportCriteria = Array.isArray(report?.criteriaResults)
+    ? report.criteriaResults
+    : [];
+  const reportHistory = Array.isArray(report?.history) ? report.history : [];
+  const triggerLabel = localizeTriggerKind(report?.triggerKind, t);
   const verdictLabel =
     report === undefined
       ? null
-      : resolveEnumLabel(
-          VERIFICATION_VERDICT_MAP,
-          report.status ?? "Unknown",
-          t,
-        ).label;
+      : isOpenRunning
+        ? t("studio.workspaceVerifyRunning")
+        : resolveEnumLabel(
+            VERIFICATION_VERDICT_MAP,
+            report.status ?? "Unknown",
+            t,
+          ).label;
   const localizedSummary =
     report === undefined ? null : localizeVerifySummary(report, t);
 
   const canRun =
     !disabled &&
     !running &&
+    !isOpenRunning &&
     token !== null &&
     (mode === "agent" || command.trim().length > 0);
+
+  const handleReworkFromFailures = (): void => {
+    if (report === undefined) return;
+    const failedLines = reportCriteria
+      .filter((c) => c.verdict !== "Pass")
+      .map((c) => `- [${c.verdict}] ${c.criterionId}: ${c.requirement}`);
+    const excerpt =
+      reportOutput.trim().length > 1500
+        ? `${reportOutput.trim().slice(0, 1500)}\n...[truncated]`
+        : reportOutput.trim();
+    const prompt = [
+      t("studio.workspaceVerifyReworkPromptPrefix", {
+        id: report.verificationId ?? workspaceId,
+      }),
+      ...(localizedSummary !== null ? [localizedSummary] : []),
+      ...(failedLines.length > 0 ? [failedLines.join("\n")] : []),
+      ...(excerpt.length > 0 ? [`\`\`\`\n${excerpt}\n\`\`\``] : []),
+    ].join("\n\n");
+    window.dispatchEvent(
+      new CustomEvent("arbor:composer-prefill", {
+        detail: { workspaceId, text: prompt, append: false },
+      }),
+    );
+  };
 
   return (
     <section
@@ -318,7 +382,14 @@ export function WorkspaceVerifyPanel({
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-1.5">
-              <Badge tone={verdictTone(report.status)}>{verdictLabel}</Badge>
+              <Badge
+                tone={isOpenRunning ? "muted" : verdictTone(report.status)}
+              >
+                {verdictLabel}
+              </Badge>
+              {triggerLabel !== null ? (
+                <Badge tone="muted">{triggerLabel}</Badge>
+              ) : null}
               <Badge tone="muted">
                 {t("studio.workspaceVerifyChangedFiles", {
                   count: reportChangedPaths.length,
@@ -364,6 +435,48 @@ export function WorkspaceVerifyPanel({
             </ul>
           ) : null}
 
+          {reportCriteria.length > 0 ? (
+            <div className="flex flex-col gap-1">
+              <span className="font-sans text-caption font-medium text-muted-foreground">
+                {t("studio.workspaceVerifyCriteriaHeading")}
+              </span>
+              <ul className="m-0 flex list-none flex-col gap-1 p-0">
+                {reportCriteria.map((criterion) => (
+                  <li
+                    key={criterion.criterionId}
+                    className="flex items-start gap-1.5 rounded-sm bg-card/70 px-2 py-1 text-caption"
+                  >
+                    <Badge tone={verdictTone(criterion.verdict)}>
+                      {
+                        resolveEnumLabel(
+                          VERIFICATION_VERDICT_MAP,
+                          criterion.verdict,
+                          t,
+                        ).label
+                      }
+                    </Badge>
+                    <span className="min-w-0 flex-1 text-foreground">
+                      {criterion.requirement}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+
+          {!disabled && !isOpenRunning && report.status === "Fail" ? (
+            <div className="flex justify-end">
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={handleReworkFromFailures}
+              >
+                <Icon name="refresh" size={11} />
+                <span>{t("studio.workspaceVerifyReworkCta")}</span>
+              </Button>
+            </div>
+          ) : null}
+
           {reportOutput.trim().length > 0 ? (
             <details className="flex flex-col gap-1">
               <summary className="cursor-pointer select-none font-sans text-caption font-medium text-primary hover:underline">
@@ -372,6 +485,52 @@ export function WorkspaceVerifyPanel({
               <pre className="arbor-thin-scroll m-0 mt-1.5 max-h-56 overflow-auto rounded-sm border border-solid border-border bg-card p-2 font-mono text-caption whitespace-pre-wrap text-foreground">
                 {reportOutput}
               </pre>
+            </details>
+          ) : null}
+
+          {reportHistory.length > 1 ? (
+            <details className="flex flex-col gap-1">
+              <summary className="cursor-pointer select-none font-sans text-caption font-medium text-muted-foreground hover:text-foreground">
+                {t("studio.workspaceVerifyHistoryHeading", {
+                  count: reportHistory.length,
+                })}
+              </summary>
+              <ul className="m-0 mt-1 flex list-none flex-col gap-1 p-0">
+                {reportHistory.map((item) => (
+                  <li
+                    key={item.verificationId}
+                    className="flex flex-wrap items-center justify-between gap-1.5 rounded-sm bg-card/60 px-2 py-1 text-caption"
+                  >
+                    <div className="flex items-center gap-1.5">
+                      <Badge
+                        tone={
+                          item.state === "Open"
+                            ? "muted"
+                            : verdictTone(item.verdict ?? "Unknown")
+                        }
+                      >
+                        {item.state === "Open"
+                          ? t("studio.workspaceVerifyRunning")
+                          : resolveEnumLabel(
+                              VERIFICATION_VERDICT_MAP,
+                              item.verdict ?? "Unknown",
+                              t,
+                            ).label}
+                      </Badge>
+                      <span className="text-muted-foreground">
+                        {localizeTriggerKind(item.triggerKind, t) ??
+                          item.triggerKind}
+                      </span>
+                    </div>
+                    {item.updatedAt.length > 0 ? (
+                      <TimeText
+                        at={item.updatedAt}
+                        className="font-mono text-caption text-subtle tabular-nums"
+                      />
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
             </details>
           ) : null}
         </div>

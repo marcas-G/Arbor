@@ -214,10 +214,12 @@ export const deriveVerificationView = (
       Option.isSome(accepted) &&
       accepted.value.verificationId === selected.verificationId
         ? accepted
-        : yield* deps.findAcceptanceByWorkRevision(
-            selected.workId,
-            selected.targetWorkRevision,
-          );
+        : selected.workId === null
+          ? Option.none()
+          : yield* deps.findAcceptanceByWorkRevision(
+              selected.workId,
+              selected.targetWorkRevision,
+            );
 
     let criteriaResults: ReadonlyArray<CriterionResultView>;
     switch (selected.snapshotStatus) {

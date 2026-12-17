@@ -43,6 +43,7 @@ export interface AgentLoopStepCompletionDependencies {
   readonly turnPurpose?: string;
   readonly initiatedOpenWorkId?: WorkId;
   readonly hasActiveOpenWork?: boolean;
+  readonly hasToolProgress?: boolean;
   readonly turn: number;
   readonly maxTurns?: number;
   readonly currentLoopStep?: AgentLoopStepRecord;
@@ -217,6 +218,10 @@ export const completeAgentLoopStep = (
       ...(dependencies.hasActiveOpenWork === undefined
         ? {}
         : { hasActiveOpenWork: dependencies.hasActiveOpenWork }),
+      ...(dependencies.hasToolProgress === true ||
+      decodedOutput.toolInvocations.length > 0
+        ? { hasToolProgress: true }
+        : {}),
     });
 
     // A claimed human message always settles on its first text-only answer
@@ -316,7 +321,6 @@ export const completeAgentLoopStep = (
 
     const effectiveMaxTurns = dependencies.maxTurns ?? MAX_TURNS;
     if (
-      runPolicy.mode === "GoalDirected" &&
       runPolicy.handoffOnTurnBudgetExhausted &&
       turn + 1 >= effectiveMaxTurns
     ) {

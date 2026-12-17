@@ -1,4 +1,7 @@
-import type { ExecutionSettlement } from "@arbor/domain";
+import {
+  type ExecutionSettlement,
+  isTurnBudgetHandoffSettlement,
+} from "@arbor/domain";
 import {
   type ConversationAttempt,
   type ConversationAttentionReason,
@@ -9,6 +12,11 @@ import {
   sha256Hex,
 } from "@arbor/ports";
 import { classifyUnifiedRunFailure } from "./workspace-run-policy.js";
+
+export const MAX_CONVERSATION_TURN_BUDGET_HANDOFFS = 10;
+export const TURN_BUDGET_HANDOFF_FINGERPRINT = "turn-budget-handoff";
+export const WAIT_EXTERNAL_YIELDED_FINGERPRINT = "wait-external-yielded";
+const WAIT_EXTERNAL_POLL_MS = 2_000;
 
 export interface ConversationRetryPolicy {
   readonly version: string;
@@ -107,6 +115,74 @@ export const decideConversationRecovery = (input: {
   readonly now: string;
   readonly policy: ConversationRetryPolicy;
 }): ConversationRecoveryDecision => {
+  const attemptNo =
+    input.job.state._tag === "Running" ? input.job.state.attemptNo : 0;
+  const runningExecutionId =
+    input.job.state._tag === "Running"
+      ? input.job.state.executionId
+      : undefined;
+
+  // Bounded multi-segment TurnBudgetHandoff auto-continuation for long-horizon
+  // tool-using RootConversation runs (up to 10 continuations).
+  if (isTurnBudgetHandoffSettlement(input.settlement)) {
+    const priorHandoffs = input.attempts.filter(
+      (attempt) =>
+        attempt.failureFingerprint === TURN_BUDGET_HANDOFF_FINGERPRINT,
+    ).length;
+    if (priorHandoffs < MAX_CONVERSATION_TURN_BUDGET_HANDOFFS) {
+      return {
+        nextState: {
+          _tag: "RetryScheduled",
+          attemptNo,
+          nextEligibleAt: input.now,
+          failureFingerprint: TURN_BUDGET_HANDOFF_FINGERPRINT,
+        },
+        failureClass: null,
+        failureFingerprint: TURN_BUDGET_HANDOFF_FINGERPRINT,
+        retryDecision: { _tag: "RetryAt", nextEligibleAt: input.now },
+      };
+    }
+    return {
+      nextState: {
+        _tag: "NeedsAttention",
+        reason: "DeterministicModelFailure",
+        failureFingerprint: TURN_BUDGET_HANDOFF_FINGERPRINT,
+        ...(runningExecutionId === undefined
+          ? {}
+          : { lastExecutionId: runningExecutionId }),
+      },
+      failureClass: "DeterministicModelFailure",
+      failureFingerprint: TURN_BUDGET_HANDOFF_FINGERPRINT,
+      retryDecision: {
+        _tag: "Attention",
+        reason: "DeterministicModelFailure",
+      },
+    };
+  }
+
+  // True lease-releasing wait_external suspension for RootConversation runs:
+  // re-checks on IRQ / inbox wakeup without holding an active execution lease.
+  if (
+    input.settlement._tag === "Completed" &&
+    input.settlement.result._tag === "Yielded"
+  ) {
+    const nowMs = Date.parse(input.now);
+    const nextEligibleAt = Number.isFinite(nowMs)
+      ? new Date(nowMs + WAIT_EXTERNAL_POLL_MS).toISOString()
+      : input.now;
+    return {
+      nextState: {
+        _tag: "RetryScheduled",
+        attemptNo,
+        nextEligibleAt,
+        failureFingerprint: WAIT_EXTERNAL_YIELDED_FINGERPRINT,
+      },
+      failureClass: null,
+      failureFingerprint: WAIT_EXTERNAL_YIELDED_FINGERPRINT,
+      retryDecision: { _tag: "RetryAt", nextEligibleAt },
+    };
+  }
+
   const failureClass = classifyConversationFailure(
     input.settlement,
     input.responseBody,

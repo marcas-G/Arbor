@@ -8,7 +8,10 @@ import {
   settlementFingerprint,
   type WorkspaceId,
 } from "@arbor/domain";
-import { withSerializedSqliteRead } from "@arbor/persistence-sqlite";
+import {
+  getCachedTableColumns,
+  withSerializedSqliteRead,
+} from "@arbor/persistence-sqlite";
 import { sha256Hex } from "@arbor/ports";
 import {
   type ConversationHistoryCursor,
@@ -30,6 +33,7 @@ import { Effect, Option } from "effect";
 import { loadConversationTurnTraces } from "./conversation-turn-trace.js";
 import type { buildIntegrityAndBaseReaders } from "./terminal-provider-integrity.js";
 import {
+  answeredVerificationFieldsOf,
   approvedToolHashFromManifest,
   type ConversationJobViewRow,
   chunkSqlParams,
@@ -188,6 +192,13 @@ export const buildSecondaryViewDeps = (
     conversationTurns: (workspaceId) =>
       inTx(
         Effect.gen(function* () {
+          const jobCols = yield* getCachedTableColumns(
+            sql,
+            "conversation_response_jobs",
+          );
+          const verifySelect = jobCols.has("verification_id")
+            ? ", job.verification_id, job.verification_verdict, job.verification_rework_count"
+            : "";
           const rows = yield* withSerializedSqliteRead(
             sql,
             sql.unsafe<
@@ -210,7 +221,7 @@ export const buildSecondaryViewDeps = (
                  job.active_execution_id, job.next_attempt_no,
                  job.next_eligible_at, job.attention_reason,
                  job.response_execution_id, job.response_body,
-                 job.updated_at AS response_updated_at
+                 job.updated_at AS response_updated_at${verifySelect}
                FROM human_messages hm
                LEFT JOIN workspaces sender_ws
                  ON hm.human_principal = 'workspace:' || sender_ws.workspace_id
@@ -253,6 +264,9 @@ export const buildSecondaryViewDeps = (
             senderLabel?: string;
             humanPrincipal?: string;
             trace?: ConversationTurnTrace;
+            verificationId?: string;
+            verificationVerdict?: "Pass" | "Fail" | "Unknown";
+            verificationReworkCount?: number;
           }> = [];
           for (const row of rows) {
             const responseStatus = responseStatusOf(
@@ -289,6 +303,7 @@ export const buildSecondaryViewDeps = (
                 occurredAt: row.response_updated_at,
                 messageId: row.message_id,
                 ...(trace === undefined ? {} : { trace }),
+                ...answeredVerificationFieldsOf(responseStatus),
               });
             }
           }
@@ -389,6 +404,13 @@ export const buildSecondaryViewDeps = (
           const messageIds = [
             ...new Set(pageRows.map((row) => row.message_id)),
           ];
+          const pageJobCols = yield* getCachedTableColumns(
+            sql,
+            "conversation_response_jobs",
+          );
+          const pageVerifySelect = pageJobCols.has("verification_id")
+            ? ", verification_id, verification_verdict, verification_rework_count"
+            : "";
           const jobRows =
             messageIds.length === 0
               ? []
@@ -401,7 +423,7 @@ export const buildSecondaryViewDeps = (
                         `SELECT message_id, state AS job_state,
                            revision AS job_revision, active_execution_id,
                            next_attempt_no, next_eligible_at, attention_reason,
-                           response_execution_id
+                           response_execution_id${pageVerifySelect}
                          FROM conversation_response_jobs
                          WHERE message_id IN (${chunk.map(() => "?").join(",")})`,
                         chunk,
@@ -475,6 +497,9 @@ export const buildSecondaryViewDeps = (
               occurredAt: row.occurred_at,
               messageId: row.message_id,
               ...(trace === undefined ? {} : { trace }),
+              ...answeredVerificationFieldsOf(
+                statusByMessage.get(row.message_id),
+              ),
             };
           });
           const oldestCursor: ConversationHistoryCursor | undefined =

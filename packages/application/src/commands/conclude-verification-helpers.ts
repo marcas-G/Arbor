@@ -177,6 +177,13 @@ export const validateConcludeVerificationReplay = (
         return yield* conclusionReplayFailure();
       }
     }
+    const channel1Matches =
+      verification.workId === null
+        ? result.channel1Release === null
+        : result.channel1Release !== null &&
+          result.channel1Release.workId === verification.workId &&
+          result.channel1Release.targetWorkRevision ===
+            verification.targetWorkRevision;
     if (
       result.verificationId !== payload.verificationId ||
       result.state !== "Concluded" ||
@@ -186,30 +193,34 @@ export const validateConcludeVerificationReplay = (
         (receipt.schemaVersion === "2"
           ? (payload.conclusionReason ?? null)
           : payload.conclusionReason) ||
-      result.channel1Release.workId !== verification.workId ||
-      result.channel1Release.targetWorkRevision !==
-        verification.targetWorkRevision
+      !channel1Matches
     ) {
       return yield* conclusionReplayFailure();
     }
     if (receipt.schemaVersion === "2") {
-      const ownerWork = yield* dependencies.works.findById(verification.workId);
-      if (Option.isNone(ownerWork)) return yield* conclusionReplayFailure();
-      const expectedWakeSignals: ReadonlyArray<ConcludeVerificationWakeSignal> =
-        payload.verdict === "Pass"
-          ? []
-          : [
-              {
-                workspaceId: ownerWork.value.workspaceId,
-                reason: { _tag: "VerificationReturned" },
-                detail: {
-                  verificationId: payload.verificationId,
-                  workId: verification.workId,
-                  workRevision: verification.targetWorkRevision,
-                  verdict: payload.verdict,
+      let expectedWakeSignals: ReadonlyArray<ConcludeVerificationWakeSignal> =
+        [];
+      if (verification.workId !== null) {
+        const ownerWork = yield* dependencies.works.findById(
+          verification.workId,
+        );
+        if (Option.isNone(ownerWork)) return yield* conclusionReplayFailure();
+        expectedWakeSignals =
+          payload.verdict === "Pass"
+            ? []
+            : [
+                {
+                  workspaceId: ownerWork.value.workspaceId,
+                  reason: { _tag: "VerificationReturned" },
+                  detail: {
+                    verificationId: payload.verificationId,
+                    workId: verification.workId,
+                    workRevision: verification.targetWorkRevision,
+                    verdict: payload.verdict,
+                  },
                 },
-              },
-            ];
+              ];
+      }
       if (
         JSON.stringify(result.missionSnapshot) !==
           JSON.stringify(verification.missionSnapshot) ||

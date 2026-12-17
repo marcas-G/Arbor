@@ -199,7 +199,15 @@ export const deriveEffectiveFacts = (
         })),
       currentWork,
       openVerifications: verifications
-        .filter((verification) => verification.state.status === "Open")
+        .filter(
+          (
+            verification,
+          ): verification is typeof verification & {
+            readonly workId: NonNullable<typeof verification.workId>;
+          } =>
+            verification.state.status === "Open" &&
+            verification.workId !== null,
+        )
         .map((verification) => ({
           verificationId: verification.verificationId,
           workId: verification.workId,

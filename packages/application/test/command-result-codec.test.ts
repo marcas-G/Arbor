@@ -74,6 +74,11 @@ describe("registered command receipt decoders", () => {
         schemaVersion: "1",
         required: false,
       }),
+      expect.objectContaining({
+        commandType: "StartWorkspaceVerification",
+        schemaVersion: "1",
+        required: false,
+      }),
     ]);
   });
 
@@ -364,6 +369,14 @@ describe("registered command receipt decoders", () => {
             workId,
             targetWorkRevision: 0,
             ownerWorkspaceId: workspaceId,
+            state: "Open",
+            verifierExecutionId: executionId,
+          },
+          StartWorkspaceVerification: {
+            verificationId,
+            ownerWorkspaceId: workspaceId,
+            triggerKind: "DeliveryGate",
+            verificationTier: "Standard",
             state: "Open",
             verifierExecutionId: executionId,
           },

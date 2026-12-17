@@ -32,6 +32,7 @@ import {
   makeSendMessageHandler,
   makeSetWorkspacePermissionModeHandler,
   makeStartVerificationHandler,
+  makeStartWorkspaceVerificationHandler,
   makeSteerWorkHandler,
   makeSubmitHumanMessageHandler,
   makeWorkspaceSandboxAuthorizationHandlers,
@@ -620,6 +621,11 @@ export const makeSingleWorkspaceCommandHandlerRegistryLive = (
         makeStartVerificationHandler({
           ...verifierStart,
           workContractRevisions,
+        }) as unknown as CommandHandler<unknown, unknown>,
+        makeStartWorkspaceVerificationHandler({
+          workspaces,
+          verifications,
+          environmentRevisions,
         }) as unknown as CommandHandler<unknown, unknown>,
         makeRecordVerificationEvidenceHandler({
           verifications,

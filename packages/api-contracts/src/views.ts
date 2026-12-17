@@ -526,6 +526,9 @@ export type ConversationResponseStatus =
       readonly revision: number;
       readonly executionId: string;
       readonly attemptNo: number;
+      readonly verifying?: boolean;
+      readonly verificationId?: string;
+      readonly verificationReworkCount?: number;
     }
   | {
       readonly state: "RetryScheduled";
@@ -547,6 +550,9 @@ export type ConversationResponseStatus =
       readonly state: "Answered";
       readonly revision: number;
       readonly executionId: string;
+      readonly verificationId?: string;
+      readonly verificationVerdict?: "Pass" | "Fail" | "Unknown";
+      readonly verificationReworkCount?: number;
     }
   | {
       readonly state: "Cancelled";
@@ -639,6 +645,9 @@ export type TranscriptEntry =
        * previews correlate with the authoritative turn). */
       readonly messageId?: string;
       readonly trace?: ConversationTurnTrace;
+      readonly verificationId?: string;
+      readonly verificationVerdict?: "Pass" | "Fail" | "Unknown";
+      readonly verificationReworkCount?: number;
     }
   | {
       readonly kind: string;

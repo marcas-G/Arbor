@@ -313,7 +313,8 @@ export const makeSemanticCpuControlActionHandlers = (
         }
         const episode = executionEpisode(execution);
         if (
-          episode?._tag === "WorkEpisode" &&
+          (episode?._tag === "WorkEpisode" ||
+            episode?._tag === "ConversationResponseEpisode") &&
           deps.inbox?.currentSequence !== undefined
         ) {
           const observedSequence = yield* deps.tx

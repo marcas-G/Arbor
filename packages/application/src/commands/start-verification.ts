@@ -45,6 +45,8 @@ export interface StartVerificationPayload {
    * reproduces) → `targetEnvironmentRevision` required (read from the
    * store); purely static review may omit. */
   readonly executableMission: boolean;
+  readonly sourceExecutionId?: ExecutionId | null;
+  readonly changesetDigest?: string | null;
 }
 
 export interface StartVerificationResult {
@@ -275,12 +277,17 @@ export const makeStartVerificationHandler = (
       const verification = startVerification({
         verificationId: payload.verificationId,
         workId: payload.workId,
+        ownerWorkspaceId: work.workspaceId,
         targetWorkRevision: work.revision,
         missionSnapshot: payload.missionSnapshot,
         targetDeliverables,
         targetArtifactVersions,
         targetEnvironmentRevision,
         verificationExecutionIds: [payload.verifierExecutionId],
+        triggerKind: "WorkCompletion",
+        verificationTier: "Standard",
+        sourceExecutionId: payload.sourceExecutionId ?? null,
+        changesetDigest: payload.changesetDigest ?? null,
       });
 
       // One-Open backstop: a UniqueViolation flip on insert is the partial
@@ -329,7 +336,7 @@ export const makeStartVerificationHandler = (
       return commandOk({
         result: {
           verificationId: verification.verificationId,
-          workId: verification.workId,
+          workId: payload.workId,
           targetWorkRevision: verification.targetWorkRevision,
           ownerWorkspaceId: work.workspaceId,
           state: "Open",

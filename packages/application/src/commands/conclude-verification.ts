@@ -340,7 +340,7 @@ export interface ConcludeVerificationResult {
   readonly snapshotStatus: "Available" | "NotApplicableOrphaned";
   readonly conclusionReason: ConclusionReason | null;
   readonly wakeSignals: ReadonlyArray<ConcludeVerificationWakeSignal>;
-  readonly channel1Release: Channel1Release;
+  readonly channel1Release: Channel1Release | null;
 }
 
 export interface ConcludeVerificationDependencies {
@@ -471,32 +471,41 @@ export const makeConcludeVerificationHandler = (
       // P8-009): channel 2 routes Fail/Unknown to the Workspace owning
       // the target Work; channel 1 releases the (workId,
       // targetWorkRevision) VerificationChanged wait for any verdict.
-      // The owner Work row is referential — a verification without its
-      // Work row is an integrity break (defect).
-      const ownerWork = yield* dependencies.works.findById(verification.workId);
-      if (Option.isNone(ownerWork)) {
-        return yield* Effect.die(
-          new Error(
-            `verification ${payload.verificationId} has no target work row (${verification.workId})`,
-          ),
+      // Workspace-level verifications (`workId === null`, DeliveryGate /
+      // HumanManual) emit no Work wake signals or channel1Release.
+      let wakeSignals: ReadonlyArray<ConcludeVerificationWakeSignal> = [];
+      let channel1Release: Channel1Release | null = null;
+      if (verification.workId !== null) {
+        const ownerWork = yield* dependencies.works.findById(
+          verification.workId,
         );
-      }
-
-      const wakeSignals: ReadonlyArray<ConcludeVerificationWakeSignal> =
-        payload.verdict === "Pass"
-          ? []
-          : [
-              {
-                workspaceId: ownerWork.value.workspaceId,
-                reason: { _tag: "VerificationReturned" },
-                detail: {
-                  verificationId: payload.verificationId,
-                  workId: verification.workId,
-                  workRevision: verification.targetWorkRevision,
-                  verdict: payload.verdict,
+        if (Option.isNone(ownerWork)) {
+          return yield* Effect.die(
+            new Error(
+              `verification ${payload.verificationId} has no target work row (${verification.workId})`,
+            ),
+          );
+        }
+        wakeSignals =
+          payload.verdict === "Pass"
+            ? []
+            : [
+                {
+                  workspaceId: ownerWork.value.workspaceId,
+                  reason: { _tag: "VerificationReturned" },
+                  detail: {
+                    verificationId: payload.verificationId,
+                    workId: verification.workId,
+                    workRevision: verification.targetWorkRevision,
+                    verdict: payload.verdict,
+                  },
                 },
-              },
-            ];
+              ];
+        channel1Release = {
+          workId: verification.workId,
+          targetWorkRevision: verification.targetWorkRevision,
+        };
+      }
 
       const events: PendingDomainEvent[] = [
         {
@@ -539,10 +548,7 @@ export const makeConcludeVerificationHandler = (
               : "Available",
           conclusionReason: payload.conclusionReason ?? null,
           wakeSignals,
-          channel1Release: {
-            workId: verification.workId,
-            targetWorkRevision: verification.targetWorkRevision,
-          },
+          channel1Release,
         },
         events,
       });

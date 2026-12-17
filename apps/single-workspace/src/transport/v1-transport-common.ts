@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import type { Problem, WorkspaceVerifyRes } from "@arbor/api-contracts";
+import type { Problem } from "@arbor/api-contracts";
+import type { CommandGatewayService } from "@arbor/application";
 import { Principal, parse } from "@arbor/domain";
 import { withSerializedSqliteRead } from "@arbor/persistence-sqlite";
 import type {
@@ -10,6 +11,7 @@ import type {
   SandboxProcessPortService,
   SandboxProcessRunner,
   TransactionPortService,
+  VerificationRepositoryService,
   WorkspaceRepositoryService,
 } from "@arbor/ports";
 import { Effect } from "effect";
@@ -43,10 +45,7 @@ import type {
   WorkspacePreviewGateway,
   WorkspacePreviewLifecycle,
 } from "./v1-runtime-preview-handlers.js";
-import type {
-  WorkspaceVerifyAgentRunner,
-  WorkspaceVerifyCommandRunner,
-} from "./v1-workspace-merge-verify-handlers.js";
+import type { WorkspaceVerifyCommandRunner } from "./v1-workspace-merge-verify-handlers.js";
 
 export interface V1TransportConfig {
   readonly authenticator?: AuthenticatorService | undefined;
@@ -76,8 +75,10 @@ export interface V1TransportConfig {
   readonly workspaceVerifyCommandRunner?:
     | WorkspaceVerifyCommandRunner
     | undefined;
-  readonly workspaceVerifyAgentRunner?: WorkspaceVerifyAgentRunner | undefined;
-  readonly workspaceVerifyCache?: Map<string, WorkspaceVerifyRes> | undefined;
+  readonly gateway?: CommandGatewayService | undefined;
+  readonly verifications?: VerificationRepositoryService | undefined;
+  readonly principal?: Principal | undefined;
+  readonly triggerVerifySpawn?: (() => Promise<void>) | undefined;
   readonly http?: HttpShell | undefined;
   readonly terminalRunner?: SandboxProcessRunner | undefined;
   readonly terminalRunnerForWorkspace?:

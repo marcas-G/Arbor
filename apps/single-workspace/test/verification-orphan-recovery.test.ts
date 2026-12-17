@@ -19,12 +19,8 @@ import {
   WorkRevision,
   WorkspaceId,
 } from "@arbor/domain";
-import {
-  type PortableModelRequest,
-  type ProviderPortEvent,
-  TransactionScope,
-} from "@arbor/ports";
-import { Effect, Option, Stream } from "effect";
+import { TransactionScope } from "@arbor/ports";
+import { Effect, Option } from "effect";
 import { afterEach, describe, expect, it } from "vitest";
 import { makeOrphanVerificationRecovery } from "../src/production/daemon-sweeps.js";
 import {
@@ -35,7 +31,6 @@ import {
   shouldAutoRetryOrphanedVerification,
   unregisterActiveVerificationRun,
 } from "../src/sandbox/verification-runtime-directory.js";
-import { makeWorkspaceVerifyAgentRunner } from "../src/sandbox/workspace-verify-agent.js";
 
 const tempDirs: string[] = [];
 
@@ -515,182 +510,163 @@ describe("orphan verification cleanup and retry cap (BE-P1-06 / BE-P1-16)", () =
   });
 });
 
-describe("Independent Workspace Verify Agent Runner (P0-2)", () => {
+describe("Orphan workspace-level verification recovery (work_id IS NULL / DeliveryGate)", () => {
+  const projectId = parse(ProjectId)(
+    "prj_01950000-0000-7000-8000-00000000e000",
+  );
   const verifyWsId = parse(WorkspaceId)(
     "ws_01950000-0000-7000-8000-00000000e001",
   );
+  const openVerId = parse(VerificationId)(
+    "ver_01950000-0000-7000-8000-00000000e002",
+  );
+  const settledExeId = parse(ExecutionId)(
+    "exe_01950000-0000-7000-8000-00000000e003",
+  );
 
-  it("exposes only read/list/shell/conclude_verification (no source-write tools) and passes after executing a real check", async () => {
-    const copyDir = makeTempDir("arbor-verify-agent-test-");
-    mkdirSync(join(copyDir, "src"), { recursive: true });
-    writeFileSync(join(copyDir, "src/index.ts"), "export const ok = true;\n");
-
-    const seenToolNames: string[] = [];
-    const executedCommands: string[] = [];
-    let turn = 0;
-
-    const runner = makeWorkspaceVerifyAgentRunner({
-      getProvider: () => ({
-        provider: {
-          runTurn: ({
-            request,
-          }: {
-            readonly request: PortableModelRequest;
-          }) => {
-            turn += 1;
-            if (turn === 1 && request.requestVersion === 2) {
-              seenToolNames.push(...request.toolDefinitions.map((t) => t.name));
-              const events: ProviderPortEvent[] = [
-                {
-                  _tag: "Canonical",
-                  event: {
-                    _tag: "ToolCallProposed",
-                    callRef: "call-1",
-                    toolName: "read",
-                    argumentsJson: JSON.stringify({ path: "src/index.ts" }),
+  it("concludes Unknown(Orphaned) and restarts DeliveryGate verification under retry cap, and stops without wedging once cap is reached", async () => {
+    const runtimeDir = makeTempDir("arbor-ws-orphan-recovery-");
+    const runWithPriors = async (priorOrphanCount: number) => {
+      const commands: Array<{
+        readonly commandType: string;
+        readonly payload: Record<string, unknown>;
+      }> = [];
+      let counter = 1;
+      const result = await Effect.runPromise(
+        makeOrphanVerificationRecovery({
+          sql: {
+            unsafe: () =>
+              Effect.succeed([
+                { verification_id: openVerId, project_id: projectId },
+              ]),
+          } as never,
+          tx: {
+            transact: (
+              eff: Effect.Effect<unknown, unknown, TransactionScope>,
+            ) =>
+              Effect.provideService(eff, TransactionScope, {
+                session: { id: "tx" },
+              } as never),
+          } as never,
+          verifications: {
+            findById: () =>
+              Effect.succeed(
+                Option.some({
+                  verificationId: openVerId,
+                  workId: null,
+                  ownerWorkspaceId: verifyWsId,
+                  targetWorkRevision: parse(WorkRevision)(0),
+                  triggerKind: "DeliveryGate" as const,
+                  verificationTier: "Standard" as const,
+                  changesetDigest: "sha256:abc",
+                  missionSnapshot: {
+                    goal: "Verify delivery",
+                    criteria: [
+                      {
+                        criterionId: "delivery",
+                        requirement: "Pass tests",
+                        required: true,
+                      },
+                    ],
+                    riskRequirements: [],
                   },
-                },
+                  verificationExecutionIds: [settledExeId],
+                  state: { status: "Open" as const },
+                }),
+              ),
+            listByWorkspace: () =>
+              Effect.succeed([
                 {
-                  _tag: "Canonical",
-                  event: {
-                    _tag: "ToolCallProposed",
-                    callRef: "call-2",
-                    toolName: "shell",
-                    argumentsJson: JSON.stringify({ command: "pnpm test" }),
+                  verificationId: openVerId,
+                  workId: null,
+                  changesetDigest: "sha256:abc",
+                  state: { status: "Open" as const },
+                },
+                ...Array.from({ length: priorOrphanCount }, (_, idx) => ({
+                  verificationId: `ver_01950000-0000-7000-8000-00000000e10${idx}`,
+                  workId: null,
+                  changesetDigest: "sha256:abc",
+                  state: {
+                    status: "Concluded" as const,
+                    verdict: "Unknown" as const,
+                    conclusionReason: "Orphaned" as const,
                   },
-                },
-              ];
-              return Stream.fromIterable(events);
-            }
-            const events: ProviderPortEvent[] = [
-              {
-                _tag: "Canonical",
-                event: {
-                  _tag: "ToolCallProposed",
-                  callRef: "call-3",
-                  toolName: "conclude_verification",
-                  argumentsJson: JSON.stringify({
-                    verdict: "Pass",
-                    summary: "Read changed file and passed pnpm test.",
-                  }),
-                },
-              },
-            ];
-            return Stream.fromIterable(events);
-          },
-        },
-        modelRef: "test-model",
-      }),
-      runShellCommand: async ({ command }) => {
-        executedCommands.push(command);
-        return {
-          status: "Completed",
-          exitCode: 0,
-          timedOut: false,
-          stdout: "1 passed",
-          stderr: "",
-        };
-      },
-    });
+                })),
+              ]),
+          } as never,
+          executions: {
+            findById: () =>
+              Effect.succeed(
+                Option.some({
+                  executionId: settledExeId,
+                  state: {
+                    status: "Settled" as const,
+                    settlement: {
+                      _tag: "Failed" as const,
+                      failure: {
+                        _tag: "ExecutionFailure" as const,
+                        reason: "ProviderFailure:StreamInterrupted",
+                      },
+                    },
+                  },
+                }),
+              ),
+          } as never,
+          gateway: {
+            execute: (envelope: {
+              readonly commandType: string;
+              readonly payload: Record<string, unknown>;
+            }) =>
+              Effect.sync(() => {
+                commands.push(envelope);
+                return { resolution: { _tag: "Committed" } };
+              }),
+          } as never,
+          clock: {
+            now: () => Effect.succeed("2026-12-17T00:00:00.000Z"),
+          } as never,
+          ids: {
+            generate: (prefix: string) =>
+              Effect.succeed(`${prefix}_${counter++}` as never),
+          } as never,
+          principal: parse(Principal)("system:daemon"),
+          runtimeDirectory: runtimeDir,
+        }),
+      );
+      return { result, commands };
+    };
 
-    const result = await runner({
-      workspaceId: verifyWsId,
-      workspaceName: "backend-child",
-      purpose: "Verify backend changes",
-      copyRootPath: copyDir,
-      sourceRoots: [copyDir],
-      changedPaths: ["src/index.ts"],
-      timeoutMs: 30_000,
-    });
-
-    expect(seenToolNames.sort()).toEqual([
-      "conclude_verification",
-      "list",
-      "read",
-      "shell",
+    // Under retry cap: concludes orphaned row AND launches successor StartWorkspaceVerification(force: true)
+    const retried = await runWithPriors(1);
+    expect(retried.result.retriedVerificationIds).toEqual([openVerId]);
+    expect(retried.result.escalatedVerificationIds).toEqual([]);
+    expect(retried.commands.map((c) => c.commandType)).toEqual([
+      "ConcludeVerification",
+      "StartWorkspaceVerification",
     ]);
-    expect(seenToolNames).not.toContain("write");
-    expect(seenToolNames).not.toContain("edit");
-    expect(executedCommands).toEqual(["pnpm test"]);
-    expect(result).toMatchObject({
-      status: "Pass",
-      summaryCode: "Passed",
-      exitCode: 0,
+    expect(retried.commands[0]?.payload).toMatchObject({
+      verificationId: openVerId,
+      verdict: "Unknown",
+      conclusionReason: "Orphaned",
     });
-  });
-
-  it("refuses Pass verdict when zero shell checks actually ran and rejects unauthorized write tools", async () => {
-    const copyDir = makeTempDir("arbor-verify-agent-test-");
-    writeFileSync(join(copyDir, "README.md"), "# test\n");
-    const toolOutputs: string[] = [];
-    let turn = 0;
-
-    const runner = makeWorkspaceVerifyAgentRunner({
-      getProvider: () => ({
-        provider: {
-          runTurn: ({
-            request,
-          }: {
-            readonly request: PortableModelRequest;
-          }) => {
-            turn += 1;
-            if (request.requestVersion === 2) {
-              for (const item of request.inputItems) {
-                if (item._tag === "ToolResult") {
-                  toolOutputs.push(item.outputText);
-                }
-              }
-            }
-            if (turn === 1) {
-              return Stream.fromIterable<ProviderPortEvent>([
-                {
-                  _tag: "Canonical",
-                  event: {
-                    _tag: "ToolCallProposed",
-                    callRef: "call-write",
-                    toolName: "write",
-                    argumentsJson: JSON.stringify({
-                      path: "README.md",
-                      content: "tampered",
-                    }),
-                  },
-                },
-              ]);
-            }
-            return Stream.fromIterable<ProviderPortEvent>([
-              {
-                _tag: "Canonical",
-                event: {
-                  _tag: "ToolCallProposed",
-                  callRef: "call-conclude",
-                  toolName: "conclude_verification",
-                  argumentsJson: JSON.stringify({
-                    verdict: "Pass",
-                    summary: "Looks good without running tests.",
-                  }),
-                },
-              },
-            ]);
-          },
-        },
-        modelRef: "test-model",
-      }),
-    });
-
-    const result = await runner({
+    expect(retried.commands[1]?.payload).toMatchObject({
       workspaceId: verifyWsId,
-      workspaceName: "backend-child",
-      purpose: "Verify backend changes",
-      copyRootPath: copyDir,
-      sourceRoots: [copyDir],
-      changedPaths: ["README.md"],
-      timeoutMs: 30_000,
+      triggerKind: "DeliveryGate",
+      force: true,
+      changesetDigest: "sha256:abc",
     });
 
-    expect(toolOutputs.some((out) => out.includes("not permitted"))).toBe(true);
-    expect(result).toMatchObject({
-      status: "Unknown",
-      summaryCode: "NoCheckConfigured",
+    // At retry cap: concludes Unknown(Orphaned) WITHOUT launching another verification so DeliveryGate settles cleanly
+    const capped = await runWithPriors(2);
+    expect(capped.result.retriedVerificationIds).toEqual([]);
+    expect(capped.result.escalatedVerificationIds).toEqual([openVerId]);
+    expect(capped.commands.map((c) => c.commandType)).toEqual([
+      "ConcludeVerification",
+    ]);
+    expect(capped.commands[0]?.payload).toMatchObject({
+      verificationId: openVerId,
+      verdict: "Unknown",
+      conclusionReason: "Orphaned",
     });
   });
 });

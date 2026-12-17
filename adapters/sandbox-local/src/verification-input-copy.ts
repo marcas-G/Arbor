@@ -35,7 +35,7 @@ export interface VerificationInputBinding {
   readonly executionId: ExecutionId;
   readonly projectId: ProjectId;
   readonly workspaceId: WorkspaceId;
-  readonly workId: WorkId;
+  readonly workId: WorkId | null;
   readonly targetWorkRevision: WorkRevision;
 }
 
@@ -215,7 +215,10 @@ export const createVerificationInputCopy = async (input: {
       executionId: parse(ExecutionId)(input.binding.executionId),
       projectId: parse(ProjectId)(input.binding.projectId),
       workspaceId: parse(WorkspaceId)(input.binding.workspaceId),
-      workId: parse(WorkId)(input.binding.workId),
+      workId:
+        input.binding.workId === null
+          ? null
+          : parse(WorkId)(input.binding.workId),
       targetWorkRevision: parse(WorkRevision)(input.binding.targetWorkRevision),
     });
   } catch {

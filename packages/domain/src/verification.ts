@@ -41,6 +41,20 @@ export type VerificationVerdict = Schema.Schema.Type<
   typeof VerificationVerdict
 >;
 
+export const VerificationTriggerKind = Schema.Literals([
+  "WorkCompletion",
+  "DeliveryGate",
+  "HumanManual",
+]);
+
+export type VerificationTriggerKind = Schema.Schema.Type<
+  typeof VerificationTriggerKind
+>;
+
+export const VerificationTier = Schema.Literals(["Fast", "Standard"]);
+
+export type VerificationTier = Schema.Schema.Type<typeof VerificationTier>;
+
 export type ConclusionReason = "Orphaned";
 
 export type VerificationSnapshotStatus =
@@ -86,7 +100,8 @@ export type VerificationState =
 
 export interface Verification {
   readonly verificationId: VerificationId;
-  readonly workId: WorkId;
+  /** `null` for workspace-level verifications (`DeliveryGate` / `HumanManual`). */
+  readonly workId: WorkId | null;
   /** Persisted G4 owner snapshot; absent only in legacy/in-memory fixtures. */
   readonly ownerWorkspaceId?: WorkspaceId;
   readonly targetWorkRevision: WorkRevision;
@@ -102,11 +117,18 @@ export interface Verification {
   /** Durable BlobRef for the verifier-authored conclusion summary. */
   readonly summaryRef: string | null;
   readonly state: VerificationState;
+  readonly triggerKind?: VerificationTriggerKind;
+  readonly verificationTier?: VerificationTier;
+  readonly sourceExecutionId?: ExecutionId | null;
+  readonly changesetDigest?: string | null;
+  readonly createdAt?: string;
+  readonly updatedAt?: string;
 }
 
 export interface StartVerificationInput {
   readonly verificationId: VerificationId;
-  readonly workId: WorkId;
+  readonly workId: WorkId | null;
+  readonly ownerWorkspaceId?: WorkspaceId;
   readonly targetWorkRevision: WorkRevision;
   readonly missionSnapshot: VerificationMission;
   readonly targetDeliverables?: ReadonlyArray<DeliverableId>;
@@ -114,6 +136,10 @@ export interface StartVerificationInput {
   readonly targetEnvironmentRevision?: string | null;
   readonly environmentSnapshotRef?: string | null;
   readonly verificationExecutionIds?: ReadonlyArray<ExecutionId>;
+  readonly triggerKind?: VerificationTriggerKind;
+  readonly verificationTier?: VerificationTier;
+  readonly sourceExecutionId?: ExecutionId | null;
+  readonly changesetDigest?: string | null;
 }
 
 export const startVerification = (
@@ -121,6 +147,9 @@ export const startVerification = (
 ): Verification => ({
   verificationId: input.verificationId,
   workId: input.workId,
+  ...(input.ownerWorkspaceId === undefined
+    ? {}
+    : { ownerWorkspaceId: input.ownerWorkspaceId }),
   targetWorkRevision: input.targetWorkRevision,
   missionSnapshot: input.missionSnapshot,
   targetDeliverables: input.targetDeliverables ?? [],
@@ -133,6 +162,18 @@ export const startVerification = (
   criteriaResults: null,
   snapshotStatus: "Pending",
   state: { status: "Open" },
+  ...(input.triggerKind === undefined
+    ? {}
+    : { triggerKind: input.triggerKind }),
+  ...(input.verificationTier === undefined
+    ? {}
+    : { verificationTier: input.verificationTier }),
+  ...(input.sourceExecutionId === undefined
+    ? {}
+    : { sourceExecutionId: input.sourceExecutionId }),
+  ...(input.changesetDigest === undefined
+    ? {}
+    : { changesetDigest: input.changesetDigest }),
 });
 
 const concludedError = (): DomainError => ({

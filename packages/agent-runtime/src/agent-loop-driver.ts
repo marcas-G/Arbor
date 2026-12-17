@@ -498,6 +498,7 @@ export const AgentLoopDriverLive = (
                   }),
               ...(turnPurpose === undefined ? {} : { turnPurpose }),
               ...(promotedOpenWork ? { hasActiveOpenWork: true } : {}),
+              ...(progressedSinceBoundary ? { hasToolProgress: true } : {}),
               turn,
               maxTurns,
               ...(currentLoopStep === undefined ? {} : { currentLoopStep }),
@@ -518,6 +519,7 @@ export const AgentLoopDriverLive = (
             classifyWorkspaceRun({
               execution: input.execution,
               ...(promotedOpenWork ? { hasActiveOpenWork: true } : {}),
+              ...(progressedSinceBoundary ? { hasToolProgress: true } : {}),
             }).handoffOnTurnBudgetExhausted
           ) {
             return commitSettlementProposal(turnBudgetHandoffSettlement());

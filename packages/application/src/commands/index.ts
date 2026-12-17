@@ -30,6 +30,7 @@ export * from "./select-current-work.js";
 export * from "./send-message.js";
 export * from "./set-workspace-permission-mode.js";
 export * from "./start-verification.js";
+export * from "./start-workspace-verification.js";
 export * from "./steer-work.js";
 export * from "./submit-human-message.js";
 export * from "./update-resource-boundary.js";

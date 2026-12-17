@@ -83,6 +83,34 @@ export interface VerificationRepositoryService {
     VerificationRepositoryError,
     TransactionScope
   >;
+  /** v3.1 unified verification: find the single Open workspace-level
+   * (`work_id IS NULL`) verification for this Workspace, if any. */
+  readonly findOpenByWorkspace?: (
+    ownerWorkspaceId: WorkspaceId,
+  ) => Effect.Effect<
+    Option.Option<Verification>,
+    VerificationRepositoryError,
+    TransactionScope
+  >;
+  /** v3.1 content-addressed verification dedup: find the most recent
+   * Concluded(`Pass`) verification for `(ownerWorkspaceId, changesetDigest)`. */
+  readonly findLatestPassedByWorkspaceAndDigest?: (
+    ownerWorkspaceId: WorkspaceId,
+    changesetDigest: string,
+  ) => Effect.Effect<
+    Option.Option<Verification>,
+    VerificationRepositoryError,
+    TransactionScope
+  >;
+  /** v3.1 unified verification history for a Workspace (newest first). */
+  readonly listByWorkspace?: (
+    ownerWorkspaceId: WorkspaceId,
+    limit?: number,
+  ) => Effect.Effect<
+    ReadonlyArray<Verification>,
+    VerificationRepositoryError,
+    TransactionScope
+  >;
   /** Conclude CAS: only an Open row at this id transitions. */
   readonly concludeIfOpen: (
     verificationId: VerificationId,

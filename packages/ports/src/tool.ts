@@ -139,7 +139,7 @@ export interface ToolExecutionContext {
   /** Trusted canonical Verifier target; never decoded from model arguments. */
   readonly independentVerificationTarget?: {
     readonly verificationId: import("@arbor/domain").VerificationId;
-    readonly workId: import("@arbor/domain").WorkId;
+    readonly workId: import("@arbor/domain").WorkId | null;
     readonly targetWorkRevision: import("@arbor/domain").WorkRevision;
   };
   /** Set only by P9 from the exact durable decision; absence fails closed. */

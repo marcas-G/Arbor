@@ -7,10 +7,19 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Principal, ProjectId, parse, WorkspaceId } from "@arbor/domain";
-import type {
-  CanonicalProviderEvent,
-  SandboxProcessRequest,
+import {
+  EvidenceId,
+  Principal,
+  ProjectId,
+  parse,
+  VerificationId,
+  WorkspaceId,
+} from "@arbor/domain";
+import {
+  type CanonicalProviderEvent,
+  type SandboxProcessRequest,
+  TransactionPort,
+  VerificationRepository,
 } from "@arbor/ports";
 import { it } from "@effect/vitest";
 import { Effect } from "effect";
@@ -281,8 +290,57 @@ describe("Unified workspace conversation direct execution", () => {
               });
             }
 
-            // Resume execution and settle conversation response.
+            // Resume execution: Root writes unified-hello.txt, then OS Delivery
+            // Gate intercepts the mutated delivery and opens an independent
+            // workspace verification before releasing the final reply.
             yield* daemon.daemon.conversationTick;
+            yield* daemon.daemon.conversationTick;
+
+            const gateVerifications = yield* sql.unsafe<{
+              verification_id: string;
+              trigger_kind: string;
+              state: string;
+            }>(
+              "SELECT verification_id, trigger_kind, state FROM verifications WHERE owner_workspace_id = ? AND work_id IS NULL",
+              [ROOT_WS],
+            );
+            expect(gateVerifications).toHaveLength(1);
+            expect(gateVerifications[0]).toMatchObject({
+              trigger_kind: "DeliveryGate",
+              state: "Open",
+            });
+            const gateVerId = gateVerifications[0]?.verification_id;
+            expect(gateVerId).toBeTruthy();
+
+            // Conclude the external DeliveryGate verification as Pass via
+            // canonical VerificationRepository, then let the next
+            // conversationTick release the verified response.
+            const verRepo = yield* VerificationRepository;
+            const tx = yield* TransactionPort;
+            const gateId = parse(VerificationId)(String(gateVerId));
+            const gateOpt = yield* tx.transact(verRepo.findById(gateId));
+            if (gateOpt._tag !== "Some") {
+              throw new Error("Expected DeliveryGate verification to exist");
+            }
+            yield* tx.transact(
+              verRepo.concludeIfOpen(
+                gateId,
+                "Pass",
+                "blob:sha256:pass",
+                undefined,
+                gateOpt.value.missionSnapshot.criteria.map((c, idx) => ({
+                  criterionId: c.criterionId,
+                  requirement: c.requirement,
+                  required: c.required,
+                  verdict: "Pass" as const,
+                  evidenceRefs: [
+                    parse(EvidenceId)(
+                      `evd_01950000-0000-7000-8000-00000000d09${idx}`,
+                    ),
+                  ],
+                })),
+              ),
+            );
             yield* daemon.daemon.conversationTick;
 
             const workRows = yield* sql.unsafe<{ count: number }>(
@@ -292,8 +350,9 @@ describe("Unified workspace conversation direct execution", () => {
             const jobRows = yield* sql.unsafe<{
               state: string;
               response_body: string | null;
+              verification_verdict: string | null;
             }>(
-              "SELECT state, response_body FROM conversation_response_jobs WHERE message_id = ?",
+              "SELECT state, response_body, verification_verdict FROM conversation_response_jobs WHERE message_id = ?",
               [messageId],
             );
             const invocationRows = yield* sql.unsafe<{
@@ -324,6 +383,7 @@ describe("Unified workspace conversation direct execution", () => {
           state: "Answered",
           response_body:
             "Created unified-hello.txt directly in this conversation.",
+          verification_verdict: "Pass",
         });
         expect(readFileSync(targetFile, "utf8")).toBe(
           "written directly from conversation\n",
