@@ -142,6 +142,8 @@ interface TreeViewWireNode {
   readonly status: import("@arbor/domain").WorkspaceStatusLabel;
   readonly responsibilitySummary?: string | undefined;
   readonly isExecuting?: boolean;
+  readonly waitingExternal?: boolean | undefined;
+  readonly waitExternalReason?: string | null | undefined;
   readonly currentWork?: {
     readonly workId: WorkId;
     readonly objective: string;

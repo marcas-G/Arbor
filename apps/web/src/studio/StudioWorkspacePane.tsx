@@ -142,6 +142,7 @@ export function StudioWorkspacePane({
                   status: node.status,
                   currentWorkStatus: node.currentWork?.status,
                   activeExecutionPresent: isExecuting,
+                  waitingExternal: Boolean(node.waitingExternal),
                   actionRequired: directActionRequired,
                   attention: directAttention,
                 });
@@ -151,9 +152,12 @@ export function StudioWorkspacePane({
                 const tokens = node.usageSummary?.tokens ?? 0;
                 const statusLabel = isExecuting
                   ? t("studio.railRunning")
-                  : node.status === "retired"
-                    ? resolveEnumLabel(WORKSPACE_STATUS_MAP, "retired", t).label
-                    : t("studio.workspaceReadyStatus");
+                  : node.waitingExternal === true
+                    ? t("studio.waitingExternalStatus")
+                    : node.status === "retired"
+                      ? resolveEnumLabel(WORKSPACE_STATUS_MAP, "retired", t)
+                          .label
+                      : t("studio.workspaceReadyStatus");
                 return (
                   <li key={node.workspaceId} className="relative">
                     <div

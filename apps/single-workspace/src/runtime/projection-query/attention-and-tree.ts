@@ -290,6 +290,61 @@ export const buildAttentionAndTreeDeps = (
     readAttentionRows: (projectId) =>
       deriveProjectAttention(projectId, attention),
     listUsageTurns: readers.listUsageTurns,
+    listWaitingExternalWorkspaces: (projectId) =>
+      inTx(
+        Effect.gen(function* () {
+          const tableRows = yield* withSerializedSqliteRead(
+            sql,
+            sql.unsafe<{ readonly name: string }>(
+              "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'cpu_runs' LIMIT 1",
+            ),
+          );
+          if (tableRows.length === 0) {
+            return new Map<WorkspaceId, string | null>();
+          }
+          const rows = yield* withSerializedSqliteRead(
+            sql,
+            sql.unsafe<{
+              readonly workspace_id: string;
+              readonly status: string;
+              readonly wait_correlation_id: string | null;
+              readonly wait_watch_workspaces_json: string | null;
+            }>(
+              `SELECT r.workspace_id, r.status, r.wait_correlation_id, r.wait_watch_workspaces_json
+                 FROM cpu_runs r
+                 JOIN workspaces w ON w.workspace_id = r.workspace_id
+                WHERE w.project_id = ?
+                ORDER BY r.updated_at DESC, r.execution_id DESC`,
+              [projectId],
+            ),
+          );
+          const seen = new Set<string>();
+          const waiting = new Map<WorkspaceId, string | null>();
+          for (const row of rows) {
+            if (seen.has(row.workspace_id)) continue;
+            seen.add(row.workspace_id);
+            if (row.status !== "SUSPENDED_WAIT_EXTERNAL") continue;
+            let detail: string | null = row.wait_correlation_id;
+            if (
+              detail === null &&
+              typeof row.wait_watch_workspaces_json === "string"
+            ) {
+              try {
+                const parsed = JSON.parse(row.wait_watch_workspaces_json);
+                if (Array.isArray(parsed) && parsed.length > 0) {
+                  detail = parsed
+                    .filter((item): item is string => typeof item === "string")
+                    .join(", ");
+                }
+              } catch {
+                detail = null;
+              }
+            }
+            waiting.set(row.workspace_id as WorkspaceId, detail);
+          }
+          return waiting;
+        }),
+      ),
   };
 
   return { attention, tree };

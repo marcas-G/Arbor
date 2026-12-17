@@ -3,6 +3,7 @@ import { cn } from "../lib/utils.js";
 
 export type StudioDotState =
   | "running"
+  | "waiting-external"
   | "action-required"
   | "attention"
   | "completed"
@@ -12,6 +13,7 @@ export function deriveWorkspaceDotState(input: {
   readonly status: string;
   readonly currentWorkStatus?: string | undefined;
   readonly activeExecutionPresent: boolean;
+  readonly waitingExternal?: boolean | undefined;
   readonly actionRequired: number;
   readonly attention: number;
 }): StudioDotState {
@@ -27,6 +29,9 @@ export function deriveWorkspaceDotState(input: {
   }
   if (input.attention > 0) {
     return "attention";
+  }
+  if (input.waitingExternal === true) {
+    return "waiting-external";
   }
   const workNormalized = input.currentWorkStatus?.trim().toLowerCase();
   if (workNormalized === "completed") {
@@ -60,6 +65,10 @@ const DOT_STYLES: Readonly<Record<StudioDotState, CSSProperties>> = {
     background: "var(--arbor-leaf-bright)",
     boxShadow:
       "0 0 0 2.5px color-mix(in srgb, var(--arbor-leaf-bright) 18%, transparent)",
+  },
+  "waiting-external": {
+    border: "1.5px solid var(--arbor-sky)",
+    background: "color-mix(in srgb, var(--arbor-sky) 22%, transparent)",
   },
   "action-required": {
     background: "var(--arbor-attention)",

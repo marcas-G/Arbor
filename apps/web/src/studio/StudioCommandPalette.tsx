@@ -339,6 +339,7 @@ export function StudioCommandPalette({
                         status: ws.status,
                         currentWorkStatus: ws.currentWork?.status,
                         activeExecutionPresent: isExecuting,
+                        waitingExternal: Boolean(ws.waitingExternal),
                         actionRequired: ws.subtreeAttention.actionRequired,
                         attention: ws.subtreeAttention.attention,
                       });

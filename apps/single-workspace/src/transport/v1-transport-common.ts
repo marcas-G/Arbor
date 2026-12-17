@@ -17,6 +17,7 @@ import type { SqlClient } from "effect/unstable/sql/SqlClient";
 import type { MaintenanceService } from "../maintenance/maintenance-service.js";
 import type { McpToolBridge } from "../runtime/mcp-tool-bridge.js";
 import type { RuntimeInfo } from "../runtime/runtime-info.js";
+import type { WorkspaceDreamingServiceApi } from "../runtime/workspace-dreaming-service.js";
 import type { ExternalServiceSettings } from "../settings/external-service-settings.js";
 import type { ModelSetup } from "../settings/model-setup.js";
 import type { HostProjectDirectories } from "../settings/project-directories.js";
@@ -68,7 +69,8 @@ export interface V1TransportConfig {
     | Pick<WorkspaceRepositoryService, "findById">
     | undefined;
   readonly tx?: TransactionPortService | undefined;
-  readonly blobs?: Pick<BlobStorePortService, "put"> | undefined;
+  readonly blobs?: Pick<BlobStorePortService, "put" | "get"> | undefined;
+  readonly workspaceDreaming?: WorkspaceDreamingServiceApi | undefined;
   readonly sandboxProcessPort?: SandboxProcessPortService | undefined;
   readonly verificationRuntimeDirectory?: string | undefined;
   readonly workspaceVerifyCommandRunner?:

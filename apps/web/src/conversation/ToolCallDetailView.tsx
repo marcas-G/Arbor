@@ -8,6 +8,10 @@ import { Icon } from "../components/Icon.js";
 import { MarkdownContent } from "../components/MarkdownContent.js";
 import { useI18n } from "../i18n/I18nProvider.js";
 import type { TranslateFn } from "../i18n/types.js";
+import {
+  isSemanticCpuToolName,
+  SemanticCpuToolCard,
+} from "./SemanticCpuToolCard.js";
 
 const FILE_TOOLS = new Set(["write", "edit", "multi_edit", "patch", "read"]);
 
@@ -86,6 +90,32 @@ export function resolveToolHeaderSummary(
     const parsed = safeParseJsonRecord(event.argumentsPreview);
     const cmd = readStringField(parsed, ["command", "cmd", "CommandLine"]);
     if (cmd !== undefined) return cmd;
+  }
+
+  if (event.toolName === "dispatch_executor") {
+    const parsed = safeParseJsonRecord(event.argumentsPreview);
+    const goal = readStringField(parsed, ["goal"]);
+    if (goal !== undefined) return goal;
+  }
+
+  if (event.toolName === "mem") {
+    const parsed = safeParseJsonRecord(event.argumentsPreview);
+    const action = readStringField(parsed, ["action"]);
+    const key = readStringField(parsed, ["key"]);
+    if (action !== undefined && key !== undefined) return `${action} ${key}`;
+    if (key !== undefined) return key;
+  }
+
+  if (event.toolName === "workspace_memory_read") {
+    const parsed = safeParseJsonRecord(event.argumentsPreview);
+    const slug = readStringField(parsed, ["slug"]);
+    if (slug !== undefined) return `${slug}.md`;
+  }
+
+  if (event.toolName === "wait_external") {
+    const parsed = safeParseJsonRecord(event.argumentsPreview);
+    const reason = readStringField(parsed, ["reason"]);
+    if (reason !== undefined) return reason;
   }
 
   return event.summary;
@@ -376,6 +406,10 @@ export function ToolCallDetailBody({
         onEnterChildWorkspace={onEnterChildWorkspace}
       />
     );
+  }
+
+  if (isSemanticCpuToolName(event.toolName)) {
+    return <SemanticCpuToolCard event={event} />;
   }
 
   if (event.toolName === "shell") {

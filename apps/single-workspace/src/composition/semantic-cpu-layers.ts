@@ -15,7 +15,9 @@ export interface BuildSemanticCpuLayersInput {
   readonly hostConfigDir: string;
   readonly deploymentBinding: ResolvedModelBinding | undefined;
   readonly keylessLoopback: boolean | undefined;
+  readonly provider: Layer.Layer<never, unknown, never>;
   readonly providerRuntime: Layer.Layer<never, unknown, never>;
+  readonly secretStore: Layer.Layer<never, unknown, never>;
   readonly capability: Layer.Layer<never, unknown, never>;
   readonly executableInvocation: Layer.Layer<never, unknown, never>;
   readonly toolCatalog: Layer.Layer<never, unknown, never>;
@@ -67,10 +69,13 @@ export const buildSemanticCpuRuntimeLayers = (
   const dreamingService = provideMemo(
     makeWorkspaceDreamingServiceLayer({
       readPolicy: () => dreamingSettings.read(),
+      savePolicy: (next) => dreamingSettings.save(next),
       resolveSecretRef,
     }),
     Layer.mergeAll(
+      input.provider as never,
       input.providerRuntime as never,
+      input.secretStore as never,
       input.capability as never,
       input.finOpsBudgetRead as never,
       input.infra as never,

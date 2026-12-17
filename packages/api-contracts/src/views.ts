@@ -257,6 +257,9 @@ export interface TreeViewNode {
    * attention overlay, so conversation execution stays visible even when
    * attention > 0 and currentWork is absent. */
   readonly isExecuting?: boolean;
+  /** Calm non-alert Semantic-CPU SUSPENDED_WAIT_EXTERNAL indicator (never sets Attention). */
+  readonly waitingExternal?: boolean | undefined;
+  readonly waitExternalReason?: string | null | undefined;
   readonly currentWork?: CurrentWorkSummary | undefined;
   readonly subtreeAttention: SubtreeAttention;
   readonly usageSummary?: UsageSummary | undefined;

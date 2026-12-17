@@ -102,6 +102,7 @@ describe("-web-boundaries", () => {
       "/api/v1/environment/recheck",
       "/api/v1/global-search",
       "/api/v1/settings/agent-preferences",
+      "/api/v1/settings/dreaming-policy",
       "/api/v1/settings/models",
       "/api/v1/settings/search",
       "/api/v1/settings/external-services",
@@ -137,6 +138,7 @@ describe("-web-boundaries", () => {
           literal.startsWith("/host-maintenance/") ||
           literal.startsWith("/api/v1/maintenance/") ||
           literal.startsWith("/api/v1/settings/models/") ||
+          literal.startsWith("/api/v1/blobs/") ||
           literal.startsWith("/api/v1/workspaces/") ||
           literal.startsWith("/api/v1/works/") ||
           allowed.has(literal);
@@ -177,6 +179,7 @@ describe("-web-boundaries", () => {
       join(webRoot, "src", "api", "hostConfig.ts"),
       join(webRoot, "src", "api", "mcpHooksTerminal.ts"),
       join(webRoot, "src", "api", "workspaceInteractions.ts"),
+      join(webRoot, "src", "api", "workspaceMemory.ts"),
       join(webRoot, "src", "api", "workspacePermissionMode.ts"),
     ]);
     for (const { file, parsed } of parsedCodeFiles) {

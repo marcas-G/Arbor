@@ -20,6 +20,7 @@ import {
 import { Button } from "../../components/Button.js";
 import { Input } from "../../components/ui/input.js";
 import { useI18n } from "../../i18n/I18nProvider.js";
+import { DreamingPolicySection } from "./DreamingPolicySection.js";
 
 const ROUTING_ROLES: ReadonlyArray<ModelRoutingRole> = [
   "Planner",
@@ -316,6 +317,8 @@ export function MemoryRoutingSchedulesPanel({
               </span>
             ) : null}
           </div>
+
+          <DreamingPolicySection token={token} />
 
           <div className="flex flex-col gap-3 pt-5">
             <div className="flex flex-wrap items-center justify-between gap-2">

@@ -292,14 +292,17 @@ function WorkspaceTopologyNode({ data }: NodeProps<WorkspaceFlowNode>) {
     status: node.status,
     currentWorkStatus: node.currentWork?.status,
     activeExecutionPresent: isExecuting,
+    waitingExternal: Boolean(node.waitingExternal),
     actionRequired: directActionCount,
     attention: directAttnCount,
   });
   const statusLabel = isExecuting
     ? t("studio.railRunning")
-    : node.status === "retired"
-      ? resolveEnumLabel(WORKSPACE_STATUS_MAP, "retired", t).label
-      : t("studio.workspaceReadyStatus");
+    : node.waitingExternal === true
+      ? t("studio.waitingExternalStatus")
+      : node.status === "retired"
+        ? resolveEnumLabel(WORKSPACE_STATUS_MAP, "retired", t).label
+        : t("studio.workspaceReadyStatus");
   const needsAction = directActionCount > 0;
   const hasAttention = directAttnCount > 0;
   const targetPos = rankdir === "TB" ? Position.Top : Position.Left;

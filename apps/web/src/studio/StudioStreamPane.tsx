@@ -261,6 +261,7 @@ export function StudioStreamPane({
                     status: activeNode.status,
                     currentWorkStatus: activeNode.currentWork?.status,
                     activeExecutionPresent: activeIsExecuting,
+                    waitingExternal: Boolean(activeNode.waitingExternal),
                     actionRequired: 0,
                     attention: 0,
                   })}
