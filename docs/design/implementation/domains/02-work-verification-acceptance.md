@@ -39,26 +39,32 @@ Once the user repairs the environment or updates model credentials:
 
 ---
 
-## 4. Unified `verify` Core — Single Authoritative Tamper-Proof Verification Engine
+## 4. External Independent Verifier Agent & OS Delivery Gate (Single Authoritative Engine)
 
-The ad-hoc flat-JSON verification side-channel (`workspace-verify-agent` / `workspace-verify-reports.json`) is retired. All verification runs — Planner-scheduled `verify` instructions, `Work` completion verifications, and human UI on-demand re-checks — converge onto SQLite `verifications` / `verification_executions` / `verification_evidence` and `${ARBOR_DATA_DIR}/verification-runs/<verificationId>/`:
+The ad-hoc flat-JSON verification side-channel (`workspace-verify-agent` / `workspace-verify-reports.json`) is retired. All verification runs — OS Delivery Gate checks (`DeliveryGate`), `Work` completion verifications (`WorkCompletion`), and human UI on-demand re-checks (`HumanManual`) — execute through one external **Independent Verifier Agent** backed by SQLite `verifications` / `verification_executions` / `verification_evidence` and `${ARBOR_DATA_DIR}/verification-runs/<verificationId>/`:
 
-1. **Planner-Scheduled 4th Core & Content-Addressed Deduplication (Zero Duplicate Verification)**:
-   - Planner explicitly schedules `verify(target, tier, focusChecks?)` as a first-class step in its plan (deciding whether to verify at child granularity or once after parent integration, avoiding redundant child + parent + root sweeps).
-   - Every canonical `Verification` binds `(owner_workspace_id, changeset_digest)`. When a target Workspace's `changeset_digest` is unchanged and already has a canonical `Pass`, `verify` and merge checks immediately reuse the authoritative `Pass` receipt (zero duplicate copy, zero duplicate test run, zero duplicate tokens).
-   - Supports both **Work-bound (`work_id IS NOT NULL`, `trigger_kind = 'WorkCompletion'`)** and **Workspace-scoped (`work_id IS NULL`, `trigger_kind IN ('PlannerVerify', 'HumanManual')`)** records without creating synthetic `Open Work` rows.
+1. **Strict Separation of Duties & Zero Duplicate Verification (`Employer Decides` + `changesetDigest`)**:
+   - The implementing Workspace's Semantic-CPU remains strictly 3 execution cores (`WarmMain`, `ParallelReadOnly`, `PureExtract`) and **has NO `verify` tool** — it can neither invoke, skip, weaken, nor tamper with Independent Verification.
+   - Verification is triggered strictly outside the implementing loop by the **OS Kernel on behalf of the employer** (Human for Root `DeliveryGate`, Direct Parent for Child `WorkCompletion`) or explicitly by a Human (`HumanManual`).
+   - Supports both **Work-bound (`work_id IS NOT NULL`, `trigger_kind = 'WorkCompletion'`)** and **Workspace-scoped (`work_id IS NULL`, `trigger_kind IN ('DeliveryGate', 'HumanManual')`)** records without creating synthetic `Open Work` rows.
+   - **Zero Duplicate Verification**:
+     - Pure Q&A / 0-mutation runs skip verification with zero overhead.
+     - For Parent → Child delegation, Parent controls per child via `requireVerification` (default `false` — fine-grained children defer independent verification to Parent integration; opt-in `true` for major/high-risk modules).
+     - Every canonical `Verification` binds `(owner_workspace_id, changeset_digest)`. Checking delivery or merge eligibility against an unchanged snapshot that already holds a canonical `Pass` immediately reuses the authoritative `Pass` receipt (zero duplicate copy, zero duplicate test run, zero duplicate tokens).
 2. **Kernel-Injected Authoritative Goal, Isolated Copy & Phase 0 Deterministic Preflight**:
-   - Planner may pass additive `focusChecks[]`, **never override or weaken the authoritative requirement**: the OS Kernel deterministically loads the original Human request or Parent Work contract + exact real Diff and injects them into `IndependentVerifier`.
+   - The OS Kernel deterministically loads the original Human request or Parent Work contract + exact real Diff and injects them into `IndependentVerifier`.
    - Copies the target Workspace's admitted files into `${ARBOR_DATA_DIR}/verification-runs/<verificationId>/` (never `/tmp`; preparation errors fail closed and copies are always cleaned up via `Effect.ensuring`).
    - `Fast` tier runs Phase 0 deterministic preflight (`runProductionVerificationPreflight`, 0 LLM) only; `Standard` tier runs Phase 0 preflight first (immediate 0-LLM `Fail` on red build/tests) and invokes `IndependentVerifier` only when preflight passes or no preflight command exists.
 3. **Strict Tool Confinement, Zero Shared Memory & Objective Verdict Discipline**:
    - `TurnProfile("Verifier")` exposes **only** `read@2`, `list@2`, `glob@1`, `grep@1`, and `shell@3` (bound to the temporary copy's `bwrap` sandbox) plus `record_verification_evidence` and `conclude_verification`. **`write@1`, `edit@1`, `patch@2`, `delete@1`, and `move@1` are strictly excluded.**
    - `IndependentVerifier` inherits **zero shared cognitive state** (no `WorkingNotes`, `cpu_registers`, or `workspace-memory/`, never triggers Dreaming).
    - Only **objective, falsifiable violations** (build/type/test failure, missing requested behavior, observable bug/security flaw, deleted/weakened tests) may conclude `Fail`; stylistic opinions remain non-blocking notes on `Pass`.
-4. **1-Hop Fix Loop, Anti-Lazy-Skip Nudge, Unforgeable Badges & Orphan Auto-Recovery**:
-   - For Planner `verify`, the structured `{ verificationId, verdict, changesetDigest, cached, criteriaResults, evidenceSummary }` receipt returns directly to Planner so `Fail` triggers an immediate next-tick `dispatch_executor(WarmMain)` fix loop without multi-hop async ping-pong.
-   - Pure Q&A / 0-mutation turns skip verification with zero overhead. When mutated code attempts to conclude without any `verify` record for its current `changeset_digest`, runtime emits a **one-time lightweight nudge** and stamps every delivery with an unforgeable SQLite-derived verification badge (`Verified Pass` / `Verification Failed` / `Verification Unknown` / `Unverified`).
-   - For Work-bound `claim_completion` flows, `Fail` enqueues a P1 `IRQ` into `cpu_irq_queue`, `Pass` transitions to `AwaitingAcceptance` / Parent `Deliver`, and orphaned `Verification` runs auto-heal on startup up to `MAX_ORPHAN_VERIFICATION_RETRIES = 2`.
+4. **Autonomous Auto-Rework Loop, Unforgeable Badges & Orphan Auto-Recovery**:
+   - When a Root run attempts to finalize delivery with unverified workspace file mutations, the OS Delivery Gate automatically invokes the external Independent Verifier:
+     - **`Pass`**: attaches the canonical `verification_id` / `verification_verdict = 'Pass'` and finalizes delivery to Human with an unforgeable `Verified Pass` badge.
+     - **`Fail`**: while `verification_rework_count < maxAutoReworkRounds` (default `2`, configurable), the OS Kernel increments `verification_rework_count`, injects the structured objective failure report back into the implementing workspace as a high-priority rework feedback turn, and automatically resumes execution so the workspace fixes the issues and re-submits for re-verification. Once the auto-rework cap is exhausted, OS delivers transparently with a `Verification Failed` badge, structured evidence, and one-click manual rework handoff.
+     - **`Unknown`**: never impersonates `Pass`; delivers transparently with a `Verification Unknown` badge and actionable retry guidance.
+   - For Work-bound `claim_completion` flows (`requireVerification = true`), `Fail` enqueues a P1 `IRQ` into `cpu_irq_queue` for local rework inside the Child workspace (never disturbing Parent), `Pass` transitions to `AwaitingAcceptance` / Parent `Deliver`, and orphaned `Verification` runs auto-heal on startup up to `MAX_ORPHAN_VERIFICATION_RETRIES = 2`.
 
 ---
 

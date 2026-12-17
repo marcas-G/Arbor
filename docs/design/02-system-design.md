@@ -148,9 +148,9 @@
 ### 4.1 根对话探索与 `Work` 推进衔接
 
 1. **统一长时自治交付执行模型（对外单一对话流 × 对内目标驱动闭环）**：面向用户始终保持单一工作区对话体验，不再割裂为“对话 vs 当前 Work”；在运行时层面彻底消除 Track A 单轮聊天天花板：
-   - **Root 工作区**：纯只读/问答回合 1 轮直接答复结算（零验证开销）；一旦进入工程工具推进或产生文件改动，自动具备长时目标驱动续航能力（超 `MAX_TURNS = 96` 优雅检查点续跑、同回合历史 `dispatch_executor` 可压缩、`wait_external` 真正释放租约静默挂起并由 IRQ 唤醒），并由 Planner 将独立验证指令 **`verify`** 显式纳入规划（辅以按 `changesetDigest` 去重、未验证改码收尾轻量提醒与诚实徽章，见 §5.1）。
-   - **子工作区委派统一走结构化 `Work` 契约**：L0→L1 拆分经人类 `RecordDecision(Approve)` 批准后（L1+→L2+ 在父范围上限内自主拆分），子工作区任务统一封装为结构化 `Work`（`WorkEpisode`，向后兼容 `initialPrompt` 自动封装），天然享受工作区内写文件免弹窗、防中途停摆、超轮次自动续跑与结构化 `readyResults` Diff 交付；父工作区可按模块重要性决定该子工作区是否必须在子层先过 `verify`（`requireVerification`），或先合入父级再由父级统一集成 `verify`，避免多层重复验证。
-   - **工作区级直接 Diff、统一 `verify` 与合入**：工作区 Diff、受控 Merge-to-Parent 与统一领域 `Verification` 均可直接面向活跃 `Workspace` 运作，不伪造多余的 `Open Work` 行。
+   - **Root 工作区**：纯只读/问答回合 1 轮直接答复结算（零验证开销）；一旦进入工程工具推进或产生文件改动，自动具备长时目标驱动续航能力（超 `MAX_TURNS = 96` 优雅检查点续跑、同回合历史 `dispatch_executor` 可压缩、`wait_external` 真正释放租约静默挂起并由 IRQ 唤醒），并在向人类交卷时由 **OS 交付关口自动触发外部独立验收 Agent**（按 `changesetDigest` 去重、`Fail` 自动打回工作区返工修复最多 2 轮、交付卡片携带不可伪造验证状态徽章，见 §5.1）。
+   - **子工作区委派统一走结构化 `Work` 契约**：L0→L1 拆分经人类 `RecordDecision(Approve)` 批准后（L1+→L2+ 在父范围上限内自主拆分），子工作区任务统一封装为结构化 `Work`（`WorkEpisode`，向后兼容 `initialPrompt` 自动封装），天然享受工作区内写文件免弹窗、防中途停摆、超轮次自动续跑与结构化 `readyResults` Diff 交付；父工作区作为雇主通过 `requireVerification` 决定该子任务是在子层独立验收（`true`，失败留在子层返工）还是默认合入父工作区后统一集成验收（`false`），避免多层重复验证。
+   - **工作区级直接 Diff、统一独立验收与合入**：工作区 Diff、受控 Merge-to-Parent 与外部独立验收 Agent 均可直接面向活跃 `Workspace` 运作，不伪造多余的 `Open Work` 行。
 2. **存量 `Work` 契约与自然语言增量纠偏（`SteerWork`，向后兼容）**：
    - 当某工作区因历史数据或显式委派存在活跃 `Open Work` 时，保留既有 `Work` 生命周期与自然语言 `SteerWork` 兼容路径；
    - 系统明确区分两类纠偏语义：
@@ -182,26 +182,27 @@
 ### 5.1 三层质量分离但零悬空闭环
 
 ```text
-Planner 规划统筹四类执行核：
-  内环干活：dispatch_executor(WarmMain / ParallelReadOnly / PureExtract)（编译/单测/assert 自查，不算独立验证）
-        ↓ Planner 在规划的合适里程碑/收尾节点显式调用 `verify(target, tier, focusChecks?)`
-          （或 Work 完成 / 人类 UI 手动复验调用同一引擎）
-        ↓ 内核先按 (workspaceId, changesetDigest) 查重：若快照未变且已有权威 Pass，秒返回缓存凭证（0 重复验证）
-        ↓ 否则进入单一权威领域 Verification 引擎（内核强注入原始需求 + 真实 Diff，禁止 Planner 削弱目标）：
-          - Tier fast    ：隔离临时副本 0-LLM 确定性 Preflight（构建/类型/测试）
-          - Tier standard：Step 1 0-LLM 确定性 Preflight（红灯直接秒判 Fail）→ Step 2 独立 Verifier 审漏与边界验证
-                           （物理 0 源码写工具、0 共享草稿/记忆；仅客观可证伪项判 Fail，禁止风格吹毛求疵）
-        ↓ 结果落 SQLite verifications 表并直接回执 Planner（1 跳直达）：
-   ├── Fail    → Planner 当场读取客观失败证据 → 下一拍 dispatch_executor(WarmMain) 原位修复 → 重调 verify
+干活工作区内部（Semantic-CPU 三类执行核，职责纯粹，不碰外部验收）：
+  Planner 规划 → dispatch_executor(WarmMain / ParallelReadOnly / PureExtract)（写代码、跑单测、assert 自查）
+        ↓ 干活工作区提交交付（Root 对话收尾 / Child claim_completion）
+OS 交付关口（代表雇主把关；干活 Planner 既碰不到也绕不过）：
+  ├── 0 文件改动（纯问答/查资料） ──▶ 0 开销直接放行交付
+  ├── 子工作区且父雇主设 requireVerification = false ──▶ 延迟到父级集成后统一验收（防重复验证）
+  ├── 当前 (workspaceId, changesetDigest) 已有权威 Pass ──▶ 秒级复用凭证（0 重复拷贝/重跑）
+  └── 有未验证的代码/文件改动 ──▶ 自动拉起工作区外部【独立验收 Agent】（内核强注入原始需求 + 真实 Diff）：
+        - Step 1：隔离临时副本 0-LLM 确定性 Preflight（构建/类型/测试红灯秒判 Fail）
+        - Step 2：隔离独立 Verifier（物理 0 源码写工具、0 共享草稿/记忆；仅客观可证伪项判 Fail）
+        ↓ 结果落 SQLite verifications 表：
+   ├── Fail    → OS 自动将客观失败报告打回给干活工作区自动返工修复（默认最多自动返工 2 轮）→ 修完重交复验
    ├── Unknown → 明确报告环境/条件缺失，绝不伪装 Pass
-   └── Pass    → 签发绑定 changesetDigest 的权威 Pass 凭证
+   └── Pass    → 签发绑定 changesetDigest 的权威 Pass 凭证：
                     ├── 子工作区：Parent 审阅 Diff 并调用 review_delivery(Accept) 原子合并 → Completed
-                    └── Root 交付：交付卡片携带确定性 Pass 徽章与证据；若未验直接收尾触发一次性轻提醒并标「未验证」
+                    └── Root 交付：交付卡片携带不可伪造的 Pass 徽章与证据呈现给人类
 ```
 
 ### 5.2 独立验证的硬性安全与高可用规则
 
-1. **单一权威持久化、内容寻址防重与临时副本防篡改**：系统彻底下线扁平 JSON 验证侧信道（`workspace-verify-agent`），所有 `verify` 指令、`Work` 验证与人类手动复验统一落入 SQLite `verifications` / `verification_executions` / `verification_evidence` 并绑定精确 `changeset_digest`（同快照已 `Pass` 直接命中防重复验证）；每次执行均在 `${ARBOR_DATA_DIR}/verification-runs/<verId>/` 临时副本运行（严禁使用 `/tmp`，工作区级验证不创建 `Open Work` 行、不修改活工作区并在完成后清理临时副本）。**验证器工具集严格锁定为只读文件检索工具 + 受控测试 `shell`，物理剥夺一切写文件工具（`write`/`edit`/`patch`/`delete`/`move`），且目标需求由内核从权威原始需求/契约强制注入，严禁 Planner 覆写削弱。**
+1. **单一权威持久化、权力分离、内容寻址防重与临时副本防篡改**：系统彻底下线扁平 JSON 验证侧信道（`workspace-verify-agent`），所有 OS 交付关口验证（`DeliveryGate`）、`Work` 验证（`WorkCompletion`）与人类手动复验（`HumanManual`）统一落入 SQLite `verifications` / `verification_executions` / `verification_evidence` 并绑定精确 `changeset_digest`（同快照已 `Pass` 直接命中防重复验证）；干活工作区的 Semantic-CPU **无权调用、跳过或改写**独立验收 Agent；每次执行均在 `${ARBOR_DATA_DIR}/verification-runs/<verId>/` 临时副本运行（严禁使用 `/tmp`，工作区级验证不创建 `Open Work` 行、不修改活工作区并在完成后清理临时副本）。**验证器工具集严格锁定为只读文件检索工具 + 受控测试 `shell`，物理剥夺一切写文件工具（`write`/`edit`/`patch`/`delete`/`move`），且目标需求由内核从权威原始人类需求/父级契约强制注入。**
 2. **按风险与规模分级验证（Tiered Verification）**：
    - **标准独立验证（默认）**：启动独立 `Verifier` 在临时副本中核对需求约束、执行构建与测试套件、检查边界反例并产出结构化证据；
    - **轻量快速验证（`FastCheck`）**：针对纯文档微调或用户显式指定快速模式的低风险任务，可在临时快照上直接执行确定性命令检查与 Diff 完整性核验，降低不必要的多轮推理延迟与重复拷贝开销。
