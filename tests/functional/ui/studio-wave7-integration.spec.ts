@@ -134,7 +134,11 @@ test("Wave 7A/7B Studio UI integrates end-to-end with real daemon and browser", 
   await expect(
     settingsDialog.getByRole("heading", { name: "记忆与自动化" }),
   ).toBeVisible();
-  const memoryContent = `Preserve fail-closed sandbox ${marker}`;
+  // Use a dedicated marker for Settings Memory so injecting `.arbor/MEMORY.md`
+  // into model context does not trigger Step 5's scripted `assign_work` rule
+  // during Step 3's clarification-answer turn.
+  const memoryMarker = `WAVE7-MEM-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
+  const memoryContent = `Preserve fail-closed sandbox ${memoryMarker}`;
   await settingsDialog.getByLabel("Memory title").fill("Wave7 Rule");
   await settingsDialog.getByLabel("Memory content").fill(memoryContent);
   await settingsDialog.getByRole("button", { name: "保存记忆" }).click();
