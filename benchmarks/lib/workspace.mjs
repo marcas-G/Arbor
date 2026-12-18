@@ -1,6 +1,5 @@
 import { spawnSync } from "node:child_process";
 import {
-  existsSync,
   mkdirSync,
   readFileSync,
   rmSync,
@@ -54,7 +53,6 @@ export const ensureDockerImage = (dockerImage) => {
 };
 
 export const safeRemoveDir = (targetPath) => {
-  if (!existsSync(targetPath)) return;
   spawnSync("chmod", ["-R", "u+w", targetPath], { stdio: "ignore" });
   rmSync(targetPath, { recursive: true, force: true });
 };
@@ -77,9 +75,16 @@ export const ensureCachedRepoSnapshot = (task) => {
   const repoDir = join(snapshotDir, "repo");
   const markerPath = join(snapshotDir, ".ready.json");
 
-  if (existsSync(markerPath) && existsSync(join(repoDir, ".git"))) {
+  try {
     const meta = JSON.parse(readFileSync(markerPath, "utf8"));
-    return { repoDir, containerRepoPath: meta.containerRepoPath };
+    if (
+      statSync(join(repoDir, ".git")).isDirectory() &&
+      typeof meta.containerRepoPath === "string"
+    ) {
+      return { repoDir, containerRepoPath: meta.containerRepoPath };
+    }
+  } catch {
+    // Cache miss or incomplete snapshot; rebuild below.
   }
 
   safeRemoveDir(snapshotDir);
@@ -99,7 +104,13 @@ export const ensureCachedRepoSnapshot = (task) => {
       rmSync(repoDir, { recursive: true, force: true });
       runChecked("docker", ["cp", `${containerId}:/testbed`, repoDir]);
     }
-    if (!existsSync(join(repoDir, ".git"))) {
+    let hasGitDir = false;
+    try {
+      hasGitDir = statSync(join(repoDir, ".git")).isDirectory();
+    } catch {
+      hasGitDir = false;
+    }
+    if (!hasGitDir) {
       throw new Error(
         `Extracted ${containerRepoPath} for ${task.instanceId} is missing .git`,
       );
@@ -120,6 +131,7 @@ export const ensureCachedRepoSnapshot = (task) => {
         null,
         2,
       ),
+      { flag: "wx", mode: 0o600 },
     );
     return { repoDir, containerRepoPath };
   } finally {

@@ -4,6 +4,19 @@ import { dirname, isAbsolute, join, resolve } from "node:path";
 
 const trimTrailingSlashes = (url) => url.replace(/\/+$/u, "");
 
+const isDeepSeekApiUrl = (rawUrl) => {
+  try {
+    const host = new URL(rawUrl).hostname.toLowerCase();
+    return (
+      host === "api.deepseek.com" ||
+      host === "deepseek.com" ||
+      host.endsWith(".deepseek.com")
+    );
+  } catch {
+    return false;
+  }
+};
+
 /**
  * Derive OpenAI Responses, OpenAI Chat Completions, and Anthropic Messages
  * base URLs from a single provider endpoint so all four agents can hit the
@@ -15,7 +28,7 @@ const deriveEndpoints = (rawEndpoint, overrides = {}) => {
   let openaiBaseUrl = overrides.openaiBaseUrl;
   let anthropicBaseUrl = overrides.anthropicBaseUrl;
 
-  if (clean.includes("api.deepseek.com")) {
+  if (isDeepSeekApiUrl(clean)) {
     responsesUrl ??= "https://api.deepseek.com/responses";
     openaiBaseUrl ??= "https://api.deepseek.com/v1";
     anthropicBaseUrl ??= "https://api.deepseek.com/anthropic";

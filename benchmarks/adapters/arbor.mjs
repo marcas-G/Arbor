@@ -473,7 +473,6 @@ export const arborAdapter = {
       let idleSince = null;
       let sawWork = false;
       let sawVerificationStartOrVerdict = false;
-      let lastSnapshot = null;
       let consecutivePollErrors = 0;
 
       while (Date.now() < deadline) {
@@ -514,8 +513,6 @@ export const arborAdapter = {
           }
           continue;
         }
-
-        lastSnapshot = { wsDetail, attentionView, usageView };
 
         const currentWork = wsDetail?.currentWork;
         const activeExec =
@@ -630,23 +627,36 @@ export const arborAdapter = {
       extra.sseToolStarts = sseObserver.state.toolStarts;
       extra.sseToolFinishes = sseObserver.state.toolFinishes;
 
-      let finalTranscript = null;
+      let finalTranscriptEntryCount = 0;
       try {
-        finalTranscript = await fetchView(baseUrl, token, "transcript", {
+        const finalTranscript = await fetchView(baseUrl, token, "transcript", {
           workspaceId: rootWorkspaceId,
           limit: 50,
           conversationOnly: true,
         });
+        if (Array.isArray(finalTranscript?.entries)) {
+          finalTranscriptEntryCount = finalTranscript.entries.length;
+        }
       } catch {
-        // best-effort snapshot
+        // best-effort count; full transcript remains persisted in arbor-data/arbor.db
       }
+      const safeFinalSummary = {
+        timedOut: Boolean(timedOut),
+        sawWork: Boolean(sawWork),
+        sawVerification: Boolean(sawVerificationStartOrVerdict),
+        sseToolStarts: Number(sseObserver.state.toolStarts) || 0,
+        sseToolFinishes: Number(sseObserver.state.toolFinishes) || 0,
+        toolCalls: Number(extra.toolCalls) || 0,
+        transcriptEntryCount: Number(finalTranscriptEntryCount) || 0,
+        attentionCount: Array.isArray(extra.arborAttentionSources)
+          ? extra.arborAttentionSources.length
+          : 0,
+        totalTokens: Number(usage?.totalTokens) || 0,
+        turns: Number(usage?.turns) || 0,
+      };
       writeFileSync(
         join(trialDir, "arbor-final-state.json"),
-        JSON.stringify(
-          { lastSnapshot, finalTranscript, extra, usage },
-          null,
-          2,
-        ),
+        JSON.stringify(safeFinalSummary, null, 2),
         "utf8",
       );
     } catch (error) {
