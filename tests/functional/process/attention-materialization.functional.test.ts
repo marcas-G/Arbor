@@ -310,6 +310,7 @@ describe("/P10 Attention materialization", () => {
         summary:
           "A committed AssignWork could not be proven to match its exact target; recovery is paused.",
         occurredAt: "2026-10-10T00:00:00.000Z",
+        executionId,
       },
     ]);
     expect(Object.keys(viewRows[0] ?? {})).not.toContain("failureCode");
@@ -404,6 +405,7 @@ describe("/P10 Attention materialization", () => {
           "A Deliver handover could not be reconciled with its exact Message and MessageSent facts; execution recovery is paused.",
         occurredAt: "2026-10-10T00:00:00.000Z",
         failureCode: "LegacyMessageMissingEvent",
+        executionId,
       };
       const expectedPublicAttention = {
         source: "DeliverReplayFailure",
@@ -414,6 +416,7 @@ describe("/P10 Attention materialization", () => {
           "A Deliver handover could not be reconciled with its exact Message and MessageSent facts; execution recovery is paused.",
         occurredAt: "2026-10-10T00:00:00.000Z",
         failureCode: "LegacyMessageMissingEvent",
+        executionId,
       };
 
       expect(result.poll.lastSequence).toBe(1);

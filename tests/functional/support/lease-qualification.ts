@@ -95,7 +95,7 @@ export const expireExecutionLeaseAfterOwnerExitForQualification =
       );
     }
 
-    const db = new DatabaseSync(input.databaseFile);
+    const db = new DatabaseSync(input.databaseFile, { timeout: 15_000 });
     try {
       db.exec("BEGIN IMMEDIATE");
       const before = db

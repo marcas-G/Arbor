@@ -63,7 +63,7 @@ export const runAh7G0G1TakeoverRecovery = async (
   if (gen0SourceCall === undefined) {
     throw new Error("AH7 gen0 source-I/O pause evidence is absent");
   }
-  const leaseDb = new DatabaseSync(fixture.databaseFile);
+  const leaseDb = new DatabaseSync(fixture.databaseFile, { timeout: 15_000 });
   let gen0Lease:
     | {
         execution_id: string;

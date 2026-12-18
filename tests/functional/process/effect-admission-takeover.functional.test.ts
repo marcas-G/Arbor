@@ -646,7 +646,9 @@ describe("effect-admission generation takeover", () => {
         (event) => event !== undefined,
         20_000,
       );
-      const leaseDb = new DatabaseSync(fixture.databaseFile);
+      const leaseDb = new DatabaseSync(fixture.databaseFile, {
+        timeout: 15_000,
+      });
       try {
         leaseDb
           .prepare(

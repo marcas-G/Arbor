@@ -346,7 +346,7 @@ export const retargetBindingToSibling = (
   commandId: string,
   siblingWorkspaceId: string,
 ) => {
-  const db = new DatabaseSync(databaseFile);
+  const db = new DatabaseSync(databaseFile, { timeout: 15_000 });
   try {
     db.prepare(
       "UPDATE assign_work_target_bindings SET target_workspace_id = ? WHERE command_id = ?",
@@ -360,7 +360,7 @@ export const removeBindingForLegacyFixture = (
   databaseFile: string,
   commandId: string,
 ) => {
-  const db = new DatabaseSync(databaseFile);
+  const db = new DatabaseSync(databaseFile, { timeout: 15_000 });
   try {
     db.prepare(
       "DELETE FROM assign_work_target_bindings WHERE command_id = ?",
@@ -374,7 +374,7 @@ export const retireTargetAfterCommit = (
   databaseFile: string,
   workspaceId: string,
 ) => {
-  const db = new DatabaseSync(databaseFile);
+  const db = new DatabaseSync(databaseFile, { timeout: 15_000 });
   try {
     db.prepare(
       "UPDATE workspaces SET lifecycle = 'Retired', revision = revision + 1 WHERE workspace_id = ? AND lifecycle = 'Active'",
