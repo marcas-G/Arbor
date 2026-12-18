@@ -102,7 +102,10 @@ import {
 } from "./production/transport-boundary.js";
 import { makeProductionPreflightExecutor } from "./production/verification-preflight-executor.js";
 import { makeResponseBodyOf } from "./runtime/response-body.js";
-import { WorkspaceDreamingService } from "./runtime/workspace-dreaming-service.js";
+import {
+  DREAMING_STALE_RUN_TIMEOUT_MS,
+  WorkspaceDreamingService,
+} from "./runtime/workspace-dreaming-service.js";
 import { publishExecutionSettled } from "./transport/conversation-progress-bridge.js";
 import {
   driftWatcherFromDeps,
@@ -306,6 +309,7 @@ export const ProductionDaemonServiceLive = (
         tx,
         verifications,
         executions,
+        conversationJobs,
         gateway,
         clock,
         ids,
@@ -440,11 +444,24 @@ export const ProductionDaemonServiceLive = (
               yield* expireExecutableApprovals;
               if (Option.isSome(dreamRunsOpt)) {
                 const dreamNow = yield* clock.now();
+                const dreamNowMs = Date.parse(dreamNow);
+                const staleBefore = Number.isFinite(dreamNowMs)
+                  ? new Date(
+                      dreamNowMs - DREAMING_STALE_RUN_TIMEOUT_MS,
+                    ).toISOString()
+                  : dreamNow;
+                const activeDreamRunIds = Option.isSome(dreamingServiceOpt)
+                  ? (dreamingServiceOpt.value.getActiveDreamRunIds?.() ?? [])
+                  : [];
                 yield* tx
                   .transact(
                     dreamRunsOpt.value.reconcileStaleRunning(
                       dreamNow,
-                      "Daemon restarted while Dreaming was RUNNING",
+                      "Dreaming run timed out while RUNNING",
+                      {
+                        startedBefore: staleBefore,
+                        excludeDreamRunIds: activeDreamRunIds,
+                      },
                     ),
                   )
                   .pipe(

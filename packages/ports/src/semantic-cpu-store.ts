@@ -456,6 +456,10 @@ export interface WorkspaceDreamRunStoreService {
   readonly reconcileStaleRunning: (
     finishedAt: string,
     errorDetail?: string,
+    options?: {
+      readonly startedBefore?: string;
+      readonly excludeDreamRunIds?: ReadonlyArray<string>;
+    },
   ) => Effect.Effect<number, SemanticCpuStoreError, TransactionScope>;
 }
 
