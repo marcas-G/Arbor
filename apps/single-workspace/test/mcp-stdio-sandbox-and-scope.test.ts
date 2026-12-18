@@ -5,7 +5,6 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import type { IncomingMessage, ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -136,7 +135,7 @@ const makeMockRes = () => {
       }
       return response;
     },
-  } as unknown as ServerResponse;
+  } as unknown as Parameters<typeof handleMcpCollectionRoute>[1];
   return {
     response,
     read: () => ({
@@ -441,7 +440,7 @@ describe("Stdio MCP handshake, unified global/plugin/workspace sync, and per-wor
             const mockRes = makeMockRes();
             yield* Effect.promise(() =>
               handleMcpCollectionRoute(
-                {} as IncomingMessage,
+                {} as Parameters<typeof handleMcpCollectionRoute>[0],
                 mockRes.response,
                 "GET",
                 new URL("http://localhost/api/v1/settings/mcp"),
