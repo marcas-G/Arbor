@@ -622,22 +622,45 @@ export const WorkspaceDreamRunStoreLive: Layer.Layer<
       finish: (input) =>
         Effect.gen(function* () {
           yield* TransactionScope;
+          if (input.status === "FAILED") {
+            yield* sql
+              .unsafe(
+                `UPDATE workspace_dream_runs
+                   SET status = 'FAILED',
+                       covered_through_seq = COALESCE(?, covered_through_seq),
+                       summary_text = COALESCE(?, summary_text),
+                       error_detail = COALESCE(?, error_detail),
+                       finished_at = ?
+                 WHERE dream_run_id = ?
+                   AND status <> 'COMPLETED'`,
+                [
+                  input.coveredThroughSeq ?? null,
+                  input.summaryText ?? null,
+                  input.errorDetail ?? null,
+                  input.finishedAt,
+                  input.dreamRunId,
+                ],
+              )
+              .pipe(Effect.mapError(storeError("workspace_dream_runs.finish")));
+            return;
+          }
           yield* sql
             .unsafe(
               `UPDATE workspace_dream_runs
                  SET status = ?,
                      covered_through_seq = COALESCE(?, covered_through_seq),
                      summary_text = COALESCE(?, summary_text),
-                     error_detail = COALESCE(?, error_detail),
+                     error_detail = NULL,
                      finished_at = ?
-               WHERE dream_run_id = ?`,
+               WHERE dream_run_id = ?
+                 AND (? = 'COMPLETED' OR status <> 'COMPLETED')`,
               [
                 input.status,
                 input.coveredThroughSeq ?? null,
                 input.summaryText ?? null,
-                input.errorDetail ?? null,
                 input.finishedAt,
                 input.dreamRunId,
+                input.status,
               ],
             )
             .pipe(Effect.mapError(storeError("workspace_dream_runs.finish")));
@@ -690,13 +713,29 @@ export const WorkspaceDreamRunStoreLive: Layer.Layer<
       reconcileStaleRunning: (
         finishedAt,
         errorDetail = "Interrupted by daemon restart",
+        options,
       ) =>
         Effect.gen(function* () {
           yield* TransactionScope;
+          const whereClauses: string[] = ["status = 'RUNNING'"];
+          const params: Array<string> = [errorDetail, finishedAt];
+          if (options?.startedBefore !== undefined) {
+            whereClauses.push("started_at <= ?");
+            params.push(options.startedBefore);
+          }
+          const excluded = (options?.excludeDreamRunIds ?? []).filter(
+            (id) => id.length > 0,
+          );
+          if (excluded.length > 0) {
+            whereClauses.push(
+              `dream_run_id NOT IN (${excluded.map(() => "?").join(", ")})`,
+            );
+            params.push(...excluded);
+          }
           const rows = yield* sql
             .unsafe<{ readonly dream_run_id: string }>(
-              "UPDATE workspace_dream_runs SET status = 'FAILED', error_detail = COALESCE(error_detail, ?), finished_at = ? WHERE status = 'RUNNING' RETURNING dream_run_id",
-              [errorDetail, finishedAt],
+              `UPDATE workspace_dream_runs SET status = 'FAILED', error_detail = COALESCE(error_detail, ?), finished_at = ? WHERE ${whereClauses.join(" AND ")} RETURNING dream_run_id`,
+              params,
             )
             .pipe(
               Effect.mapError(

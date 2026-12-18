@@ -3,6 +3,7 @@ import {
   type ConcludeVerificationPayload,
   newUuid7,
   type StartWorkspaceVerificationPayload,
+  type StartWorkspaceVerificationResult,
   semanticRequestFingerprint,
 } from "@arbor/application";
 import type {
@@ -19,6 +20,7 @@ import { withSerializedSqliteRead } from "@arbor/persistence-sqlite";
 import type {
   BlobStorePortService,
   ClockService,
+  ConversationResponseJobStoreService,
   ExecutionRepositoryService,
   IdGeneratorService,
   SandboxProviderUnavailableStoreService,
@@ -147,11 +149,55 @@ const concludeOrphanedWorkspaceVerification = (input: {
     );
   });
 
+const rebindRunningConversationJobsForVerification = (input: {
+  readonly projectId: ProjectId;
+  readonly previousVerificationId: VerificationId;
+  readonly successorVerificationId: VerificationId;
+  readonly tx: TransactionPortService;
+  readonly clock: ClockService;
+  readonly conversationJobs: ConversationResponseJobStoreService;
+}): Effect.Effect<void, unknown> =>
+  Effect.gen(function* () {
+    const runningJobs = yield* input.tx.transact(
+      input.conversationJobs.listRunning(input.projectId),
+    );
+    const rebindNow = yield* input.clock.now();
+    for (const job of runningJobs) {
+      if (
+        job.state._tag !== "Running" ||
+        job.verificationId !== input.previousVerificationId
+      ) {
+        continue;
+      }
+      yield* Effect.match(
+        input.tx.transact(
+          input.conversationJobs.transition({
+            messageId: job.messageId,
+            expectedRevision: job.revision,
+            expectedState: "Running",
+            next: {
+              ...job,
+              verificationId: input.successorVerificationId,
+              verificationVerdict: null,
+              revision: job.revision + 1,
+              updatedAt: rebindNow,
+            },
+          }),
+        ),
+        {
+          onSuccess: () => undefined,
+          onFailure: () => undefined,
+        },
+      );
+    }
+  });
+
 export const makeOrphanVerificationRecovery = (deps: {
   readonly sql: SqlClient;
   readonly tx: TransactionPortService;
   readonly verifications: VerificationRepositoryService;
   readonly executions: ExecutionRepositoryService;
+  readonly conversationJobs?: ConversationResponseJobStoreService;
   readonly gateway: CommandGatewayService;
   readonly clock: ClockService;
   readonly ids: IdGeneratorService;
@@ -305,7 +351,10 @@ export const makeOrphanVerificationRecovery = (deps: {
           force: true,
         };
         const restarted = yield* deps.gateway
-          .execute(
+          .execute<
+            StartWorkspaceVerificationPayload,
+            StartWorkspaceVerificationResult
+          >(
             {
               commandType: "StartWorkspaceVerification",
               commandId: startCommandId,
@@ -340,8 +389,21 @@ export const makeOrphanVerificationRecovery = (deps: {
           restarted._tag === "Success" &&
           restarted.success.resolution._tag === "Committed"
         ) {
+          const boundSuccessorId =
+            restarted.success.resolution.result?.verificationId ??
+            successorVerificationId;
+          if (deps.conversationJobs !== undefined) {
+            yield* rebindRunningConversationJobsForVerification({
+              projectId,
+              previousVerificationId: v.verificationId,
+              successorVerificationId: boundSuccessorId,
+              tx: deps.tx,
+              clock: deps.clock,
+              conversationJobs: deps.conversationJobs,
+            });
+          }
           retriedVerificationIds.push(String(v.verificationId));
-          activeVerificationIds.add(String(successorVerificationId));
+          activeVerificationIds.add(String(boundSuccessorId));
         } else {
           escalatedVerificationIds.push(String(v.verificationId));
         }

@@ -38,11 +38,21 @@ import type { SqlClient } from "effect/unstable/sql/SqlClient";
 import { resolveWorkspaceTreePath } from "../sandbox/workspace-isolation-materializer.js";
 import type { ProductionDaemonConfig } from "./daemon-types.js";
 import {
+  DEFAULT_DELIVERY_GATE_MAX_START_RETRIES,
+  findOrphanSuccessorVerification,
+  getStartRetryMap,
+  handleStartVerificationNonCommitted,
+} from "./delivery-gate-recovery.js";
+import {
   computeWorkspaceChangesetDigest,
   detectSafePreflightCommands,
 } from "./delivery-gate-snapshot.js";
 
-export { computeWorkspaceChangesetDigest, detectSafePreflightCommands };
+export {
+  computeWorkspaceChangesetDigest,
+  DEFAULT_DELIVERY_GATE_MAX_START_RETRIES,
+  detectSafePreflightCommands,
+};
 
 export const DEFAULT_DELIVERY_GATE_MAX_AUTO_REWORK_ROUNDS = 2;
 
@@ -293,14 +303,45 @@ export const evaluateDeliveryGateForProject = (
           );
           continue;
         }
-        const verification = verOpt.value;
+        let currentJob = job;
+        let verification = verOpt.value;
+        if (
+          verification.state.status === "Concluded" &&
+          verification.state.verdict === "Unknown" &&
+          verification.state.conclusionReason === "Orphaned"
+        ) {
+          const successor = yield* findOrphanSuccessorVerification({
+            deps,
+            rootWorkspaceId,
+            orphaned: verification,
+          });
+          if (successor !== null) {
+            const rebindNow = yield* deps.clock.now();
+            currentJob = {
+              ...currentJob,
+              verificationId: successor.verificationId,
+              verificationVerdict: null,
+              revision: currentJob.revision + 1,
+              updatedAt: rebindNow,
+            };
+            yield* deps.tx.transact(
+              deps.jobs.transition({
+                messageId: job.messageId,
+                expectedRevision: job.revision,
+                expectedState: "Running",
+                next: currentJob,
+              }),
+            );
+            verification = successor;
+          }
+        }
         if (verification.state.status === "Open") {
-          held.add(String(job.messageId));
+          held.add(String(currentJob.messageId));
           continue;
         }
         const verdict = verification.state.verdict;
         const now = yield* deps.clock.now();
-        const reworkCount = job.verificationReworkCount ?? 0;
+        const reworkCount = currentJob.verificationReworkCount ?? 0;
 
         if (verdict === "Fail" && reworkCount < maxAutoReworkRounds) {
           let summaryText: string | null = null;
@@ -390,7 +431,7 @@ export const evaluateDeliveryGateForProject = (
           yield* deps.tx.transact(
             Effect.gen(function* () {
               yield* deps.attempts.settle({
-                messageId: job.messageId,
+                messageId: currentJob.messageId,
                 attemptNo: runningState.attemptNo,
                 settledAt: now,
                 settlementKind: "DeliveryGateRework",
@@ -399,37 +440,37 @@ export const evaluateDeliveryGateForProject = (
                 retryDecision: { _tag: "RetryAt", nextEligibleAt: now },
               });
               yield* deps.jobs.transition({
-                messageId: job.messageId,
-                expectedRevision: job.revision,
+                messageId: currentJob.messageId,
+                expectedRevision: currentJob.revision,
                 expectedState: "Running",
                 next: {
-                  ...job,
+                  ...currentJob,
                   state: { _tag: "Queued" },
                   verificationId: null,
                   verificationVerdict: null,
                   verificationReworkCount: reworkRound,
-                  revision: job.revision + 1,
+                  revision: currentJob.revision + 1,
                   updatedAt: now,
                 },
               });
             }),
           );
-          held.add(String(job.messageId));
+          held.add(String(currentJob.messageId));
           continue;
         }
 
         // Pass, Unknown, or Fail at rework cap -> stamp verdict and allow
         // settlement to Answered transparently.
-        if (job.verificationVerdict !== verdict) {
+        if (currentJob.verificationVerdict !== verdict) {
           yield* deps.tx.transact(
             deps.jobs.transition({
-              messageId: job.messageId,
-              expectedRevision: job.revision,
+              messageId: currentJob.messageId,
+              expectedRevision: currentJob.revision,
               expectedState: "Running",
               next: {
-                ...job,
+                ...currentJob,
                 verificationVerdict: verdict,
-                revision: job.revision + 1,
+                revision: currentJob.revision + 1,
                 updatedAt: now,
               },
             }),
@@ -525,7 +566,11 @@ export const evaluateDeliveryGateForProject = (
         treePath: currentSnapshot.treePath,
       });
 
-      const seed = `${job.messageId}:${runningState.executionId}:${currentSnapshot.digest}`;
+      const baseSeed = `${job.messageId}:${runningState.executionId}:${currentSnapshot.digest}`;
+      const retryMap = getStartRetryMap(deps.jobs);
+      const retryAttempt = retryMap.get(baseSeed) ?? 0;
+      const seed =
+        retryAttempt === 0 ? baseSeed : `${baseSeed}:retry:${retryAttempt}`;
       const verificationId =
         `ver_${newUuid7("delivery-gate-ver", seed)}` as VerificationId;
       const verifierExecutionId =
@@ -585,6 +630,7 @@ export const evaluateDeliveryGateForProject = (
         outcome._tag === "Success" &&
         outcome.success.resolution._tag === "Committed"
       ) {
+        retryMap.delete(baseSeed);
         const started = outcome.success.resolution.result;
         if (started.state === "ReusedPass") {
           yield* deps.tx.transact(
@@ -618,6 +664,32 @@ export const evaluateDeliveryGateForProject = (
           }),
         );
         held.add(String(job.messageId));
+      } else {
+        yield* handleStartVerificationNonCommitted({
+          deps,
+          job,
+          rootWorkspaceId,
+          currentDigest: currentSnapshot.digest,
+          baseSeed,
+          retryMap,
+          retryAttempt,
+          now,
+          held,
+          failureReason:
+            outcome._tag === "Success" &&
+            outcome.success.resolution._tag === "TerminalRejected"
+              ? {
+                  kind: "Rejected",
+                  error: outcome.success.resolution.error,
+                }
+              : {
+                  kind: "Failure",
+                  error:
+                    outcome._tag === "Failure"
+                      ? outcome.failure
+                      : outcome.success.resolution,
+                },
+        });
       }
     }
     return held;
