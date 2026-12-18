@@ -36,6 +36,8 @@ export const modelErrorKey: Readonly<Record<string, MessageKey>> = {
   "model-setup/connection-failed": "shell.modelSetup.errors.connectionFailed",
   "model-setup/invalid-endpoint": "shell.modelSetup.errors.invalidEndpoint",
   "model-setup/invalid-input": "shell.modelSetup.errors.invalidInput",
+  "settings/api-key-required-on-endpoint-change":
+    "shell.modelSetup.errors.authenticationFailed",
   "model-setup/invalid-provider-response":
     "settings.modelServices.gate.invalidProtocolResponse",
   "model-setup/local-configuration-required":

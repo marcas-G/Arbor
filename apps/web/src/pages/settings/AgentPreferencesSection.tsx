@@ -59,6 +59,7 @@ export function AgentPreferencesSection({
   }, []);
 
   useEffect(() => {
+    if (!token) return;
     const controller = new AbortController();
     void fetchAgentPreferences(token, controller.signal).then((result) => {
       if (!mountedRef.current || controller.signal.aborted || !result.ok) {

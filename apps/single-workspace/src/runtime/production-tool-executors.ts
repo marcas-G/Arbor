@@ -11,10 +11,13 @@ import {
   type ExternalServiceSettings,
   makeExternalServiceSettings,
 } from "../settings/external-service-settings.js";
+import { discoverEnabledPluginSkillRoots } from "../settings/mcp-and-plugins.js";
+import { makeSkillStateStore } from "../settings/skills-store.js";
 import { downloadPublicHttp } from "../transport/public-http-client.js";
 
 export interface ProductionToolExecutorsOptions {
   readonly isWorkspaceRootTrusted?: (workspaceRoot: string) => boolean;
+  readonly hostConfigDir?: string;
 }
 
 export const makeProductionToolExecutors = (
@@ -25,9 +28,23 @@ export const makeProductionToolExecutors = (
       return makeFetchExecutor({ download: downloadPublicHttp });
     }
     if (executor.name === "load_skill") {
+      const hostConfigDir = options?.hostConfigDir;
       return makeLoadSkillExecutor({
         isWorkspaceRootTrusted:
           options?.isWorkspaceRootTrusted ?? (() => false),
+        resolveExtraSkillRoots: (trustedWorkspaceRoot) =>
+          discoverEnabledPluginSkillRoots({
+            ...(hostConfigDir !== undefined ? { hostConfigDir } : {}),
+            ...(trustedWorkspaceRoot !== undefined
+              ? { workspaceRoot: trustedWorkspaceRoot }
+              : {}),
+          }).map((entry) => entry.rootDir),
+        ...(hostConfigDir !== undefined
+          ? {
+              isSkillEnabled: (skillId) =>
+                makeSkillStateStore(hostConfigDir).isEnabled(skillId),
+            }
+          : {}),
       });
     }
     return executor;

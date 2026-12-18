@@ -71,11 +71,20 @@ export async function trustProjectDirectory(input: {
     headers: buildHeaders(input.token, true),
     body: JSON.stringify({ path: input.path }),
   });
-  const payload = (await response.json()) as {
+  let payload: {
     readonly ok?: boolean;
     readonly body?: TrustedDirectoriesStatus;
     readonly problem?: Problem;
   };
+  try {
+    payload = (await response.json()) as {
+      readonly ok?: boolean;
+      readonly body?: TrustedDirectoriesStatus;
+      readonly problem?: Problem;
+    };
+  } catch {
+    throw new Error(`HTTP ${response.status}`);
+  }
   if (
     response.status === 401 ||
     payload.problem?.category === "unauthenticated"
@@ -103,11 +112,20 @@ export async function revokeProjectDirectoryTrust(input: {
     headers: buildHeaders(input.token, true),
     body: JSON.stringify({ action: "revoke", path: input.path }),
   });
-  const payload = (await response.json()) as {
+  let payload: {
     readonly ok?: boolean;
     readonly body?: TrustedDirectoriesStatus;
     readonly problem?: Problem;
   };
+  try {
+    payload = (await response.json()) as {
+      readonly ok?: boolean;
+      readonly body?: TrustedDirectoriesStatus;
+      readonly problem?: Problem;
+    };
+  } catch {
+    throw new Error(`HTTP ${response.status}`);
+  }
   if (
     response.status === 401 ||
     payload.problem?.category === "unauthenticated"

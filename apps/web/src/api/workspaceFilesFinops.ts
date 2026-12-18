@@ -199,16 +199,53 @@ export const fetchFinOpsBudgetSettings = async (
   return unwrap<FinOpsBudgetSettingsDto>(response);
 };
 
+export const saveFinOpsBudgetSettingsResult = async (
+  input: UpsertFinOpsBudgetInput,
+  token?: string | null,
+): Promise<
+  | { readonly ok: true; readonly data: FinOpsBudgetSettingsDto }
+  | { readonly ok: false; readonly error: string }
+> => {
+  try {
+    const response = await fetch("/api/v1/settings/finops", {
+      method: "POST",
+      headers: headersOf(token, true),
+      body: JSON.stringify(input),
+    });
+    const json = (await response.json().catch(() => null)) as {
+      readonly ok?: boolean;
+      readonly body?: FinOpsBudgetSettingsDto;
+      readonly problem?: {
+        readonly safeDetails?: { readonly detail?: string };
+        readonly message?: string;
+        readonly code?: string;
+      };
+    } | null;
+    if (!response.ok || json?.ok !== true || json.body === undefined) {
+      return {
+        ok: false,
+        error:
+          json?.problem?.safeDetails?.detail ??
+          json?.problem?.message ??
+          json?.problem?.code ??
+          `HTTP ${response.status}`,
+      };
+    }
+    return { ok: true, data: json.body };
+  } catch (error) {
+    return {
+      ok: false,
+      error: error instanceof Error ? error.message : "Network error",
+    };
+  }
+};
+
 export const saveFinOpsBudgetSettings = async (
   input: UpsertFinOpsBudgetInput,
   token?: string | null,
 ): Promise<FinOpsBudgetSettingsDto | null> => {
-  const response = await fetch("/api/v1/settings/finops", {
-    method: "POST",
-    headers: headersOf(token, true),
-    body: JSON.stringify(input),
-  });
-  return unwrap<FinOpsBudgetSettingsDto>(response);
+  const res = await saveFinOpsBudgetSettingsResult(input, token);
+  return res.ok ? res.data : null;
 };
 
 export interface WorkspaceActivationStatusDto {

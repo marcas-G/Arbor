@@ -213,3 +213,40 @@ export const buildSetDefaultPutBody = (
   }
   return null;
 };
+
+export const isSpaHtmlFallback = (response: Response): boolean =>
+  response.status === 404 ||
+  (response.headers?.get?.("content-type") ?? "")
+    .toLowerCase()
+    .includes("text/html");
+
+export const isUnsupportedDaemonRoute = (
+  response: Response,
+  parsed: unknown,
+): boolean => {
+  if (
+    response.status !== 400 ||
+    typeof parsed !== "object" ||
+    parsed === null
+  ) {
+    return false;
+  }
+  const record = parsed as Record<string, unknown>;
+  if (
+    record.ok !== false ||
+    typeof record.problem !== "object" ||
+    record.problem === null
+  ) {
+    return false;
+  }
+  const problem = record.problem as Record<string, unknown>;
+  const safeDetails =
+    typeof problem.safeDetails === "object" && problem.safeDetails !== null
+      ? (problem.safeDetails as Record<string, unknown>)
+      : null;
+  return (
+    problem.code === "transport/invalid-request" &&
+    typeof safeDetails?.detail === "string" &&
+    safeDetails.detail.startsWith("unsupported route ")
+  );
+};

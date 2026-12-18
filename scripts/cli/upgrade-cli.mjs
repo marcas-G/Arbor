@@ -374,7 +374,23 @@ export const runBackupCli = async ({
           );
       }
     } else if (normalizedCommand === "verify-backup") {
-      const report = operator.verifyUserDataBackup(from);
+      let backupSchemaVersion;
+      try {
+        const meta = JSON.parse(
+          readFileSync(join(resolve(from), "backup.json"), "utf8"),
+        );
+        if (typeof meta?.schemaVersion === "number") {
+          backupSchemaVersion = meta.schemaVersion;
+        }
+      } catch {
+        // verifyUserDataBackup reports manifest issues with typed codes
+      }
+      const report = operator.verifyUserDataBackup(
+        from,
+        backupSchemaVersion !== undefined
+          ? { expectedSchemaVersion: backupSchemaVersion }
+          : undefined,
+      );
       if (json) {
         stdout(
           `${JSON.stringify({ ok: true, source: resolve(from), ...report }, null, 2)}\n`,
@@ -395,10 +411,26 @@ export const runBackupCli = async ({
         blobDir !== undefined
           ? blobDir
           : join(resolve(explicitDataDir), "blobs");
+      let backupSchemaVersion;
+      try {
+        const meta = JSON.parse(
+          readFileSync(join(resolve(from), "backup.json"), "utf8"),
+        );
+        if (typeof meta?.schemaVersion === "number") {
+          backupSchemaVersion = meta.schemaVersion;
+        }
+      } catch {
+        // restoreUserDataBackup reports manifest issues with typed codes
+      }
       const report = await operator.restoreUserDataBackup(
         from,
         explicitDataDir,
-        { blobDir: targetBlobDir },
+        {
+          blobDir: targetBlobDir,
+          ...(backupSchemaVersion !== undefined
+            ? { expectedSchemaVersion: backupSchemaVersion }
+            : {}),
+        },
       );
       if (json) {
         stdout(

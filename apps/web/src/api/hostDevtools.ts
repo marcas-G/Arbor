@@ -64,6 +64,8 @@ export interface HostVersionCheckDto {
   readonly releaseSummary?: string | undefined;
   readonly releaseUrl?: string | undefined;
   readonly sha256?: string | undefined;
+  readonly checkStatus?: "ok" | "unconfigured" | "error" | undefined;
+  readonly checkError?: string | undefined;
   readonly upgradeCommand: string;
 }
 
@@ -331,7 +333,14 @@ export const scanHostMissingBlobs = async (
     };
   }
   if (response.status === 404) {
-    return { ok: true, dto: [] };
+    return {
+      ok: false,
+      problem: hostProblem(
+        "host-maintenance/blobs-scan-unsupported",
+        "not-found",
+        "non-retryable",
+      ),
+    };
   }
   let parsed: unknown;
   try {
@@ -343,7 +352,14 @@ export const scanHostMissingBlobs = async (
     };
   }
   if (isUnsupportedDaemonRoute(response, parsed)) {
-    return { ok: true, dto: [] };
+    return {
+      ok: false,
+      problem: hostProblem(
+        "host-maintenance/blobs-scan-unsupported",
+        "not-found",
+        "non-retryable",
+      ),
+    };
   }
   const unwrapped = unwrapEnvelopeBody(
     parsed,
@@ -362,7 +378,7 @@ export const scanHostMissingBlobs = async (
 };
 
 export const createHostBackupNow = async (
-  options: ViewFetchOptions,
+  options: ViewFetchOptions & { readonly label?: string },
 ): Promise<
   ViewOutcome<{
     readonly created: HostBackupEntry | null;
@@ -371,10 +387,13 @@ export const createHostBackupNow = async (
 > => {
   let response: Response;
   try {
+    const trimmedLabel = options.label?.trim();
     response = await fetch("/api/v1/maintenance/backups", {
       method: "POST",
       headers: authHeaders(options.token, true),
-      body: JSON.stringify({}),
+      body: JSON.stringify(
+        trimmedLabel && trimmedLabel.length > 0 ? { label: trimmedLabel } : {},
+      ),
       ...(options.signal === undefined ? {} : { signal: options.signal }),
     });
   } catch (error) {
@@ -388,11 +407,12 @@ export const createHostBackupNow = async (
   }
   if (response.status === 404) {
     return {
-      ok: true,
-      dto: {
-        created: null,
-        inventory: { endpointMounted: false, backups: [], missingBlobs: [] },
-      },
+      ok: false,
+      problem: hostProblem(
+        "host-maintenance/backup-create-unsupported",
+        "not-found",
+        "non-retryable",
+      ),
     };
   }
   let parsed: unknown;
@@ -598,6 +618,14 @@ export const fetchHostVersionCheck = async (
         ? { releaseUrl: body.releaseUrl.trim() }
         : {}),
       ...(typeof body.sha256 === "string" ? { sha256: body.sha256 } : {}),
+      ...(body.checkStatus === "ok" ||
+      body.checkStatus === "unconfigured" ||
+      body.checkStatus === "error"
+        ? { checkStatus: body.checkStatus }
+        : {}),
+      ...(typeof body.checkError === "string"
+        ? { checkError: body.checkError }
+        : {}),
       upgradeCommand:
         typeof body.upgradeCommand === "string" &&
         body.upgradeCommand.trim().length > 0

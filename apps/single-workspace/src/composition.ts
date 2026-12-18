@@ -74,6 +74,8 @@ import { DependencyAwareRunnableWorkSourceLive } from "./runtime/dependency-awar
 import { makeRuntimeInfo, RuntimeIdentity } from "./runtime/runtime-info.js";
 import { hasLinuxWorkspaceWriteEnabledQualificationSync } from "./sandbox/sandbox-linux-qualification.js";
 import { ToolAuthorityResolverLive } from "./sandbox/tool-authority-resolver.js";
+import { resolveWorkspaceTreePath } from "./sandbox/workspace-isolation-materializer.js";
+import { makeSkillStateStore } from "./settings/skills-store.js";
 import { buildFilesystemSkillRegistryLayer } from "./settings/workspace-customization-loader.js";
 
 export {
@@ -276,6 +278,11 @@ const buildSingleWorkspaceLayerInternal = (
           const tx = yield* TransactionPort;
           const workspaces = yield* WorkspaceRepository;
           return buildFilesystemSkillRegistryLayer({
+            hostConfigDir: baseRepoBundle.hostConfigDir,
+            isSkillEnabled: (skillId) =>
+              makeSkillStateStore(baseRepoBundle.hostConfigDir).isEnabled(
+                skillId,
+              ),
             ...(config.trustedWorkspaceRoots !== undefined
               ? { trustedWorkspaceRoots: config.trustedWorkspaceRoots }
               : {}),
@@ -287,18 +294,7 @@ const buildSingleWorkspaceLayerInternal = (
                 onFailure: () => undefined,
                 onSuccess: (found) => {
                   if (Option.isNone(found)) return undefined;
-                  const addresses = found.value.resourceBoundary?.addresses;
-                  if (!Array.isArray(addresses)) return undefined;
-                  const address = addresses.find(
-                    (entry) =>
-                      (entry._tag === "FileTree" ||
-                        entry._tag === "GitWorktree") &&
-                      typeof entry.path === "string" &&
-                      entry.path.length > 0,
-                  );
-                  return address && "path" in address
-                    ? address.path
-                    : undefined;
+                  return resolveWorkspaceTreePath(found.value) ?? undefined;
                 },
               }),
           });

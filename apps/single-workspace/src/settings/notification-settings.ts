@@ -47,7 +47,13 @@ export interface NotificationSettingsStore {
     readonly workspaceId: string;
     readonly title: string;
     readonly summary: string;
-  }) => Promise<{ readonly sent: boolean; readonly status?: number }>;
+    readonly overrideUrl?: string;
+    readonly force?: boolean;
+  }) => Promise<{
+    readonly sent: boolean;
+    readonly status?: number;
+    readonly error?: string;
+  }>;
 }
 
 export const makeNotificationSettingsStore = (
@@ -113,16 +119,33 @@ export const makeNotificationSettingsStore = (
     readonly workspaceId: string;
     readonly title: string;
     readonly summary: string;
-  }): Promise<{ readonly sent: boolean; readonly status?: number }> => {
+    readonly overrideUrl?: string;
+    readonly force?: boolean;
+  }): Promise<{
+    readonly sent: boolean;
+    readonly status?: number;
+    readonly error?: string;
+  }> => {
     const current = read();
-    if (
-      current.webhookUrl === undefined ||
-      !current.webhookEvents.includes(event.kind)
-    ) {
+    const targetUrl =
+      typeof event.overrideUrl === "string" &&
+      event.overrideUrl.trim().length > 0
+        ? event.overrideUrl.trim()
+        : current.webhookUrl;
+    if (targetUrl === undefined) {
+      return { sent: false, error: "Webhook URL is not configured" };
+    }
+    if (!isSafeServiceEndpoint(targetUrl)) {
+      return {
+        sent: false,
+        error: "Webhook URL must be a valid https:// URL (or http://localhost)",
+      };
+    }
+    if (event.force !== true && !current.webhookEvents.includes(event.kind)) {
       return { sent: false };
     }
     try {
-      const res = await fetchImpl(current.webhookUrl, {
+      const res = await fetchImpl(targetUrl, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
@@ -135,9 +158,21 @@ export const makeNotificationSettingsStore = (
         }),
         signal: AbortSignal.timeout(5_000),
       });
-      return { sent: res.ok, status: res.status };
-    } catch {
-      return { sent: false };
+      return {
+        sent: res.ok,
+        status: res.status,
+        ...(!res.ok ? { error: `HTTP ${res.status}` } : {}),
+      };
+    } catch (error) {
+      const isTimeout =
+        error instanceof Error &&
+        (error.name === "TimeoutError" || error.name === "AbortError");
+      return {
+        sent: false,
+        error: isTimeout
+          ? "Webhook request timed out"
+          : "Webhook delivery failed (network error)",
+      };
     }
   };
 

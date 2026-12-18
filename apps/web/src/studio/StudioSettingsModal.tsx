@@ -30,6 +30,7 @@ import { MemoryRoutingSchedulesPanel } from "../pages/settings/MemoryRoutingSche
 import { ModelServicesPanel } from "../pages/settings/ModelServicesPanel.js";
 import { NotificationSettingsPanel } from "../pages/settings/NotificationSettingsPanel.js";
 import { RememberedRulesPanel } from "../pages/settings/RememberedRulesPanel.js";
+import { TrustedDirectoriesSection } from "../pages/settings/TrustedDirectoriesSection.js";
 import { VersionCheckPanel } from "../pages/settings/VersionCheckPanel.js";
 import { FinOpsBudgetCard } from "../pages/usage/FinOpsBudgetCard.js";
 import {
@@ -515,7 +516,12 @@ export function StudioSettingsModal({
                       {t("studio.settingsExtensionsDesc")}
                     </p>
                   </div>
-                  <McpAndPluginsPanel token={token} defaultExpanded />
+                  <McpAndPluginsPanel
+                    token={token}
+                    {...(workspaceId ? { workspaceId } : {})}
+                    {...(projectId ? { projectId } : {})}
+                    defaultExpanded
+                  />
                 </div>
               ) : effectiveSection === "automation" ? (
                 <div className="flex flex-col gap-ui-4">
@@ -529,7 +535,8 @@ export function StudioSettingsModal({
                   </div>
                   <MemoryRoutingSchedulesPanel
                     token={token}
-                    workspaceId={workspaceId ?? undefined}
+                    {...(workspaceId ? { workspaceId } : {})}
+                    {...(projectId ? { projectId } : {})}
                     defaultExpanded
                   />
                 </div>
@@ -692,6 +699,7 @@ export function StudioSettingsModal({
                   </div>
 
                   <NotificationSettingsPanel token={token} />
+                  <FinOpsBudgetCard token={token} />
 
                   {projectId !== null && token !== null ? (
                     <CurrentProjectBlock
@@ -701,7 +709,7 @@ export function StudioSettingsModal({
                     />
                   ) : null}
 
-                  <FinOpsBudgetCard token={token} />
+                  <TrustedDirectoriesSection token={token} />
                 </section>
               )}
             </div>

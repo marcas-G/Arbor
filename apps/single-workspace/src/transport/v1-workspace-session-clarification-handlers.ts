@@ -32,6 +32,35 @@ import {
   type V1TransportConfig,
 } from "./v1-transport-common.js";
 
+export const handleNotificationWebhookTestRoute = async (
+  request: IncomingMessage,
+  response: ServerResponse,
+  dataDir: string,
+): Promise<boolean> => {
+  const read = await readStrictJsonBody(
+    request,
+    response,
+    DEFAULT_MAX_BODY_BYTES,
+    { requireObject: true },
+  );
+  if (!read.ok) return true;
+  const body = read.body as { readonly webhookUrl?: string } | undefined;
+  const store = makeNotificationSettingsStore(dataDir);
+  const outcome = await store.dispatchWebhook({
+    kind: "ActionRequired",
+    workspaceId: "test",
+    title: "Arbor Test Notification",
+    summary: "Webhook connectivity check from Arbor Settings.",
+    ...(typeof body?.webhookUrl === "string" &&
+    body.webhookUrl.trim().length > 0
+      ? { overrideUrl: body.webhookUrl.trim() }
+      : {}),
+    force: true,
+  });
+  sendJson(response, 200, { ok: true, status: 200, body: outcome });
+  return true;
+};
+
 export const handleNotificationSettingsRoute = async (
   request: IncomingMessage,
   response: ServerResponse,
@@ -285,6 +314,26 @@ export const handleSessionActionRoute = async (
         response,
         makeProblem("persistence/unavailable", "unavailable", "retryable", {
           detail: "failed to read workspace session state",
+        }),
+      );
+      return true;
+    }
+  }
+  if (action === "compact" && config.lifecycleHooksRuntime !== undefined) {
+    const hookOutcome = await config.lifecycleHooksRuntime.run({
+      payload: {
+        event: "PreCompact",
+        workspaceId: targetWsId,
+      },
+    });
+    if (!hookOutcome.allowed) {
+      sendProblem(
+        response,
+        makeProblem("lifecycle/hook-blocked", "validation", "non-retryable", {
+          hookId: hookOutcome.blockedByHookId ?? "unknown",
+          detail:
+            hookOutcome.feedbackToModel ??
+            "Blocked by PreCompact lifecycle hook",
         }),
       );
       return true;

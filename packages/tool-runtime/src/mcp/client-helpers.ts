@@ -35,11 +35,21 @@ export type McpFetch = (
   readonly body?: ReadableStream<Uint8Array> | null;
 }>;
 
+export interface McpJsonRpcNotification {
+  readonly jsonrpc: "2.0";
+  readonly method: string;
+  readonly params?: Record<string, unknown>;
+}
+
 export interface McpClientTransport {
   readonly send: (
     request: McpJsonRpcRequest,
     signal?: AbortSignal,
   ) => Promise<McpJsonRpcResponse>;
+  readonly notify?: (
+    notification: McpJsonRpcNotification,
+    signal?: AbortSignal,
+  ) => Promise<void>;
 }
 
 export const DEFAULT_MCP_CALL_TIMEOUT_MS = 30_000;
@@ -273,6 +283,28 @@ export const makeStreamableHttpMcpTransport = (options: {
     options.maxResponseBytes ?? DEFAULT_MCP_MAX_RESPONSE_BYTES;
 
   return {
+    notify: async (notification, signal) => {
+      const headers: Record<string, string> = {
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+        ...(options.headers ?? {}),
+        ...(sessionId !== null ? { "mcp-session-id": sessionId } : {}),
+      };
+      const timed = withTimeoutSignal(timeoutMs, signal);
+      try {
+        await raceWithAbort(
+          fetchFn(options.url, {
+            method: "POST",
+            headers,
+            body: JSON.stringify(notification),
+            signal: timed.signal,
+          }),
+          timed.signal,
+        ).catch(() => undefined);
+      } finally {
+        timed.cleanup();
+      }
+    },
     send: async (request, signal) => {
       const headers: Record<string, string> = {
         "content-type": "application/json",
@@ -328,9 +360,25 @@ export const makeStreamableHttpMcpTransport = (options: {
   };
 };
 
-/** Sandboxed single-shot JSON-RPC stdio adapter: runs the MCP command through
+const SAFE_ENV_KEY_RE = /^[A-Za-z_][A-Za-z0-9_]*$/u;
+
+const shellSingleQuote = (value: string): string =>
+  `'${value.replace(/'/gu, "'\\''")}'`;
+
+const buildEnvExportPrefix = (env: NodeJS.ProcessEnv | undefined): string => {
+  if (env === undefined) return "";
+  const exports: string[] = [];
+  for (const [key, val] of Object.entries(env)) {
+    if (typeof val !== "string" || !SAFE_ENV_KEY_RE.test(key)) continue;
+    exports.push(`export ${key}=${shellSingleQuote(val)};`);
+  }
+  return exports.length > 0 ? `${exports.join(" ")} ` : "";
+};
+
+/** Sandboxed JSON-RPC stdio adapter: runs the MCP command through
  * `SandboxProcessRunner` (never raw `node:child_process`) using a shell pipe
- * that feeds the JSON-RPC frame on stdin and captures stdout frames. */
+ * that feeds the MCP handshake (`initialize` + `notifications/initialized`) and
+ * target JSON-RPC request frame on stdin, then captures stdout frames. */
 export const makeSandboxedStdioMcpTransport = (options: {
   readonly command: string;
   readonly args?: ReadonlyArray<string>;
@@ -342,23 +390,55 @@ export const makeSandboxedStdioMcpTransport = (options: {
   readonly env?: NodeJS.ProcessEnv;
 }): McpClientTransport => ({
   send: async (request) => {
-    const payload = encodeJsonRpcNdjson(request);
+    const framesToSend: string[] = [];
+    if (request.method !== "initialize") {
+      framesToSend.push(
+        encodeJsonRpcNdjson({
+          jsonrpc: "2.0",
+          id: "__arbor_init__",
+          method: "initialize",
+          params: {
+            protocolVersion: "2025-03-26",
+            capabilities: { tools: {}, resources: {}, prompts: {} },
+            clientInfo: { name: "arbor", version: "1.0.0" },
+          },
+        }),
+        `${JSON.stringify({
+          jsonrpc: "2.0",
+          method: "notifications/initialized",
+        })}\n`,
+      );
+    }
+    framesToSend.push(encodeJsonRpcNdjson(request));
+    const payload = framesToSend.join("");
     const escapedArgs = [options.command, ...(options.args ?? [])]
-      .map((part) => `'${part.replace(/'/gu, "'\\''")}'`)
+      .map(shellSingleQuote)
       .join(" ");
+    const envPrefix = buildEnvExportPrefix(options.env);
     const b64 = Buffer.from(payload, "utf8").toString("base64");
     const timeoutMs = options.timeoutMs ?? DEFAULT_MCP_CALL_TIMEOUT_MS;
     const maxResponseBytes =
       options.maxResponseBytes ?? DEFAULT_MCP_MAX_RESPONSE_BYTES;
+    const ambientEnvironment: NodeJS.ProcessEnv = {
+      ...(process.env.PATH !== undefined ? { PATH: process.env.PATH } : {}),
+      ...(process.env.HOME !== undefined ? { HOME: process.env.HOME } : {}),
+      ...(process.env.TMPDIR !== undefined
+        ? { TMPDIR: process.env.TMPDIR }
+        : {}),
+      ...(options.env ?? {}),
+    };
     const outcome = await Effect.runPromise(
       options.runner({
         executable: "/bin/sh",
-        args: ["-c", `printf '%s' '${b64}' | base64 -d | ${escapedArgs}`],
+        args: [
+          "-c",
+          `${envPrefix}printf '%s' '${b64}' | base64 -d | ${escapedArgs}`,
+        ],
         cwd: {
           mount: options.cwdMount ?? "workspace",
           path: options.cwdPath ?? ".",
         },
-        ambientEnvironment: options.env ?? {},
+        ambientEnvironment,
         requestedTimeoutMs: timeoutMs,
       }),
     );
@@ -376,7 +456,10 @@ export const makeSandboxedStdioMcpTransport = (options: {
       throw new Error(`MCP response exceeded ${maxResponseBytes} byte limit`);
     }
     const frames = parseJsonRpcFrames(outcome.stdout);
-    const matched = frames.find((f) => f.id === request.id) ?? frames[0];
+    const matched =
+      frames.find((f) => f.id === request.id) ??
+      frames.find((f) => f.id !== "__arbor_init__") ??
+      frames[0];
     if (matched !== undefined) return matched;
     return {
       jsonrpc: "2.0",

@@ -87,6 +87,63 @@ export const HTTP_KEEP_ALIVE_TIMEOUT_MS = 65_000;
 /** Node requires headersTimeout strictly greater than keepAliveTimeout. */
 export const HTTP_HEADERS_TIMEOUT_MS = 66_000;
 
+const maybeBlockByUserPromptSubmitHook = async (
+  method: string,
+  path: string,
+  body: unknown,
+  runtimeConfig: WebTransportConfig,
+  response: ServerResponse,
+): Promise<boolean> => {
+  if (
+    method !== "POST" ||
+    path !== "/commands" ||
+    runtimeConfig.lifecycleHooksRuntime === undefined ||
+    typeof body !== "object" ||
+    body === null ||
+    (body as { readonly commandType?: unknown }).commandType !==
+      "SubmitHumanMessage"
+  ) {
+    return false;
+  }
+  const cmdBody = body as {
+    readonly payload?: {
+      readonly rootWorkspaceId?: unknown;
+      readonly workspaceId?: unknown;
+      readonly content?: unknown;
+      readonly text?: unknown;
+    };
+  };
+  const wsId =
+    typeof cmdBody.payload?.rootWorkspaceId === "string"
+      ? cmdBody.payload.rootWorkspaceId
+      : typeof cmdBody.payload?.workspaceId === "string"
+        ? cmdBody.payload.workspaceId
+        : "";
+  if (wsId.length === 0) return false;
+  const hookOutcome = await runtimeConfig.lifecycleHooksRuntime.run({
+    payload: {
+      event: "UserPromptSubmit",
+      workspaceId: wsId,
+      ...(typeof cmdBody.payload?.content === "string"
+        ? { promptPreview: cmdBody.payload.content.slice(0, 500) }
+        : typeof cmdBody.payload?.text === "string"
+          ? { promptPreview: cmdBody.payload.text.slice(0, 500) }
+          : {}),
+    },
+  });
+  if (hookOutcome.allowed) return false;
+  sendProblem(
+    response,
+    makeProblem("lifecycle/hook-blocked", "validation", "non-retryable", {
+      hookId: hookOutcome.blockedByHookId ?? "unknown",
+      detail:
+        hookOutcome.feedbackToModel ??
+        "Blocked by UserPromptSubmit lifecycle hook",
+    }),
+  );
+  return true;
+};
+
 /**
  * Same-origin node binding — static dist hosting, the frozen HTTP shell
  * (`/views/:view`, `/commands`), the WS shell plus the server-push
@@ -429,6 +486,17 @@ export const startWebTransport = async (
           );
           if (!read.ok) return;
           body = read.body;
+        }
+        if (
+          await maybeBlockByUserPromptSubmitHook(
+            method,
+            path,
+            body,
+            runtimeConfig,
+            response,
+          )
+        ) {
+          return;
         }
         const authorization = request.headers.authorization;
         const shellRequest: HttpTransportRequest = {

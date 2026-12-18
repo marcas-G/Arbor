@@ -52,6 +52,10 @@ import {
   isWave2V1Route,
 } from "./v1-runtime-preview-handlers.js";
 import {
+  handleSkillsSettingsRoute,
+  isSkillsSettingsRoute,
+} from "./v1-skills-handlers.js";
+import {
   authorizeV1,
   bearerToken,
   isLoopbackListenerHost,
@@ -194,6 +198,125 @@ export const evaluateTransportReadiness = async (
     readiness.migrationBaseline &&
     readiness.t1RecoveryComplete;
   return { ready, readiness };
+};
+
+const dispatchSecondaryV1Routes = async (
+  request: IncomingMessage,
+  response: ServerResponse,
+  path: string,
+  dispatchMethod: string,
+  principal: Parameters<typeof handleProjectAttentionActionRoute>[4],
+  config: V1TransportConfig,
+): Promise<boolean> => {
+  if (isWorkspaceInteractionRoute(path)) {
+    if (
+      await handleWorkspaceInteractionRoute(
+        request,
+        response,
+        path,
+        dispatchMethod,
+        config,
+      )
+    ) {
+      return true;
+    }
+  }
+  if (isWorkspaceMergeToParentRoute(path)) {
+    if (
+      await handleWorkspaceMergeToParentRoute(
+        request,
+        response,
+        path,
+        dispatchMethod,
+        config,
+        { alreadyAuthorized: true },
+      )
+    ) {
+      return true;
+    }
+  }
+  if (isWorkspaceVerifyRoute(path)) {
+    if (
+      await handleWorkspaceVerifyRoute(
+        request,
+        response,
+        path,
+        dispatchMethod,
+        config,
+        { alreadyAuthorized: true },
+      )
+    ) {
+      return true;
+    }
+  }
+  if (isMergeStagingRoute(path)) {
+    if (
+      await handleMergeStagingRoute(
+        request,
+        response,
+        path,
+        dispatchMethod,
+        config,
+      )
+    ) {
+      return true;
+    }
+  }
+  if (isWorkspaceBlockerDismissRoute(path)) {
+    if (
+      await handleWorkspaceBlockerDismissRoute(
+        request,
+        response,
+        path,
+        dispatchMethod,
+        config,
+        { alreadyAuthorized: true },
+      )
+    ) {
+      return true;
+    }
+  }
+  if (isProjectAttentionActionRoute(path)) {
+    if (
+      await handleProjectAttentionActionRoute(
+        request,
+        response,
+        path,
+        dispatchMethod,
+        principal,
+        config,
+      )
+    ) {
+      return true;
+    }
+  }
+  if (isWorkspaceMemoryOrBlobRoute(path)) {
+    if (
+      await handleWorkspaceMemoryOrBlobRoute(
+        request,
+        response,
+        path,
+        dispatchMethod,
+        config,
+      )
+    ) {
+      return true;
+    }
+  }
+  if (isSkillsSettingsRoute(path)) {
+    if (
+      await handleSkillsSettingsRoute(
+        request,
+        response,
+        path,
+        dispatchMethod,
+        config,
+      )
+    ) {
+      return true;
+    }
+  }
+  return false;
 };
 
 export const handleV1Request = async (
@@ -461,6 +584,7 @@ export const handleV1Request = async (
       path,
       dispatchMethod,
       config,
+      String(principal),
     );
     if (handled) return;
   }
@@ -544,85 +668,17 @@ export const handleV1Request = async (
     if (handled) return;
   }
 
-  if (isWorkspaceInteractionRoute(path)) {
-    const handled = await handleWorkspaceInteractionRoute(
-      request,
-      response,
-      path,
-      dispatchMethod,
-      config,
-    );
-    if (handled) return;
-  }
-
-  if (isWorkspaceMergeToParentRoute(path)) {
-    const handled = await handleWorkspaceMergeToParentRoute(
-      request,
-      response,
-      path,
-      dispatchMethod,
-      config,
-      { alreadyAuthorized: true },
-    );
-    if (handled) return;
-  }
-
-  if (isWorkspaceVerifyRoute(path)) {
-    const handled = await handleWorkspaceVerifyRoute(
-      request,
-      response,
-      path,
-      dispatchMethod,
-      config,
-      { alreadyAuthorized: true },
-    );
-    if (handled) return;
-  }
-
-  if (isMergeStagingRoute(path)) {
-    const handled = await handleMergeStagingRoute(
-      request,
-      response,
-      path,
-      dispatchMethod,
-      config,
-    );
-    if (handled) return;
-  }
-
-  if (isWorkspaceBlockerDismissRoute(path)) {
-    const handled = await handleWorkspaceBlockerDismissRoute(
-      request,
-      response,
-      path,
-      dispatchMethod,
-      config,
-      { alreadyAuthorized: true },
-    );
-    if (handled) return;
-  }
-
-  if (isProjectAttentionActionRoute(path)) {
-    const handled = await handleProjectAttentionActionRoute(
+  if (
+    await dispatchSecondaryV1Routes(
       request,
       response,
       path,
       dispatchMethod,
       principal,
       config,
-    );
-    if (handled) return;
-  }
-
-  if (isWorkspaceMemoryOrBlobRoute(path)) {
-    const handled = await handleWorkspaceMemoryOrBlobRoute(
-      request,
-      response,
-      path,
-      dispatchMethod,
-      config,
-    );
-    if (handled) return;
+    )
+  ) {
+    return;
   }
 
   if (isWave5V1Route(dispatchMethod, path)) {

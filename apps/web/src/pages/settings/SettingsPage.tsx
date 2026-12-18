@@ -28,6 +28,7 @@ import { ModelServicesPanel } from "./ModelServicesPanel.js";
 import { NotificationSettingsPanel } from "./NotificationSettingsPanel.js";
 import { RememberedRulesPanel } from "./RememberedRulesPanel.js";
 import styles from "./settings.styles.js";
+import { TrustedDirectoriesSection } from "./TrustedDirectoriesSection.js";
 import { VersionCheckPanel } from "./VersionCheckPanel.js";
 
 function PermissionsSection({
@@ -153,11 +154,20 @@ function ProjectSection({
       aria-label={t("settings.project.ariaLabel")}
     >
       <h2 className={styles.sectionTitle}>{t("settings.project.title")}</h2>
-      <p className={styles.note}>
-        {t("settings.project.currentProjectNote", {
-          name: current?.name ?? t("settings.project.fetchingName"),
-        })}
-      </p>
+      {directory.isError ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-caption text-destructive">
+          <span>{t("settings.modelServices.panel.unavailableNotice")}</span>
+          <Button variant="quiet" onClick={() => void directory.refetch()}>
+            {t("settings.modelServices.panel.retryLoad")}
+          </Button>
+        </div>
+      ) : (
+        <p className={styles.note}>
+          {t("settings.project.currentProjectNote", {
+            name: current?.name ?? t("settings.project.fetchingName"),
+          })}
+        </p>
+      )}
       {actor !== null &&
       token !== null &&
       current !== undefined &&
@@ -246,6 +256,10 @@ function ProjectSection({
           </div>
         </Card>
       ) : null}
+      <TrustedDirectoriesSection
+        token={token}
+        currentDirectoryPath={current?.directoryPath ?? null}
+      />
     </section>
   );
 }
@@ -289,7 +303,7 @@ function WorkbenchPreferences({ token }: { readonly token: string | null }) {
               onSelect={setLocale}
             />
           </fieldset>
-          <AgentPreferencesSection token={token} />
+          <AgentPreferencesSection token={token} embedded />
           <fieldset className={styles.preferenceGroup}>
             <legend>{t("settings.preferences.themeLegend")}</legend>
             <RadioOption<ThemePreference>
@@ -408,6 +422,27 @@ export function SettingsPage({
 }) {
   const { t } = useI18n();
   const { actor, token } = useSession();
+  const session = useSession();
+  const projectDirectoryQuery = useQuery({
+    queryKey: ["project-directory"],
+    queryFn: ({ signal }) =>
+      fetchProjectDirectory({
+        token,
+        signal,
+        onUnauthenticated: session.reportUnauthenticated,
+      }).then((outcome) => {
+        if (!outcome.ok) throw outcome.problem;
+        return outcome;
+      }),
+    enabled: token !== null,
+  });
+  const activeProject =
+    projectDirectoryQuery.data?.ok === true
+      ? projectDirectoryQuery.data.dto.projects.find(
+          (project) => project.projectId === route.projectId,
+        )
+      : undefined;
+  const activeRootWorkspaceId = activeProject?.rootWorkspaceId;
   const [activeSection, setActiveSection] = useState<SettingsSectionId>(() => {
     const hash = window.location.hash.replace(/^#/, "");
     return isSettingsSectionId(hash) ? hash : "settings-preferences";
@@ -539,7 +574,14 @@ export function SettingsPage({
             <h2 className={styles.sectionTitle}>
               {t("studio.settingsNavExtensions")}
             </h2>
-            <McpAndPluginsPanel token={token} showCollapsedHeading={false} />
+            <McpAndPluginsPanel
+              token={token}
+              projectId={route.projectId}
+              {...(activeRootWorkspaceId
+                ? { workspaceId: activeRootWorkspaceId }
+                : {})}
+              showCollapsedHeading={false}
+            />
           </section>
           <section
             id="settings-automation"
@@ -551,6 +593,10 @@ export function SettingsPage({
             </h2>
             <MemoryRoutingSchedulesPanel
               token={token}
+              projectId={route.projectId}
+              {...(activeRootWorkspaceId
+                ? { workspaceId: activeRootWorkspaceId }
+                : {})}
               showCollapsedHeading={false}
             />
             <FinOpsBudgetCard token={token} />

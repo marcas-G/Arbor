@@ -281,22 +281,60 @@ export const runLifecycleHooks = async (options: {
     if (
       rule.kind === "command" &&
       typeof rule.command === "string" &&
-      rule.command.trim().length > 0 &&
-      options.processRunner !== undefined
+      rule.command.trim().length > 0
     ) {
+      if (options.processRunner === undefined) {
+        const msg = `Hook ${rule.id} requires a process runner, which is unavailable`;
+        if (rule.failClosed === true) {
+          records.push({
+            hookId: rule.id,
+            decision: "block",
+            exitCode: null,
+            feedbackToModel: msg,
+          });
+          return {
+            allowed: false,
+            blockedByHookId: rule.id,
+            feedbackToModel: msg,
+            records,
+          };
+        }
+        records.push({
+          hookId: rule.id,
+          decision: "warn",
+          exitCode: null,
+          stderr: msg,
+        });
+        continue;
+      }
       const b64Payload = Buffer.from(payloadJson, "utf8").toString("base64");
+      const quoteSh = (part: string): string =>
+        `'${part.replace(/'/gu, "'\\''")}'`;
       const escapedCmd = [rule.command, ...(rule.args ?? [])]
-        .map((part) => `'${part.replace(/'/gu, "'\\''")}'`)
+        .map(quoteSh)
         .join(" ");
+      const envAssignments = [
+        `export ARBOR_HOOK_EVENT=${quoteSh(options.payload.event)};`,
+        `export ARBOR_WORKSPACE_ID=${quoteSh(options.payload.workspaceId)};`,
+        ...(options.payload.toolName !== undefined
+          ? [`export ARBOR_TOOL_NAME=${quoteSh(options.payload.toolName)};`]
+          : []),
+      ].join(" ");
       const outcome = await Effect.runPromise(
         options.processRunner({
           executable: "/bin/sh",
           args: [
             "-c",
-            `printf '%s' '${b64Payload}' | base64 -d | ${escapedCmd}`,
+            `${envAssignments} printf '%s' '${b64Payload}' | base64 -d | ${escapedCmd}`,
           ],
           cwd: { mount: "workspace", path: "." },
           ambientEnvironment: {
+            ...(process.env.PATH !== undefined
+              ? { PATH: process.env.PATH }
+              : {}),
+            ...(process.env.HOME !== undefined
+              ? { HOME: process.env.HOME }
+              : {}),
             ARBOR_HOOK_EVENT: options.payload.event,
             ARBOR_WORKSPACE_ID: options.payload.workspaceId,
             ...(options.payload.toolName !== undefined

@@ -11,6 +11,8 @@ import {
   BACKEND_MODEL_REF,
   buildSetDefaultPutBody,
   extractErrorCode,
+  isSpaHtmlFallback,
+  isUnsupportedDaemonRoute,
   type ParsedHostModelDeployment,
   parseDeploymentRecord,
   TO_BACKEND_PROTOCOL,
@@ -28,43 +30,6 @@ import {
   recordBootModelName,
   recordModelConfigStatus,
 } from "./modelConfigurationEvents.js";
-
-const isSpaHtmlFallback = (response: Response): boolean =>
-  response.status === 404 ||
-  (response.headers.get("content-type") ?? "")
-    .toLowerCase()
-    .includes("text/html");
-
-const isUnsupportedDaemonRoute = (
-  response: Response,
-  parsed: unknown,
-): boolean => {
-  if (
-    response.status !== 400 ||
-    typeof parsed !== "object" ||
-    parsed === null
-  ) {
-    return false;
-  }
-  const record = parsed as Record<string, unknown>;
-  if (
-    record.ok !== false ||
-    typeof record.problem !== "object" ||
-    record.problem === null
-  ) {
-    return false;
-  }
-  const problem = record.problem as Record<string, unknown>;
-  const safeDetails =
-    typeof problem.safeDetails === "object" && problem.safeDetails !== null
-      ? (problem.safeDetails as Record<string, unknown>)
-      : null;
-  return (
-    problem.code === "transport/invalid-request" &&
-    typeof safeDetails?.detail === "string" &&
-    safeDetails.detail.startsWith("unsupported route ")
-  );
-};
 
 export type HostModelDeployment = ParsedHostModelDeployment;
 
@@ -112,9 +77,17 @@ export type HostWebsearchSnapshot =
       readonly code: string;
     };
 
+export interface HostGitCredentialItem {
+  readonly projectId: string;
+  readonly host: string;
+  readonly username?: string | undefined;
+  readonly hasToken?: boolean | undefined;
+}
+
 export interface HostExternalServicesSnapshot {
   readonly ok: boolean;
   readonly gitHttpsDomains: ReadonlyArray<string>;
+  readonly gitCredentials?: ReadonlyArray<HostGitCredentialItem> | undefined;
 }
 
 export interface HostConfigRequestOptions {
@@ -341,24 +314,44 @@ export const mutateHostModelsConfig = async (
       options.signal === undefined ? {} : { signal: options.signal };
 
     if (payload.action === "upsert") {
-      const protocolFamily = TO_BACKEND_PROTOCOL[payload.protocol];
+      const action: HostModelMutationAction = payload;
+      const protocolFamily = TO_BACKEND_PROTOCOL[action.protocol];
+      const hasId =
+        action.deploymentId !== undefined && action.deploymentId.trim() !== "";
+      let preservedReasoning: unknown;
+      if (hasId) {
+        const getRes = await fetch(
+          `/api/v1/settings/models/${encodeURIComponent(action.deploymentId as string)}`,
+          { headers: authHeaders(options.token), ...signalPart },
+        );
+        const getParsed: unknown = await getRes.json().catch(() => null);
+        escalateIfNeeded(getRes.status, getParsed, options.onUnauthenticated);
+        const existing = getRes.ok ? unwrapHostConfigBody(getParsed) : null;
+        if (existing !== null && existing.reasoning !== undefined) {
+          preservedReasoning = existing.reasoning;
+        }
+      }
+      const trimmedLabel =
+        action.label !== undefined ? action.label.trim() : undefined;
       const bodyPayload = {
         protocolFamily,
         modelRef: BACKEND_MODEL_REF[protocolFamily],
-        endpoint: payload.endpoint,
-        wireModelName: payload.model,
-        ...(payload.label !== undefined ? { label: payload.label } : {}),
-        ...(payload.apiKey !== undefined && payload.apiKey.trim() !== ""
-          ? { apiKey: payload.apiKey }
+        endpoint: action.endpoint,
+        wireModelName: action.model,
+        ...(trimmedLabel !== undefined
+          ? { label: trimmedLabel.length > 0 ? trimmedLabel : null }
           : {}),
-        setAsDefault: payload.setAsDefault,
+        ...(preservedReasoning !== undefined
+          ? { reasoning: preservedReasoning }
+          : {}),
+        ...(action.apiKey !== undefined && action.apiKey.trim() !== ""
+          ? { apiKey: action.apiKey }
+          : {}),
+        setAsDefault: action.setAsDefault,
       };
-      const hasId =
-        payload.deploymentId !== undefined &&
-        payload.deploymentId.trim() !== "";
       response = await fetch(
         hasId
-          ? `/api/v1/settings/models/${encodeURIComponent(payload.deploymentId as string)}`
+          ? `/api/v1/settings/models/${encodeURIComponent(action.deploymentId as string)}`
           : "/api/v1/settings/models",
         {
           method: hasId ? "PUT" : "POST",
@@ -662,11 +655,124 @@ export const fetchHostExternalServices = async (
               typeof entry === "string" && entry.trim() !== "",
           )
         : [];
-    return { ok: true, gitHttpsDomains: domains };
+    const gitCredentials: HostGitCredentialItem[] = Array.isArray(
+      body.gitCredentials,
+    )
+      ? body.gitCredentials
+          .map((entry): HostGitCredentialItem | null => {
+            if (typeof entry !== "object" || entry === null) return null;
+            const rec = entry as Record<string, unknown>;
+            const host = typeof rec.host === "string" ? rec.host.trim() : "";
+            const projectId =
+              typeof rec.projectId === "string" ? rec.projectId.trim() : "";
+            if (host === "") return null;
+            return {
+              projectId,
+              host,
+              ...(typeof rec.username === "string"
+                ? { username: rec.username }
+                : {}),
+              ...(typeof rec.hasToken === "boolean"
+                ? { hasToken: rec.hasToken }
+                : {}),
+            };
+          })
+          .filter((item): item is HostGitCredentialItem => item !== null)
+      : [];
+    return { ok: true, gitHttpsDomains: domains, gitCredentials };
   } catch (error) {
     if (error instanceof DOMException && error.name === "AbortError") {
       throw error;
     }
     return { ok: false, gitHttpsDomains: [] };
+  }
+};
+
+export const upsertHostGitCredential = async (
+  input: {
+    readonly projectId: string;
+    readonly host: string;
+    readonly username?: string;
+    readonly token?: string;
+  },
+  options: HostConfigRequestOptions,
+): Promise<HostMutationResult> => {
+  try {
+    const response = await fetch("/api/v1/settings/git-credentials", {
+      method: "PUT",
+      headers: {
+        "content-type": "application/json",
+        ...authHeaders(options.token),
+      },
+      body: JSON.stringify({
+        projectId: input.projectId,
+        host: input.host.trim(),
+        ...(input.username && input.username.trim().length > 0
+          ? { username: input.username.trim() }
+          : {}),
+        ...(input.token && input.token.trim().length > 0
+          ? { token: input.token.trim() }
+          : {}),
+      }),
+      ...(options.signal === undefined ? {} : { signal: options.signal }),
+    });
+    const parsed: unknown = await response.json().catch(() => null);
+    escalateIfNeeded(response.status, parsed, options.onUnauthenticated);
+    if (
+      response.ok &&
+      typeof parsed === "object" &&
+      parsed !== null &&
+      (parsed as Record<string, unknown>).ok === true
+    ) {
+      return { ok: true, hotSwitched: true };
+    }
+    return {
+      ok: false,
+      code: extractErrorCode(parsed) ?? "host-config/git-credential-failed",
+    };
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "AbortError") {
+      throw error;
+    }
+    return { ok: false, code: "host-config/fetch-failed" };
+  }
+};
+
+export const deleteHostGitCredential = async (
+  input: { readonly projectId: string; readonly host: string },
+  options: HostConfigRequestOptions,
+): Promise<HostMutationResult> => {
+  try {
+    const qs = new URLSearchParams({
+      projectId: input.projectId,
+      host: input.host.trim(),
+    });
+    const response = await fetch(
+      `/api/v1/settings/git-credentials?${qs.toString()}`,
+      {
+        method: "DELETE",
+        headers: authHeaders(options.token),
+        ...(options.signal === undefined ? {} : { signal: options.signal }),
+      },
+    );
+    const parsed: unknown = await response.json().catch(() => null);
+    escalateIfNeeded(response.status, parsed, options.onUnauthenticated);
+    if (
+      response.ok &&
+      typeof parsed === "object" &&
+      parsed !== null &&
+      (parsed as Record<string, unknown>).ok === true
+    ) {
+      return { ok: true, hotSwitched: true };
+    }
+    return {
+      ok: false,
+      code: extractErrorCode(parsed) ?? "host-config/git-credential-failed",
+    };
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "AbortError") {
+      throw error;
+    }
+    return { ok: false, code: "host-config/fetch-failed" };
   }
 };

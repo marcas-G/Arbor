@@ -111,6 +111,7 @@ export function ModelServicesPanel({
   const [experimentalConfirmed, setExperimentalConfirmed] = useState(false);
 
   const [busyAction, setBusyAction] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [statusBanner, setStatusBanner] = useState<string | null>(null);
   const [formFailure, setFormFailure] = useState<HostModelFormFailure | null>(
     null,
@@ -317,7 +318,11 @@ export function ModelServicesPanel({
             <ModelSetupAlert {...formFailure} />
           ) : null}
 
-          {modelsQuery.isLoading ? (
+          {token === null ? (
+            <p className="m-0 text-small text-muted-foreground">
+              {t("settings.permissions.disconnected")}
+            </p>
+          ) : modelsQuery.isLoading ? (
             <p role="status" className="m-0 text-small text-muted-foreground">
               {t("settings.modelServices.panel.loadingStatus")}
             </p>
@@ -382,6 +387,10 @@ export function ModelServicesPanel({
                             {!dep.isDefault ? (
                               <Button
                                 variant="quiet"
+                                loading={
+                                  busyAction ===
+                                  `set-default:${dep.deploymentId}`
+                                }
                                 disabled={busyAction !== null}
                                 onClick={() => {
                                   void handleDeploymentAction(
@@ -420,20 +429,46 @@ export function ModelServicesPanel({
                               )}
                             </Button>
                             {!dep.isDefault ? (
-                              <Button
-                                variant="danger"
-                                disabled={busyAction !== null}
-                                onClick={() => {
-                                  void handleDeploymentAction(
-                                    "delete",
-                                    dep.deploymentId,
-                                  );
-                                }}
-                              >
-                                {t(
-                                  "settings.modelServices.panel.deleteDeploymentButton",
-                                )}
-                              </Button>
+                              confirmDeleteId === dep.deploymentId ? (
+                                <>
+                                  <Button
+                                    variant="danger"
+                                    loading={
+                                      busyAction ===
+                                      `delete:${dep.deploymentId}`
+                                    }
+                                    disabled={busyAction !== null}
+                                    onClick={() => {
+                                      setConfirmDeleteId(null);
+                                      void handleDeploymentAction(
+                                        "delete",
+                                        dep.deploymentId,
+                                      );
+                                    }}
+                                  >
+                                    {t("settings.project.confirmArchiveButton")}
+                                  </Button>
+                                  <Button
+                                    variant="quiet"
+                                    disabled={busyAction !== null}
+                                    onClick={() => setConfirmDeleteId(null)}
+                                  >
+                                    {t("settings.project.cancelArchiveButton")}
+                                  </Button>
+                                </>
+                              ) : (
+                                <Button
+                                  variant="danger"
+                                  disabled={busyAction !== null}
+                                  onClick={() =>
+                                    setConfirmDeleteId(dep.deploymentId)
+                                  }
+                                >
+                                  {t(
+                                    "settings.modelServices.panel.deleteDeploymentButton",
+                                  )}
+                                </Button>
+                              )
                             ) : null}
                           </div>
                         </div>
@@ -738,6 +773,7 @@ export function ModelServicesPanel({
       </div>
 
       <OutboundServicesSection
+        projectId={projectId}
         models={modelsData}
         websearch={websearchQuery.data}
         externalServices={externalServicesQuery.data}

@@ -12,9 +12,13 @@ import {
   parseRoute,
   type Route,
 } from "../api/router.js";
+import { fetchNotificationSettings } from "../api/workspaceInteractions.js";
 import type { CommandReceiptView } from "../commands/submitCommand.js";
 import { Empty } from "../components/Empty.js";
-import { useNotificationPreferences } from "../conversation/notificationPreferences.js";
+import {
+  publishNotificationPreferences,
+  useNotificationPreferences,
+} from "../conversation/notificationPreferences.js";
 import { useAttentionNotifications } from "../conversation/useAttentionNotifications.js";
 import { useI18n } from "../i18n/I18nProvider.js";
 import { BootstrapPage } from "../pages/bootstrap/BootstrapPage.js";
@@ -89,6 +93,17 @@ function StudioGlobalOverlays({
   const latestActionRequired = attentionRows.find(
     (row) => row.severity === "ActionRequired",
   )?.summaryRef;
+  useEffect(() => {
+    if (!token) return;
+    const controller = new AbortController();
+    void fetchNotificationSettings(token, controller.signal)
+      .then((dto) => {
+        if (dto !== null) publishNotificationPreferences(dto);
+      })
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [token]);
+
   const notificationPrefs = useNotificationPreferences();
   useAttentionNotifications({
     pendingCount:

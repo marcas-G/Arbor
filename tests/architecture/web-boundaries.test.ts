@@ -105,12 +105,17 @@ describe("-web-boundaries", () => {
       "/api/v1/settings/dreaming-policy",
       "/api/v1/settings/models",
       "/api/v1/settings/search",
+      "/api/v1/settings/git-credentials",
       "/api/v1/settings/external-services",
       "/api/v1/settings/notifications",
+      "/api/v1/settings/notifications/test",
       "/api/v1/settings/finops",
       "/api/v1/settings/mcp",
+      "/api/v1/settings/mcp/import",
+      "/api/v1/settings/skills",
       "/api/v1/settings/plugins",
       "/api/v1/settings/hooks",
+      "/api/v1/settings/hooks/test",
       "/api/v1/settings/memory",
       "/api/v1/settings/migrate",
       "/api/v1/settings/routing",
@@ -138,6 +143,11 @@ describe("-web-boundaries", () => {
           literal.startsWith("/host-maintenance/") ||
           literal.startsWith("/api/v1/maintenance/") ||
           literal.startsWith("/api/v1/settings/models/") ||
+          literal.startsWith("/api/v1/settings/mcp/") ||
+          literal.startsWith("/api/v1/settings/skills/") ||
+          literal.startsWith("/api/v1/settings/plugins/") ||
+          literal.startsWith("/api/v1/settings/memory/") ||
+          literal.startsWith("/api/v1/settings/schedules/") ||
           literal.startsWith("/api/v1/blobs/") ||
           literal.startsWith("/api/v1/workspaces/") ||
           literal.startsWith("/api/v1/works/") ||
@@ -177,6 +187,7 @@ describe("-web-boundaries", () => {
   it("I3/EC-6: domain mutations go through POST /commands only — REST PUT/DELETE restricted to governed /api/v1/* clients", () => {
     const restApiClientsAllowedPutDelete = new Set([
       join(webRoot, "src", "api", "agentPreferences.ts"),
+      join(webRoot, "src", "api", "batch4Platform.ts"),
       join(webRoot, "src", "api", "hostConfig.ts"),
       join(webRoot, "src", "api", "mcpHooksTerminal.ts"),
       join(webRoot, "src", "api", "workspaceInteractions.ts"),

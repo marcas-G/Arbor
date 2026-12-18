@@ -158,6 +158,7 @@ const handleGetPermissionMode = async (
               WHERE project_id = ?`,
             [ws.project_id],
           );
+          const nowIso = new Date().toISOString();
           const grants = yield* sql.unsafe<{
             readonly permission_grant_id: string;
             readonly subject_kind: string | null;
@@ -171,8 +172,14 @@ const handleGetPermissionMode = async (
                FROM permission_grants
               WHERE project_id = ?
                 AND state = 'Active'
-                AND (target = ? OR (subject_kind = 'WorkspaceAgent' AND subject_ref = ?))`,
-            [ws.project_id, workspaceId, workspaceId],
+                AND (expires_at IS NULL OR expires_at > ?)
+                AND (
+                  target = ?
+                  OR target = ?
+                  OR target = '*'
+                  OR (subject_kind = 'WorkspaceAgent' AND subject_ref = ?)
+                )`,
+            [ws.project_id, nowIso, workspaceId, ws.project_id, workspaceId],
           );
           return { ws, projWs, modes, grants };
         }),
@@ -303,6 +310,7 @@ const handlePutPermissionMode = async (
   response: ServerResponse,
   workspaceId: string,
   config: Wave3TransportConfig,
+  actorPrincipal?: string,
 ): Promise<void> => {
   const bodyRes = await readJsonBodyResult(request, MAX_V1_BODY_BYTES);
   if (!bodyRes.ok) {
@@ -384,7 +392,7 @@ const handlePutPermissionMode = async (
         commandType: "SetWorkspacePermissionMode",
         commandId: `cmd_${newUuid7("v1-permission-mode", `${workspaceId}:${randomUUID()}`)}`,
         projectId: ws.project_id,
-        actor: LOCAL_PRINCIPAL,
+        actor: actorPrincipal ?? LOCAL_PRINCIPAL,
         issuedAt: new Date().toISOString(),
         payload: {
           workspaceId,
@@ -580,6 +588,7 @@ export const handleWave3V1Request = async (
   path: string,
   method: string,
   config: Wave3TransportConfig,
+  principal?: string,
 ): Promise<boolean> => {
   const m = method.toUpperCase();
   const modeMatch = PERMISSION_MODE_PATTERN.exec(path);
@@ -603,7 +612,13 @@ export const handleWave3V1Request = async (
     if (m === "GET") {
       await handleGetPermissionMode(response, workspaceId, config);
     } else {
-      await handlePutPermissionMode(request, response, workspaceId, config);
+      await handlePutPermissionMode(
+        request,
+        response,
+        workspaceId,
+        config,
+        principal,
+      );
     }
     return true;
   }

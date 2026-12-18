@@ -20,12 +20,28 @@ export interface McpServerConfigDto {
   readonly transport: McpTransportKind;
   readonly enabled: boolean;
   readonly url?: string;
+  readonly allowLocalhost?: boolean;
   readonly command?: string;
   readonly args?: ReadonlyArray<string>;
+  readonly cwd?: string;
   readonly envKeys?: ReadonlyArray<string>;
+  readonly env?: Readonly<Record<string, string>>;
+  readonly clearEnv?: boolean;
   readonly headersConfigured?: boolean;
+  readonly headerKeys?: ReadonlyArray<string>;
+  readonly headers?: Readonly<Record<string, string>>;
+  readonly clearHeaders?: boolean;
   readonly oauth?: McpOAuthConfigDto;
   readonly scope: "global" | "workspace";
+}
+
+export interface McpServerStatusDto {
+  readonly serverId: string;
+  readonly state: "connected" | "disabled" | "error" | "skipped";
+  readonly toolCount: number;
+  readonly error?: string;
+  readonly latencyMs?: number;
+  readonly lastCheckedAt: string;
 }
 
 export interface McpToolDescriptorDto {
@@ -42,6 +58,56 @@ export interface McpToolDescriptorDto {
 export interface McpServersResponseDto {
   readonly servers: ReadonlyArray<McpServerConfigDto>;
   readonly discoveredTools: ReadonlyArray<McpToolDescriptorDto>;
+  readonly serverStatuses?: ReadonlyArray<McpServerStatusDto>;
+}
+
+export type ManagedSkillScope = "global" | "workspace" | "plugin";
+
+export interface ManagedSkillSummaryDto {
+  readonly skillId: string;
+  readonly name: string;
+  readonly description: string;
+  readonly scope: ManagedSkillScope;
+  readonly enabled: boolean;
+  readonly editable: boolean;
+  readonly sourcePath: string;
+  readonly pluginId?: string;
+  readonly references: ReadonlyArray<string>;
+}
+
+export interface ManagedSkillDetailDto extends ManagedSkillSummaryDto {
+  readonly body: string;
+}
+
+export interface ManagedSkillsResponseDto {
+  readonly skills: ReadonlyArray<ManagedSkillSummaryDto>;
+  readonly workspaceRoot?: string;
+  readonly workspaceTrusted?: boolean;
+  readonly suppressedWorkspaceSkillCount?: number;
+}
+
+export interface UpsertSkillInputDto {
+  readonly skillId: string;
+  readonly name?: string;
+  readonly description?: string;
+  readonly body: string;
+  readonly scope?: "global" | "workspace";
+  readonly workspaceId?: string;
+  readonly enabled?: boolean;
+}
+
+export interface LifecycleHookTestResultDto {
+  readonly allowed: boolean;
+  readonly blockedByHookId?: string;
+  readonly feedbackToModel?: string;
+  readonly records: ReadonlyArray<{
+    readonly hookId: string;
+    readonly decision: "allow" | "block" | "warn";
+    readonly exitCode: number | null;
+    readonly stdout?: string;
+    readonly stderr?: string;
+    readonly feedbackToModel?: string;
+  }>;
 }
 
 export interface PluginBundleDto {

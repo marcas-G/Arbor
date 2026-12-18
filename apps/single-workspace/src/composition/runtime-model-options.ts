@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import type { ModelDecisionServiceOptions } from "@arbor/agent-runtime";
 import type { ProjectId, WorkspaceId } from "@arbor/domain";
@@ -14,6 +16,7 @@ import { resolveWorkspaceTreePath } from "../sandbox/workspace-isolation-materia
 import { makeAgentPreferencesStore } from "../settings/agent-preferences.js";
 import { makeExternalServiceSettings } from "../settings/external-service-settings.js";
 import { makeModelRoutingStore } from "../settings/model-routing.js";
+import { defaultArborConfigPath } from "../settings/provider-config.js";
 import { discoverProjectInstructionsFromRoot } from "../settings/workspace-customization-loader.js";
 import { makeWorkspaceSessionActionStore } from "../settings/workspace-session-actions.js";
 
@@ -42,18 +45,23 @@ export const makeWireModelNameResolver =
     const trimmed = modelRef.trim();
     if (trimmed.length === 0) return undefined;
     const { config, hostConfigDir, deploymentBinding } = input;
+    const liveBinding =
+      config.providerHotReload?.getActiveSelection?.()?.deploymentBinding ??
+      deploymentBinding;
     if (
-      deploymentBinding?.deployment.modelRef === trimmed &&
-      typeof deploymentBinding.deployment.wireModelName === "string" &&
-      deploymentBinding.deployment.wireModelName.trim().length > 0
+      liveBinding?.deployment.modelRef === trimmed &&
+      typeof liveBinding.deployment.wireModelName === "string" &&
+      liveBinding.deployment.wireModelName.trim().length > 0
     ) {
-      return deploymentBinding.deployment.wireModelName.trim();
+      return liveBinding.deployment.wireModelName.trim();
     }
     const settingsPath =
       config.explicitConfigPath ??
       (hostConfigDir !== undefined
-        ? join(hostConfigDir, "arbor.config.json")
-        : undefined);
+        ? existsSync(join(hostConfigDir, "config.json"))
+          ? join(hostConfigDir, "config.json")
+          : join(hostConfigDir, "arbor.config.json")
+        : defaultArborConfigPath(config.databaseFile));
     if (settingsPath !== undefined) {
       try {
         const deployments = makeExternalServiceSettings({
@@ -86,18 +94,45 @@ export const buildRuntimeModelDecisionLoaders = (input: {
 
   const loadProjectInstructions: RuntimeModelDecisionLoaders["loadProjectInstructions"] =
     (workspaceId) =>
-      Effect.map(resolveWorkspaceRootForId(workspaceId), (rootPath) =>
-        rootPath === undefined
-          ? []
-          : discoverProjectInstructionsFromRoot(rootPath, {
-              ...(config.trustedWorkspaceRoots !== undefined
-                ? { trustedWorkspaceRoots: config.trustedWorkspaceRoots }
-                : {}),
-              ...(config.trustRegistryPath !== undefined
-                ? { trustRegistryPath: config.trustRegistryPath }
-                : {}),
-            }),
-      );
+      Effect.map(resolveWorkspaceRootForId(workspaceId), (rootPath) => {
+        const docs =
+          rootPath === undefined
+            ? []
+            : [
+                ...discoverProjectInstructionsFromRoot(rootPath, {
+                  ...(config.trustedWorkspaceRoots !== undefined
+                    ? { trustedWorkspaceRoots: config.trustedWorkspaceRoots }
+                    : {}),
+                  ...(config.trustRegistryPath !== undefined
+                    ? { trustRegistryPath: config.trustRegistryPath }
+                    : {}),
+                }),
+              ];
+        if (hostConfigDir !== undefined) {
+          const globalMemoryPath = join(hostConfigDir, ".arbor", "MEMORY.md");
+          if (existsSync(globalMemoryPath)) {
+            try {
+              const content = readFileSync(globalMemoryPath, "utf8").trim();
+              if (content.length > 0) {
+                const sliced = content.slice(0, 16 * 1024);
+                docs.push({
+                  identity: `global-memory:${globalMemoryPath}`,
+                  relativePath: ".arbor/MEMORY.md (global)",
+                  sourceKind: "MemoryMd",
+                  content: sliced,
+                  sha256: createHash("sha256")
+                    .update(sliced, "utf8")
+                    .digest("hex"),
+                  truncated: content.length > 16 * 1024,
+                });
+              }
+            } catch {
+              // ignore unreadable host memory
+            }
+          }
+        }
+        return docs;
+      });
 
   const loadWorkspaceEnvironmentContext: RuntimeModelDecisionLoaders["loadWorkspaceEnvironmentContext"] =
     (workspaceId) =>

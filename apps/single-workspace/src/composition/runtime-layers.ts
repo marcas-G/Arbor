@@ -347,6 +347,7 @@ export const assembleDaemonAndTransportLayers = (params: {
     executableInvocation: executableInvocation as never,
     toolCatalog: toolCatalog as never,
     blobStore: blobStore as never,
+    skills: skills as never,
     finOpsBudgetRead: finOpsBudgetRead as never,
     infra: infra as never,
     repos: repos as never,

@@ -1,5 +1,6 @@
 import type { SettingsMessages } from "../../types.js";
 import { modelServicesZhCN } from "./modelServices.js";
+import { settingsExtZhCN } from "./settingsExt.js";
 
 export const settingsZhCN: SettingsMessages = {
   eyebrow: "项目配置",
@@ -134,7 +135,7 @@ export const settingsZhCN: SettingsMessages = {
     mcpRemovedNotice: "已移除 MCP 服务「{id}」。",
     pluginsHeading: "本地插件包 ({count})",
     pluginsEmptyHint:
-      "将 arbor-plugin.json 放入 .arbor/plugins/ 或 ~/.arbor/plugins/ 即可自动加载。",
+      "将 arbor-plugin.json 放入 .arbor/plugins/、~/.arbor/plugins/ 或 ~/.config/arbor/plugins/ 即可自动加载。",
     pluginMetaLine: "技能 {skills} · 代理 {agents} · 钩子 {hooks} · MCP {mcp}",
     hooksHeading: "生命周期拦截钩子 ({count})",
     hookMatcherPlaceholder: "如 shell 或 *",
@@ -181,4 +182,5 @@ export const settingsZhCN: SettingsMessages = {
     },
   },
   modelServices: modelServicesZhCN,
+  ext: settingsExtZhCN,
 };

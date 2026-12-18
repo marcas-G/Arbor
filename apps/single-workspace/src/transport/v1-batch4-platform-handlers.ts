@@ -9,6 +9,7 @@ import {
   handleOllamaRoute,
   handleRoutingRoute,
   handleScheduleItemRoute,
+  handleScheduleRunNowRoute,
   handleSchedulesRoute,
 } from "./v1-batch4-settings-handlers.js";
 import {
@@ -55,7 +56,8 @@ const BATCH4_PATHS = new Set([
 
 export const isBatch4PlatformRoute = (path: string): boolean =>
   BATCH4_PATHS.has(path) ||
-  /^\/api\/v1\/settings\/(?:memory|schedules)\/[^/]+$/u.test(path);
+  /^\/api\/v1\/settings\/(?:memory|schedules)\/[^/]+$/u.test(path) ||
+  /^\/api\/v1\/settings\/schedules\/[^/]+\/run$/u.test(path);
 
 export const handleBatch4PlatformRoute = async (
   request: IncomingMessage,
@@ -101,6 +103,8 @@ export const handleBatch4PlatformRoute = async (
       method,
       hostDir,
       memoryItemMatch[1] ?? "",
+      parsedUrl,
+      config,
     );
   }
   if (path === "/host-config/memory" || path === "/api/v1/settings/memory") {
@@ -108,7 +112,14 @@ export const handleBatch4PlatformRoute = async (
       sendMethodNotAllowed(response, ["GET", "POST"]);
       return true;
     }
-    return handleMemoryRoute(request, response, method, hostDir);
+    return handleMemoryRoute(
+      request,
+      response,
+      method,
+      hostDir,
+      parsedUrl,
+      config,
+    );
   }
   if (path === "/host-config/migrate" || path === "/api/v1/settings/migrate") {
     if (method !== "POST") {
@@ -140,6 +151,20 @@ export const handleBatch4PlatformRoute = async (
       return true;
     }
     return handleOllamaRoute(response, hostDir);
+  }
+  const scheduleRunMatch =
+    /^\/api\/v1\/settings\/schedules\/([^/]+)\/run$/u.exec(path);
+  if (scheduleRunMatch !== null) {
+    if (method !== "POST") {
+      sendMethodNotAllowed(response, ["POST"]);
+      return true;
+    }
+    return handleScheduleRunNowRoute(
+      response,
+      hostDir,
+      scheduleRunMatch[1] ?? "",
+      config,
+    );
   }
   const scheduleItemMatch = /^\/api\/v1\/settings\/schedules\/([^/]+)$/u.exec(
     path,

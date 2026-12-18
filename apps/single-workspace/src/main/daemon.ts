@@ -1,3 +1,4 @@
+import { dirname } from "node:path";
 import { CommandGateway } from "@arbor/application";
 import { Principal, parse, WorkspaceId } from "@arbor/domain";
 import { startupRecovery } from "@arbor/execution-runtime";
@@ -27,6 +28,11 @@ import {
   type ProductionDaemonServices,
   TransportBoundary,
 } from "../production.js";
+import {
+  startCronScheduleRunner,
+  startNotificationWebhookDispatcher,
+} from "../runtime/daemon-automation-runners.js";
+import { LifecycleHooksRuntimeService } from "../runtime/lifecycle-hooks-runtime.js";
 import { McpToolBridgeService } from "../runtime/mcp-tool-bridge.js";
 import { RuntimeIdentity } from "../runtime/runtime-info.js";
 import {
@@ -250,6 +256,9 @@ export const runProductionDaemon = (
       );
       const mcpToolBridgeOpt =
         yield* Effect.serviceOption(McpToolBridgeService);
+      const lifecycleHooksRuntimeOpt = yield* Effect.serviceOption(
+        LifecycleHooksRuntimeService,
+      );
       const healthOpt = yield* Effect.serviceOption(HealthPort);
       const healthProbeOpt = yield* Effect.serviceOption(
         PersistenceHealthProbe,
@@ -275,6 +284,12 @@ export const runProductionDaemon = (
       const databaseFile =
         config.databaseFile ?? resolvedRuntimePaths.databaseFile;
       const blobRoot = config.blobRoot ?? resolvedRuntimePaths.blobRoot;
+      const isTestEnv =
+        process.env.VITEST !== undefined || process.env.NODE_ENV === "test";
+      const defaultReleaseManifestUrl = isTestEnv
+        ? undefined
+        : (process.env.ARBOR_RELEASE_MANIFEST_URL ??
+          "https://api.github.com/repos/marcas-G/Arbor/releases/latest");
       const maintenance = makeMaintenanceService({
         databaseFile,
         ...(blobRoot !== undefined ? { blobRoot } : {}),
@@ -282,6 +297,14 @@ export const runProductionDaemon = (
         tx,
         ...(config.projectDirectories !== undefined
           ? { projectDirectories: config.projectDirectories }
+          : {}),
+        ...(runtimeInfo.buildId !== null
+          ? { commitSha: runtimeInfo.buildId }
+          : {}),
+        sandboxQualification:
+          config.processExecutionMode ?? "NativeOsSupportedOnly",
+        ...(defaultReleaseManifestUrl !== undefined
+          ? { releaseManifestUrl: defaultReleaseManifestUrl }
           : {}),
       });
       const handle = yield* Effect.promise(() =>
@@ -331,6 +354,9 @@ export const runProductionDaemon = (
           ...(Option.isSome(mcpToolBridgeOpt)
             ? { mcpToolBridge: mcpToolBridgeOpt.value }
             : {}),
+          ...(Option.isSome(lifecycleHooksRuntimeOpt)
+            ? { lifecycleHooksRuntime: lifecycleHooksRuntimeOpt.value }
+            : {}),
           maintenance,
           sql,
           projectDirectory,
@@ -369,6 +395,31 @@ export const runProductionDaemon = (
         "web-transport.bind.after",
       );
       yield* Effect.addFinalizer(() => Effect.promise(handle.close));
+      const hostConfigDirForRunners = dirname(settingsConfigPath);
+      const dataDirForWebhooks = dirname(databaseFile);
+      const cronRunner = startCronScheduleRunner({
+        hostConfigDir: hostConfigDirForRunners,
+        sql,
+        http: boundary.http,
+        principal: String(principal),
+        onDispatched: async () => {
+          await Effect.runPromise(
+            Effect.provide(deployment.daemon.pollConsumers, daemonContext),
+          ).catch(() => undefined);
+          await handle.pollNow().catch(() => undefined);
+        },
+      });
+      const webhookDispatcher = startNotificationWebhookDispatcher({
+        dataDir: dataDirForWebhooks,
+        sql,
+        http: boundary.http,
+      });
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => {
+          cronRunner.stop();
+          webhookDispatcher.stop();
+        }),
+      );
     }
     let lastBroadcastWatermark: number | undefined;
     let lastBroadcastConversationAt: string | undefined;

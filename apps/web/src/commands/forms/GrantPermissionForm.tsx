@@ -183,7 +183,10 @@ export function GrantPermissionForm({
           disabled={isLocked}
           value={subjectKind}
           onChange={(next) => {
-            setValue("subjectKind", next as GrantValues["subjectKind"]);
+            const nextKind = next as GrantValues["subjectKind"];
+            setValue("subjectKind", nextKind);
+            setValue("subjectRef", nextKind === "HumanPrincipal" ? actor : "");
+            clearErrors("subjectRef");
           }}
           options={[
             { value: "HumanPrincipal", label: t("governance.forms.grantUser") },

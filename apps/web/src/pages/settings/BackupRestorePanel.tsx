@@ -86,6 +86,9 @@ export function BackupRestorePanel() {
     try {
       await navigator.clipboard.writeText(command);
       setCopiedId(key);
+      window.setTimeout(() => {
+        setCopiedId((prev) => (prev === key ? null : prev));
+      }, 2000);
     } catch {
       setCopiedId(`err:${key}`);
     }
@@ -94,6 +97,8 @@ export function BackupRestorePanel() {
   const handleCreateBackup = async (): Promise<void> => {
     setCreating(true);
     setActionError(null);
+    setRestoredBlobsCount(null);
+    setScanCleanBanner(false);
     try {
       const result = await createHostBackupNow({
         token: session.token,
@@ -115,6 +120,8 @@ export function BackupRestorePanel() {
   const handleScanBlobs = async (): Promise<void> => {
     setScanningBlobs(true);
     setActionError(null);
+    setCreatedSnapshot(null);
+    setRestoredBlobsCount(null);
     setScanCleanBanner(false);
     try {
       const result = await scanHostMissingBlobs(backups, {
@@ -138,6 +145,7 @@ export function BackupRestorePanel() {
     }
     setRestoringBlobs(true);
     setActionError(null);
+    setCreatedSnapshot(null);
     try {
       const hashes = missingBlobs.map((entry) => entry.blobHash);
       const result = await restoreMissingHostBlobs(effectiveBackupId, hashes, {
@@ -149,7 +157,9 @@ export function BackupRestorePanel() {
         return;
       }
       setRestoredBlobsCount(result.dto.restoredCount);
-      setScannedMissingBlobs(null);
+      if (result.dto.restoredCount > 0) {
+        setScannedMissingBlobs(null);
+      }
       setScanCleanBanner(false);
       await queryClient.invalidateQueries({
         queryKey: ["host-maintenance", "backups"],
@@ -336,9 +346,11 @@ export function BackupRestorePanel() {
           </section>
         ) : null}
 
-        {backupsQuery.isPending ? (
+        {session.token === null ? (
+          <Empty>{t("settings.permissions.disconnected")}</Empty>
+        ) : backupsQuery.isPending ? (
           <Empty>{t("devtoolsOps.backup.loadingBackups")}</Empty>
-        ) : !endpointMounted ? (
+        ) : outcome?.ok === false ? null : !endpointMounted ? (
           <p className="m-0 text-small text-muted-foreground">
             {t("devtoolsOps.backup.endpointNotMounted")}
           </p>

@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { dirname, join } from "node:path";
 import type {
   WorkspaceContextMention,
   WorkspaceMentionsResponse,
@@ -26,6 +27,7 @@ import {
 import {
   handleClarificationsRoute,
   handleNotificationSettingsRoute,
+  handleNotificationWebhookTestRoute,
   handlePermissionModeRoute,
   handleSessionActionRoute,
 } from "./v1-workspace-session-clarification-handlers.js";
@@ -47,6 +49,7 @@ export const isWorkspaceInteractionRoute = (path: string): boolean =>
   path === "/host-workspace/clarifications/dismiss" ||
   path === "/host-config/notifications" ||
   path === "/api/v1/settings/notifications" ||
+  path === "/api/v1/settings/notifications/test" ||
   /^\/api\/v1\/workspaces\/[^/]+\/(?:mentions|customizations|resolve-mentions|session-action|clarifications(?:\/(?:[^/]+\/)?(?:answer|dismiss))?)$/u.test(
     path,
   );
@@ -119,6 +122,12 @@ const handleCustomizationsRoute = async (
   }
   const trustRegistryPath =
     config.trustedProjectDirectories?.registryPath ?? config.trustRegistryPath;
+  const hostConfigDir =
+    config.modelSetup?.configPath !== undefined
+      ? dirname(config.modelSetup.configPath)
+      : config.databaseFile !== undefined
+        ? dirname(config.databaseFile)
+        : join(process.cwd(), ".arbor");
   sendJson(response, 200, {
     ok: true,
     status: 200,
@@ -126,6 +135,7 @@ const handleCustomizationsRoute = async (
       workspaceId,
       root,
       trustRegistryPath !== undefined ? { trustRegistryPath } : undefined,
+      hostConfigDir,
     ),
   });
   return true;
@@ -207,6 +217,13 @@ export const handleWorkspaceInteractionRoute = async (
   const parsedUrl = new URL(request.url ?? path, "http://127.0.0.1");
   const dataDir = dataDirOf(config);
 
+  if (path === "/api/v1/settings/notifications/test") {
+    if (method !== "POST") {
+      sendMethodNotAllowed(response, ["POST"]);
+      return true;
+    }
+    return handleNotificationWebhookTestRoute(request, response, dataDir);
+  }
   if (
     path === "/host-config/notifications" ||
     path === "/api/v1/settings/notifications"
