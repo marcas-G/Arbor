@@ -1,5 +1,6 @@
 import type {
   AttentionRow,
+  ClarificationRequestDto,
   InlineToolEventSummary,
   ToolProposalDetails,
   TranscriptRes,
@@ -13,19 +14,16 @@ import {
   ResolveControlApprovalForm,
 } from "../../commands/forms/ResolveControlApprovalForm.js";
 import { ResolveExecutableApprovalForm } from "../../commands/forms/ResolveExecutableApprovalForm.js";
-import { RetryVerificationForm } from "../../commands/forms/RetryVerificationForm.js";
 import type { CommandReceiptView } from "../../commands/submitCommand.js";
-import {
-  AttentionDiagnosticDetails,
-  DismissBlockerButton,
-  isWorkEpisodeBlockedRow,
-} from "../../components/AttentionBlockerActions.js";
+import { ClearExpiredExecutableApprovalButton } from "../../components/AttentionQuickButtons.js";
+import { AttentionResolutionActions } from "../../components/AttentionResolutionActions.js";
 import { Badge } from "../../components/Badge.js";
 import { Button } from "../../components/Button.js";
 import { Empty } from "../../components/Empty.js";
 import { MarkdownContent } from "../../components/MarkdownContent.js";
 import { MonoText } from "../../components/MonoText.js";
 import { TechnicalIdChip } from "../../components/TechnicalIdChip.js";
+import { ClarificationCard } from "../../conversation/ClarificationCard.js";
 import { extractTransparentApprovalDetails } from "../../conversation/inline-approval-details.js";
 import { resolveProposalDetailsFromTool } from "../../conversation/ToolCallDetailView.js";
 import {
@@ -36,11 +34,7 @@ import {
 } from "../../i18n/enumMaps.js";
 import { useI18n } from "../../i18n/I18nProvider.js";
 import type { TranslateFn } from "../../i18n/types.js";
-import {
-  deriveAttentionSelfHealingScenario,
-  SelfHealingBlockCard,
-  type SelfHealingWorkBinding,
-} from "../../problems/SelfHealingBlockCard.js";
+import type { SelfHealingWorkBinding } from "../../problems/SelfHealingBlockCard.js";
 import type {
   ControlApprovalTarget,
   ExecutableApprovalTarget,
@@ -105,12 +99,21 @@ export type AttentionActionItem = {
   readonly row: AttentionRow;
 };
 
+export type ClarificationItem = {
+  readonly type: "clarification";
+  readonly id: string;
+  readonly workspaceId: string;
+  readonly workspaceName: string;
+  readonly request: ClarificationRequestDto;
+};
+
 export type QueueItem =
   | DecisionItem
   | AcceptanceItem
   | ControlApprovalItem
   | ExecutableApprovalItem
-  | AttentionActionItem;
+  | AttentionActionItem
+  | ClarificationItem;
 
 export type ApprovedExecutableApprovalReceipt = {
   readonly approvalId: string;
@@ -277,11 +280,6 @@ export function QueueDetail({
           t,
         )
       : null;
-  const attentionSelfHealScenario =
-    item.type === "attention-action"
-      ? deriveAttentionSelfHealingScenario(item.row)
-      : null;
-
   return (
     <div className={styles.detailContent}>
       {embedded ? null : (
@@ -292,7 +290,9 @@ export function QueueDetail({
                 ? "leaf"
                 : item.type === "attention-action"
                   ? "danger"
-                  : "attention"
+                  : item.type === "clarification"
+                    ? "sky"
+                    : "attention"
             }
           >
             {item.type === "decision"
@@ -303,7 +303,9 @@ export function QueueDetail({
                   ? t("views.queuePage.detailBadgeExecutableApproval")
                   : item.type === "attention-action"
                     ? t("views.queuePage.detailBadgeAttentionAction")
-                    : t("views.queuePage.detailBadgeAcceptance")}
+                    : item.type === "clarification"
+                      ? t("views.queuePage.detailBadgeClarification")
+                      : t("views.queuePage.detailBadgeAcceptance")}
           </Badge>
           <span className={styles.detailWorkspace}>{item.workspaceName}</span>
         </div>
@@ -522,9 +524,20 @@ export function QueueDetail({
             </pre>
           </section>
           {Date.parse(item.target.expiresAt) <= Date.now() ? (
-            <p className={styles.expiredApproval} role="status">
-              {t("views.queuePage.expiredNotice")}
-            </p>
+            <div className="flex flex-col gap-2">
+              <p className={styles.expiredApproval} role="status">
+                {t("views.queuePage.expiredNotice")}
+              </p>
+              <ClearExpiredExecutableApprovalButton
+                actor={actor}
+                projectId={projectId}
+                approvalId={item.target.approvalId}
+                expectedRevision={item.target.revision}
+                token={token}
+                onSubmitted={onSubmitted}
+                onAbandonRefetch={onAbandonRefetch}
+              />
+            </div>
           ) : (
             <ResolveExecutableApprovalForm
               actor={actor}
@@ -614,42 +627,30 @@ export function QueueDetail({
               </div>
             )}
           </dl>
-          {isWorkEpisodeBlockedRow(item.row) ? (
-            <div className="flex flex-col gap-2">
-              <AttentionDiagnosticDetails row={item.row} />
-              <DismissBlockerButton
-                row={item.row}
-                token={token}
-                onDismissed={() => onAbandonRefetch?.()}
-              />
-            </div>
-          ) : null}
-          {attentionSelfHealScenario === null ? null : (
-            <SelfHealingBlockCard
-              scenario={attentionSelfHealScenario}
-              projectId={projectId}
-              workspaceId={item.workspaceId}
-              rootWorkspaceId={rootWorkspaceId}
-              workBinding={workBinding}
-              showFailureBadge={false}
-            />
-          )}
-          {item.row.source === "VerifierOrphan" &&
-          item.row.availableActions?.includes("RetryVerification") === true &&
-          item.row.workId !== undefined &&
-          item.row.verificationId !== undefined &&
-          item.row.targetWorkRevision !== undefined ? (
-            <RetryVerificationForm
-              actor={actor}
-              projectId={projectId}
-              workId={item.row.workId}
-              verificationId={item.row.verificationId}
-              expectedWorkRevision={item.row.targetWorkRevision}
-              token={token}
-              onSubmitted={onSubmitted}
-              onAbandonRefetch={onAbandonRefetch}
-            />
-          ) : null}
+          <AttentionResolutionActions
+            embedded={embedded}
+            projectId={projectId}
+            row={item.row}
+            actor={actor}
+            token={token}
+            rootWorkspaceId={rootWorkspaceId}
+            workBinding={workBinding}
+            onSubmitted={onSubmitted}
+            onResolved={() => onAbandonRefetch?.()}
+          />
+        </>
+      ) : item.type === "clarification" ? (
+        <>
+          <h2>{t("studio.clarificationTitle")}</h2>
+          <ClarificationCard
+            embedded
+            request={item.request}
+            projectId={projectId}
+            actor={actor}
+            token={token}
+            onAnswered={() => onAbandonRefetch?.()}
+            onDismissed={() => onAbandonRefetch?.()}
+          />
         </>
       ) : (
         <>
@@ -705,7 +706,7 @@ export function QueueDetail({
         >
           {item.type === "acceptance"
             ? t("views.queuePage.openWorkVerification")
-            : item.type === "attention-action"
+            : item.type === "attention-action" || item.type === "clarification"
               ? t("views.queuePage.openWorkspace")
               : item.type === "executable-approval"
                 ? t("views.queuePage.openWorkspacePolicy")

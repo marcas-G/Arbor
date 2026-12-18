@@ -33,6 +33,7 @@ import { StudioWorkspacePane } from "../../studio/StudioWorkspacePane.js";
 import {
   BOILERPLATE_ACTIVATION_SUMMARY,
   ChildWorkspaceActivationBar,
+  InlineWorkspaceActivateButton,
 } from "../../studio/WorkspaceActivationActionBar.js";
 import { writeLastProjectId } from "../bootstrap/lastProjectPreference.js";
 import { presentResponsibilityTree } from "../tree/treePresentation.js";
@@ -111,7 +112,7 @@ export function RootWorkbenchPage({
   const attentionRows = Array.isArray(attention.data?.rows)
     ? attention.data.rows
     : [];
-  const pendingActivationRow = attentionRows.find(
+  const pendingActivationRows = attentionRows.filter(
     (row) => row.source === "WorkspaceResourceActivationPending",
   );
   const treeNodes = Array.isArray(projectTree.data?.nodes)
@@ -387,35 +388,22 @@ export function RootWorkbenchPage({
   );
 
   const showStandaloneHeader = !studio.hasProvider;
-  const pendingTargetNode =
-    pendingActivationRow === undefined
-      ? undefined
-      : treeNodes.find(
-          (n) => n.workspaceId === pendingActivationRow.targetWorkspaceId,
-        );
-  const isChildPendingActivation =
-    pendingActivationRow !== undefined &&
-    pendingTargetNode !== undefined &&
-    pendingTargetNode.parentWorkspaceId != null;
-  const activationActionRequiredCount = attentionRows.filter(
-    (row) =>
-      row.source === "WorkspaceResourceActivationPending" &&
-      row.severity === "ActionRequired",
+  const hasPendingActivation = pendingActivationRows.length > 0;
+  const activationActionRequiredCount = pendingActivationRows.filter(
+    (row) => row.severity === "ActionRequired",
   ).length;
-  const activationAttentionCount = attentionRows.filter(
-    (row) =>
-      row.source === "WorkspaceResourceActivationPending" &&
-      row.severity === "Attention",
+  const activationAttentionCount = pendingActivationRows.filter(
+    (row) => row.severity === "Attention",
   ).length;
   const stripActionRequired = Math.max(
     0,
     (projectOverview?.actionRequired ?? 0) -
-      (pendingActivationRow !== undefined ? activationActionRequiredCount : 0),
+      (hasPendingActivation ? activationActionRequiredCount : 0),
   );
   const stripAttention = Math.max(
     0,
     (projectOverview?.attention ?? 0) -
-      (pendingActivationRow !== undefined ? activationAttentionCount : 0),
+      (hasPendingActivation ? activationAttentionCount : 0),
   );
   const showStudioAlertStrip =
     studio.hasProvider &&
@@ -579,67 +567,83 @@ export function RootWorkbenchPage({
             }}
           />
         </section>
-      ) : pendingActivationRow !== undefined &&
-        effectiveStudioMode !== "inbox" ? (
-        isChildPendingActivation && pendingTargetNode !== undefined ? (
-          <ChildWorkspaceActivationBar
-            workspaceId={pendingActivationRow.targetWorkspaceId}
-            workspaceName={pendingTargetNode.name}
-            onRefresh={() => {
-              void attention.refetch();
-              void projectTree.refetch();
-            }}
-          />
-        ) : (
-          <section
-            className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-0 border-b border-solid border-border/65 bg-surface-subtle/75 px-ui-4 py-1 text-caption"
-            aria-label={t("views.attentionPage.title")}
-          >
-            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-0.5">
-              <p
-                className="m-0 text-caption text-muted-foreground"
-                role="status"
-              >
-                {t("views.attentionPage.activationPendingBanner")}
-              </p>
-              {pendingActivationRow.summaryRef !==
-              BOILERPLATE_ACTIVATION_SUMMARY ? (
-                <details className="text-caption text-subtle">
-                  <summary className="cursor-pointer select-none hover:text-muted-foreground">
-                    {t("studio.responseDetailsToggle")}
-                  </summary>
-                  <span className="mt-0.5 block font-mono text-caption text-muted-foreground">
-                    {pendingActivationRow.summaryRef}
-                  </span>
-                </details>
-              ) : (
-                <span className="sr-only">
-                  {pendingActivationRow.summaryRef}
-                </span>
-              )}
-            </div>
-            <div className="flex shrink-0 items-center gap-1.5">
-              <Button
-                variant="quiet"
-                className="min-h-6 h-6 px-2 py-0 text-caption"
-                onClick={() => {
-                  navigate({ name: "attention", projectId: route.projectId });
-                }}
-              >
-                {t("views.workbench.openAttention")}
-              </Button>
-              <Button
-                variant="quiet"
-                className="min-h-6 h-6 px-2 py-0 text-caption"
-                onClick={() => {
+      ) : hasPendingActivation && effectiveStudioMode !== "inbox" ? (
+        pendingActivationRows.map((row) => {
+          const targetNode = treeNodes.find(
+            (n) => n.workspaceId === row.targetWorkspaceId,
+          );
+          if (
+            targetNode !== undefined &&
+            targetNode.parentWorkspaceId != null
+          ) {
+            return (
+              <ChildWorkspaceActivationBar
+                key={row.dedupKey}
+                workspaceId={row.targetWorkspaceId}
+                workspaceName={targetNode.name}
+                onRefresh={() => {
                   void attention.refetch();
+                  void projectTree.refetch();
                 }}
-              >
-                {t("views.workbench.refreshStatus")}
-              </Button>
-            </div>
-          </section>
-        )
+              />
+            );
+          }
+          return (
+            <section
+              key={row.dedupKey}
+              className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-0 border-b border-solid border-border/65 bg-surface-subtle/75 px-ui-4 py-1 text-caption"
+              aria-label={t("views.attentionPage.title")}
+            >
+              <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-0.5">
+                <p
+                  className="m-0 text-caption text-muted-foreground"
+                  role="status"
+                >
+                  {t("views.attentionPage.activationPendingBanner")}
+                </p>
+                {row.summaryRef !== BOILERPLATE_ACTIVATION_SUMMARY ? (
+                  <details className="text-caption text-subtle">
+                    <summary className="cursor-pointer select-none hover:text-muted-foreground">
+                      {t("studio.responseDetailsToggle")}
+                    </summary>
+                    <span className="mt-0.5 block font-mono text-caption text-muted-foreground">
+                      {row.summaryRef}
+                    </span>
+                  </details>
+                ) : (
+                  <span className="sr-only">{row.summaryRef}</span>
+                )}
+              </div>
+              <div className="flex shrink-0 items-center gap-1.5">
+                <InlineWorkspaceActivateButton
+                  workspaceId={row.targetWorkspaceId}
+                  onActivated={() => {
+                    void attention.refetch();
+                    void projectTree.refetch();
+                  }}
+                />
+                <Button
+                  variant="quiet"
+                  className="min-h-6 h-6 px-2 py-0 text-caption"
+                  onClick={() => {
+                    navigate({ name: "attention", projectId: route.projectId });
+                  }}
+                >
+                  {t("views.workbench.openAttention")}
+                </Button>
+                <Button
+                  variant="quiet"
+                  className="min-h-6 h-6 px-2 py-0 text-caption"
+                  onClick={() => {
+                    void attention.refetch();
+                  }}
+                >
+                  {t("views.workbench.refreshStatus")}
+                </Button>
+              </div>
+            </section>
+          );
+        })
       ) : null}
 
       {effectiveStudioMode === "split" ? (

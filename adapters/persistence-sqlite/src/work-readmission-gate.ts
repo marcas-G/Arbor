@@ -1,4 +1,5 @@
 import {
+  type ReadmissionGateStoreError,
   type ReadmissionTargetMismatch,
   SandboxProviderUnavailableStore,
   TransactionScope,
@@ -73,6 +74,40 @@ export const WorkReadmissionGateStoreLive: Layer.Layer<
           }
 
           const makeIntegrity = makeIntegrityFactory(input);
+          const clearRows = yield* run(
+            sql.unsafe<{
+              readonly settled_at: string;
+              readonly result_json: string | null;
+            }>(
+              `SELECT settled_at, result_json
+                 FROM commands
+                WHERE project_id = ?
+                  AND resolution = 'Committed'
+                  AND result_json LIKE '%ReadmissionHoldCleared%'`,
+              [input.projectId],
+            ),
+          );
+          let lastClearedAt: string | null = null;
+          for (const row of clearRows) {
+            if (row.result_json === null) continue;
+            try {
+              const parsed = JSON.parse(row.result_json) as Record<
+                string,
+                unknown
+              >;
+              if (
+                parsed.state === "ReadmissionHoldCleared" &&
+                parsed.workId === input.workId &&
+                parsed.workspaceId === input.workspaceId &&
+                Number(parsed.workRevision) === input.workRevision &&
+                (lastClearedAt === null || row.settled_at > lastClearedAt)
+              ) {
+                lastClearedAt = row.settled_at;
+              }
+            } catch {
+              // Ignore unparseable command results from unrelated commands.
+            }
+          }
           const executions = yield* run(
             sql.unsafe<ExecutionRow>(
               `SELECT e.execution_id, e.project_id, e.binding_kind,
@@ -104,6 +139,7 @@ export const WorkReadmissionGateStoreLive: Layer.Layer<
             input,
             executionsById,
             makeIntegrity,
+            lastClearedAt,
           );
           if (Option.isSome(sandboxBlocked)) {
             return sandboxBlocked;
@@ -115,6 +151,7 @@ export const WorkReadmissionGateStoreLive: Layer.Layer<
             input,
             executions,
             makeIntegrity,
+            lastClearedAt,
           );
           if (Option.isSome(terminalBlocked)) {
             return terminalBlocked;
@@ -127,8 +164,16 @@ export const WorkReadmissionGateStoreLive: Layer.Layer<
             executions,
             executionsById,
             makeIntegrity,
+            lastClearedAt,
           );
         });
+
+    const clearHold: NonNullable<
+      WorkReadmissionGateStore["Service"]["clearHold"]
+    > = () =>
+      Effect.gen(function* () {
+        yield* TransactionScope;
+      }) as Effect.Effect<void, ReadmissionGateStoreError, TransactionScope>;
 
     const hasDecisionBlockingSource: NonNullable<
       WorkReadmissionGateStore["Service"]["hasDecisionBlockingSource"]
@@ -140,6 +185,7 @@ export const WorkReadmissionGateStoreLive: Layer.Layer<
 
     return WorkReadmissionGateStore.of({
       hasBlockingSource,
+      clearHold,
       hasDecisionBlockingSource,
     });
   }),

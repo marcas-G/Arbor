@@ -522,10 +522,11 @@ describe("W-08 Governance Queue（待处理）", () => {
       ),
     );
     expect(
-      screen.getByText("此工具动作审批已过期，不能再批准或拒绝。"),
+      screen.getByText("此工具动作审批已过期，无法继续批准，可直接清除。"),
     ).toBeTruthy();
     expect(screen.queryByRole("button", { name: "批准并继续" })).toBeNull();
     expect(screen.queryByRole("button", { name: "直接拒绝" })).toBeNull();
+    expect(screen.getByRole("button", { name: "清除已过期审批" })).toBeTruthy();
   });
 
   it("submits an Executable rejection with its optional reason", async () => {

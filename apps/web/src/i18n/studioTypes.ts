@@ -160,6 +160,10 @@ export interface StudioMessages {
   readonly clarificationOtherPlaceholder: string;
   readonly clarificationSubmitting: string;
   readonly clarificationSubmit: string;
+  readonly clarificationDismiss: string;
+  readonly clarificationDismissing: string;
+  readonly clarificationDismissFailed: string;
+  readonly clarificationFollowUpPrefix: string;
   readonly toolActivityCalls: string;
   readonly toolActivitySingleCall: string;
   readonly toolActivityRunningCall: string;
@@ -185,6 +189,8 @@ export interface StudioMessages {
   readonly cmdNoResults: string;
   readonly responseRetry: string;
   readonly responseRetrying: string;
+  readonly responseCancel: string;
+  readonly responseCancelling: string;
   readonly responseDetailsToggle: string;
   readonly responseOpenModelSettings: string;
   readonly responseDiagModel: string;

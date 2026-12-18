@@ -74,7 +74,9 @@ export const permissionsSelfHealEn: PermissionsSelfHealMessages = {
     secretMaskedNote:
       "Detected secrets are masked automatically; commands and paths are shown as-is.",
     expiredNotice:
-      "This approval request has expired and can no longer be approved or rejected.",
+      "This approval request has expired and can no longer be approved. Clear it to remove it from your inbox.",
+    clearExpiredButton: "Clear Expired Approval",
+    clearingExpired: "Clearing…",
     approveOnce: "Approve Once",
     alwaysAllowWorkspace: "Always Allow in Workspace",
     rejectWithFeedback: "Revise / Reject",
@@ -133,12 +135,16 @@ export const permissionsSelfHealEn: PermissionsSelfHealMessages = {
         "Qualified sandbox environment detected. You may now proceed.",
       reprobeStillUnavailable:
         "No qualified sandbox profile detected yet. Run the setup command above in your terminal and check again.",
+      retryAfterSetupButton: "Retry Work",
+      stopExecutionButton: "Stop Blocked Run",
     },
     outcomeUnknown: {
       title: "Unresolved External Side Effect",
       badge: "Reconciliation Required",
       description:
         "The previous external action stopped before confirmation. Verify what happened externally and choose how to proceed:",
+      fallbackNote:
+        "This escalation belongs to a non-work or closed-work run. Submitting a disposition will record reconciliation and clear this alert directly.",
       actionSummaryLabel: "Interrupted Action",
       choiceLegend: "Reconciliation Decision",
       choiceConfirmedDone: "Confirm Applied Externally",
@@ -163,6 +169,10 @@ export const permissionsSelfHealEn: PermissionsSelfHealMessages = {
       description:
         "Paused due to provider auth, quota, protocol, or network failure. Update settings and resume manually.",
       openModelSettings: "Open Model & Service Settings",
+      retryWorkButton: "Retry Work",
+      retryingWork: "Retrying…",
+      cancelWorkButton: "Cancel Work",
+      cancellingWork: "Cancelling…",
       steerResumeButton: "Steer & Resume Work",
       steerSheetTitle: "Steer & Resume Work",
       openBlockedWork: "Open Blocked Work to Resume",

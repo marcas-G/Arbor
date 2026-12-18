@@ -18,6 +18,10 @@ import {
   loadProjectDirectoryEnrichment,
 } from "./server/project-directory-enrichment.js";
 import {
+  handleProjectAttentionActionRoute,
+  isProjectAttentionActionRoute,
+} from "./v1-attention-actions-handlers.js";
+import {
   handleBatch4PlatformRoute,
   isBatch4PlatformRoute,
 } from "./v1-batch4-platform-handlers.js";
@@ -594,6 +598,18 @@ export const handleV1Request = async (
       dispatchMethod,
       config,
       { alreadyAuthorized: true },
+    );
+    if (handled) return;
+  }
+
+  if (isProjectAttentionActionRoute(path)) {
+    const handled = await handleProjectAttentionActionRoute(
+      request,
+      response,
+      path,
+      dispatchMethod,
+      principal,
+      config,
     );
     if (handled) return;
   }

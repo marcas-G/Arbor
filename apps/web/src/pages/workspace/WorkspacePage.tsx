@@ -387,8 +387,7 @@ function OverviewTab({
               </div>
             </Card>
           )}
-          {detail.data.workspaceSandboxAuthorization !== undefined ||
-          candidateRead === undefined ||
+          {candidateRead === undefined ||
           !candidateReadIsFresh ? null : activeExecutionId === undefined ? (
             <p role="alert">{t("views.workspace.missingActiveExecution")}</p>
           ) : (

@@ -147,6 +147,17 @@ export interface ConversationAttentionProjection {
   readonly safeDiagnostic?: string;
 }
 
+export interface OutcomeUnknownAttentionDetail {
+  readonly executionId: string;
+  readonly actionId: string;
+  readonly invocationRefs: ReadonlyArray<string>;
+  readonly workId?: WorkId;
+  readonly workLifecycle?: Work["lifecycle"];
+  readonly targetWorkRevision?: number;
+  readonly actionSummary?: string;
+  readonly canUseCanonicalCommand: boolean;
+}
+
 /** Read faces the Attention read-model derives from (read-only over
  * canonical tables + journal; injected — the package itself owns no
  * storage and never writes). */
@@ -304,6 +315,16 @@ export interface AttentionReadDeps {
     ReadonlyArray<ConversationNeedsAttentionReadFact>,
     ProjectionReadError
   >;
+  readonly resolveOutcomeUnknownDetails?: (
+    projectId: ProjectId,
+    executionIds: ReadonlyArray<string>,
+  ) => Effect.Effect<
+    ReadonlyMap<string, OutcomeUnknownAttentionDetail>,
+    ProjectionReadError
+  >;
+  readonly listAcknowledgedAttentionKeys?: (
+    projectId: ProjectId,
+  ) => Effect.Effect<ReadonlySet<string>, ProjectionReadError>;
 }
 
 export interface WorkBoundAttentionReference {

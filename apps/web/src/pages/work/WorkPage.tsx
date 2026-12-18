@@ -20,6 +20,7 @@ import {
   WorkspaceFilePermissionForm,
 } from "../../commands/forms/WorkspaceFilePermissionForm.js";
 import type { CommandReceiptView } from "../../commands/submitCommand.js";
+import { QuickWorkActionButtons } from "../../components/AttentionQuickButtons.js";
 import { Button } from "../../components/Button.js";
 import { Empty } from "../../components/Empty.js";
 import { resolveWorkspacePermissionMode } from "../../components/PermissionModeSwitch.js";
@@ -204,6 +205,7 @@ export function WorkPage({
             steer={governance.steer}
             accept={governance.accept}
             blocked={workDetail.data?.blockedEpisode !== undefined}
+            activeExecutionId={current?.activeExecution?.executionId}
             work={workDetail.data}
             verification={verification.data}
           />
@@ -279,6 +281,7 @@ function WorkGovernance({
   steer,
   accept,
   blocked,
+  activeExecutionId,
   work,
   verification,
 }: {
@@ -287,6 +290,7 @@ function WorkGovernance({
   readonly steer: SteerBinding | null;
   readonly accept: AcceptanceBinding | null;
   readonly blocked: boolean;
+  readonly activeExecutionId?: string | undefined;
   readonly work?: WorkDetailRes | undefined;
   readonly verification?: VerificationRes | undefined;
 }) {
@@ -351,6 +355,29 @@ function WorkGovernance({
               {t("views.work.commandPermission")}
             </Button>
           </>
+        ) : null}
+        {steer !== null || activeExecutionId !== undefined ? (
+          <QuickWorkActionButtons
+            projectId={projectId}
+            workspaceId={workspaceId}
+            workBinding={
+              steer === null
+                ? undefined
+                : {
+                    workId: steer.workId,
+                    objective: steer.objective,
+                    expectedWorkRevision: steer.revision,
+                  }
+            }
+            executionId={activeExecutionId}
+            showStop={activeExecutionId !== undefined}
+            showCancel={steer !== null}
+            stopLabel={t("views.work.stopExecution")}
+            cancelLabel={t("views.work.cancelWork")}
+            actor={session.actor ?? ""}
+            token={session.token ?? undefined}
+            onResolved={invalidateWorkViews}
+          />
         ) : null}
       </div>
       <Sheet

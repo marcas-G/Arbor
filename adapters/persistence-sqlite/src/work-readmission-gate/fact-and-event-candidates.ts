@@ -41,6 +41,7 @@ export const findSandboxUnavailableBlockingSource = (
   input: WorkReadmissionGateInput,
   executionsById: ReadonlyMap<string, ExecutionRow>,
   makeIntegrity: IntegrityMaker,
+  lastClearedAt: string | null = null,
 ): Effect.Effect<
   Option.Option<ReadmissionBlockingSource>,
   ReadmissionGateFailure,
@@ -135,6 +136,14 @@ export const findSandboxUnavailableBlockingSource = (
         );
       }
       if (fact.episodeBinding.targetWorkRevision === input.workRevision) {
+        if (
+          lastClearedAt !== null &&
+          fact.firstDetectedAt <= lastClearedAt &&
+          execution.admitted_at <= lastClearedAt &&
+          (execution.settled_at ?? execution.admitted_at) <= lastClearedAt
+        ) {
+          continue;
+        }
         return Option.some({
           sourceKind: "SandboxProviderUnavailableFact" as const,
           executionId: fact.executionId,
@@ -323,6 +332,7 @@ export const findFactOrEventBlockingSource = (
   executions: ReadonlyArray<ExecutionRow>,
   executionsById: ReadonlyMap<string, ExecutionRow>,
   makeIntegrity: IntegrityMaker,
+  lastClearedAt: string | null = null,
 ): Effect.Effect<
   Option.Option<ReadmissionBlockingSource>,
   ReadmissionGateFailure
@@ -505,6 +515,15 @@ export const findFactOrEventBlockingSource = (
         decoded.episode.workId === input.workId &&
         sourceRevision === input.workRevision
       ) {
+        if (
+          lastClearedAt !== null &&
+          candidate.kind !== "OutcomeUnknownSettlement" &&
+          candidate.kind !== "ReconciliationEscalationEvent" &&
+          execution.admitted_at <= lastClearedAt &&
+          (execution.settled_at ?? execution.admitted_at) <= lastClearedAt
+        ) {
+          continue;
+        }
         return Option.some({
           sourceKind: candidate.kind,
           executionId: candidate.executionId,

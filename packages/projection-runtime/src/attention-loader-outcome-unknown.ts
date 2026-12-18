@@ -20,7 +20,11 @@ export const collectResolvedOutcomeUnknownExecutionIds = (
         ? (event.payload as Record<string, unknown>)
         : null;
     const executionId = payload?.executionId;
-    if (typeof executionId === "string" && executionId.length > 0) {
+    if (
+      typeof executionId === "string" &&
+      executionId.length > 0 &&
+      payload?.allActionsResolved !== false
+    ) {
       resolved.add(executionId);
     }
   }

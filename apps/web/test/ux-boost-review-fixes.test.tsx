@@ -92,10 +92,10 @@ describe("UX Boost Review Fixes", () => {
         .choiceConfirmedDoneDesc,
     ).not.toContain("跳过重放并继续后续步骤");
 
-    // Unbound SelfHealingBlockCard must not render dead radio buttons without a submit button
+    // Completely unbound SelfHealingBlockCard without executionId must not render dead radio buttons
     const unbound = wrap(
       <SelfHealingBlockCard
-        scenario={{ kind: "outcome-unknown", executionId: "exe_unbound" }}
+        scenario={{ kind: "outcome-unknown" }}
         projectId="prj_review"
         workspaceId="ws_root"
       />,
@@ -106,7 +106,7 @@ describe("UX Boost Review Fixes", () => {
     ).toBeTruthy();
     unbound.unmount();
 
-    // StudioTriageInbox derives workBinding from workspace currentWork so user can submit reconciliation directly
+    // StudioTriageInbox wires outcomeUnknown + workBinding so user submits canonical ResolveOutcomeUnknownAction directly
     const submittedCommands: Array<Record<string, unknown>> = [];
     vi.stubGlobal(
       "fetch",
@@ -144,6 +144,17 @@ describe("UX Boost Review Fixes", () => {
                       summaryRef:
                         "unreconcilable side effect: execution exe_abc escalated (tin_def)",
                       occurredAt: "2026-12-17T06:00:00Z",
+                      executionId: "exe_abc",
+                      workId: "wrk_runtime_1",
+                      targetWorkRevision: 4,
+                      outcomeUnknown: {
+                        executionId: "exe_abc",
+                        workId: "wrk_runtime_1",
+                        workLifecycle: "Open",
+                        actionId: "tin_def",
+                        invocationRefs: ["tin_def"],
+                        canUseCanonicalCommand: true,
+                      },
                     },
                   ],
                 },
@@ -191,11 +202,12 @@ describe("UX Boost Review Fixes", () => {
     fireEvent.click(submitBtn);
     await waitFor(() => expect(submittedCommands).toHaveLength(1));
     expect(submittedCommands[0]).toMatchObject({
-      commandType: "SteerWork",
+      commandType: "ResolveOutcomeUnknownAction",
       payload: {
         workId: "wrk_runtime_1",
-        workspaceId: "ws_child",
-        expectedWorkRevision: 4,
+        executionId: "exe_abc",
+        actionId: "tin_def",
+        disposition: "MarkCompleted",
       },
     });
   });

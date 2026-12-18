@@ -12,13 +12,8 @@ import { navigate } from "../api/router.js";
 import { fetchView, problemFromUnknown } from "../api/transport.js";
 import { useViewQuery } from "../api/useViewQuery.js";
 import { fetchWorkspaceClarifications } from "../api/workspaceInteractions.js";
-import { RetryVerificationForm } from "../commands/forms/RetryVerificationForm.js";
 import type { CommandReceiptView } from "../commands/submitCommand.js";
-import {
-  AttentionDiagnosticDetails,
-  DismissBlockerButton,
-  isWorkEpisodeBlockedRow,
-} from "../components/AttentionBlockerActions.js";
+import { AttentionResolutionActions } from "../components/AttentionResolutionActions.js";
 import { Badge } from "../components/Badge.js";
 import { Button } from "../components/Button.js";
 import { Card } from "../components/Card.js";
@@ -43,8 +38,8 @@ import {
 } from "../pages/queue/QueueDetail.js";
 import { ProblemCard } from "../problems/ProblemCard.js";
 import {
+  deriveAttentionRowWorkBinding,
   deriveAttentionSelfHealingScenario,
-  SelfHealingBlockCard,
 } from "../problems/SelfHealingBlockCard.js";
 import {
   type ControlApprovalTarget,
@@ -57,10 +52,7 @@ import {
 import { useSession } from "../session/SessionContext.js";
 import { statusTone } from "../tokens.js";
 import { EnumBadge, TimeText } from "../views/shared.js";
-import {
-  formatAttentionRowSummary,
-  InlineWorkspaceActivateButton,
-} from "./WorkspaceActivationActionBar.js";
+import { formatAttentionRowSummary } from "./WorkspaceActivationActionBar.js";
 
 const fetchInbox = async (
   workspaceId: TreeViewNode["workspaceId"],
@@ -301,9 +293,13 @@ export function StudioTriageInbox({
         : [],
     );
 
-  const batchProposalWorkspaceId = queueItems.find(
-    (item) => item.type === "decision",
-  )?.workspaceId;
+  const decisionWorkspaceIds = new Set(
+    queueItems
+      .filter((item) => item.type === "decision")
+      .map((item) => item.workspaceId),
+  );
+  const batchProposalWorkspaceId =
+    decisionWorkspaceIds.size === 1 ? [...decisionWorkspaceIds][0] : undefined;
 
   const attentionRows: ReadonlyArray<AttentionRow> = attention.data?.rows ?? [];
   const totalCount =
@@ -565,22 +561,10 @@ export function StudioTriageInbox({
                     const rootWsId = workspaces.find(
                       (n) => n.parentWorkspaceId === null,
                     )?.workspaceId;
-                    const rowWorkBinding =
-                      row.workId !== undefined &&
-                      row.targetWorkRevision !== undefined
-                        ? {
-                            workId: row.workId,
-                            expectedWorkRevision: row.targetWorkRevision,
-                            objective: targetNode?.currentWork?.objective ?? "",
-                          }
-                        : targetNode?.currentWork?.workId !== undefined
-                          ? {
-                              workId: targetNode.currentWork.workId,
-                              expectedWorkRevision:
-                                targetNode.currentWork.revision,
-                              objective: targetNode.currentWork.objective,
-                            }
-                          : undefined;
+                    const rowWorkBinding = deriveAttentionRowWorkBinding(
+                      row,
+                      targetNode?.currentWork,
+                    );
                     const wsName =
                       workspaceNames.get(row.targetWorkspaceId) ??
                       t("views.workspace.titleFallback");
@@ -641,57 +625,16 @@ export function StudioTriageInbox({
                             })}
                           </p>
                         ) : null}
-                        {isWorkEpisodeBlockedRow(row) ? (
-                          <div className="flex flex-col gap-2">
-                            <AttentionDiagnosticDetails row={row} />
-                            <DismissBlockerButton
-                              row={row}
-                              token={token}
-                              onDismissed={invalidateAll}
-                            />
-                          </div>
-                        ) : null}
-                        {row.source === "WorkspaceResourceActivationPending" ? (
-                          <InlineWorkspaceActivateButton
-                            workspaceId={row.targetWorkspaceId}
-                            onActivated={invalidateAll}
-                          />
-                        ) : null}
-                        {selfHeal === null ? null : (
-                          <SelfHealingBlockCard
-                            embedded
-                            scenario={selfHeal}
-                            projectId={projectId}
-                            workspaceId={row.targetWorkspaceId}
-                            rootWorkspaceId={rootWsId}
-                            workBinding={rowWorkBinding}
-                            showFailureBadge={false}
-                          />
-                        )}
-                        {row.source === "VerifierOrphan" &&
-                        row.availableActions?.includes("RetryVerification") ===
-                          true &&
-                        row.workId !== undefined &&
-                        row.verificationId !== undefined &&
-                        row.targetWorkRevision !== undefined ? (
-                          <RetryVerificationForm
-                            embedded
-                            defaultSummary={t(
-                              "views.work.retryVerificationDefaultSummary",
-                            )}
-                            actor={actor ?? ""}
-                            projectId={projectId}
-                            workId={row.workId}
-                            verificationId={row.verificationId}
-                            expectedWorkRevision={row.targetWorkRevision}
-                            token={token ?? undefined}
-                            onSubmitted={(receipt) => {
-                              if (receipt.resolution === "Committed") {
-                                invalidateAll();
-                              }
-                            }}
-                          />
-                        ) : null}
+                        <AttentionResolutionActions
+                          embedded
+                          projectId={projectId}
+                          row={row}
+                          actor={actor ?? ""}
+                          token={token ?? undefined}
+                          rootWorkspaceId={rootWsId}
+                          workBinding={rowWorkBinding}
+                          onResolved={invalidateAll}
+                        />
                       </article>
                     );
                   })}

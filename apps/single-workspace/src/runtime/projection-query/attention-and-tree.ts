@@ -14,6 +14,8 @@ import {
   type TreeViewDeps,
 } from "@arbor/projection-runtime";
 import { Effect, Option } from "effect";
+import type { AttentionAcknowledgmentStore } from "../attention-acknowledgment-store.js";
+import { buildOutcomeUnknownDetailReaders } from "./outcome-unknown-details.js";
 import type { buildIntegrityAndBaseReaders } from "./terminal-provider-integrity.js";
 import {
   loadLatestDiagnosticsByMessage,
@@ -24,6 +26,7 @@ export const buildAttentionAndTreeDeps = (
   ctx: ProjectionQueryServices,
   readers: ReturnType<typeof buildIntegrityAndBaseReaders>,
   listTerminalProviderFailures: AttentionReadDeps["listTerminalProviderFailures"],
+  attentionAcknowledgments?: AttentionAcknowledgmentStore,
 ): { readonly attention: AttentionReadDeps; readonly tree: TreeViewDeps } => {
   const {
     sql,
@@ -39,6 +42,7 @@ export const buildAttentionAndTreeDeps = (
     attentionProjection,
     source,
   } = ctx;
+  const outcomeUnknownReaders = buildOutcomeUnknownDetailReaders(sql);
 
   const attention: AttentionReadDeps = {
     ...(listTerminalProviderFailures !== undefined
@@ -272,6 +276,19 @@ export const buildAttentionAndTreeDeps = (
           });
         }),
       ),
+    resolveOutcomeUnknownDetails: (projectId, executionIds) =>
+      outcomeUnknownReaders.resolveOutcomeUnknownDetails(
+        projectId,
+        executionIds,
+      ),
+    ...(attentionAcknowledgments === undefined
+      ? {}
+      : {
+          listAcknowledgedAttentionKeys: (projectId: ProjectId) =>
+            Effect.sync(() =>
+              attentionAcknowledgments.listKeysForProject(projectId),
+            ),
+        }),
   };
 
   const tree: TreeViewDeps = {

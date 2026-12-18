@@ -18,6 +18,7 @@ export const HUMAN_ACTIONABLE_COMMANDS = [
   "ResolveControlApproval",
   "ResolveExecutableApproval",
   "SteerWork",
+  "CancelWork",
   "AcceptWorkOutcome",
   "StopExecution",
   "GrantPermission",
@@ -30,6 +31,8 @@ export const HUMAN_ACTIONABLE_COMMANDS = [
   "ResumeConversationResponse",
   "CancelConversationResponse",
   "RetryVerification",
+  "RetryWorkExecution",
+  "ResolveOutcomeUnknownAction",
 ] as const satisfies ReadonlyArray<HumanActionableCommandType>;
 
 export type HumanActionableCommand = (typeof HUMAN_ACTIONABLE_COMMANDS)[number];

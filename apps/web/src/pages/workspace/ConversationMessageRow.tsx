@@ -629,6 +629,7 @@ export function ResponseStatusPanel({
   const presentation = deriveResponseFailurePresentation(status, t, locale);
   const canResumeInline =
     isRoot && status.state === "NeedsAttention" && status.canResume;
+  const canCancelInline = isRoot && status.state === "NeedsAttention";
   const isResuming = resumeState.phase === "submitting";
   const hasDetails = presentation.detailItems.length > 0;
 
@@ -678,6 +679,31 @@ export function ResponseStatusPanel({
                 {isResuming
                   ? t("studio.responseRetrying")
                   : t("studio.responseRetry")}
+              </span>
+            </button>
+          </>
+        ) : null}
+        {canCancelInline ? (
+          <>
+            <span aria-hidden="true" className="text-subtle">
+              ·
+            </span>
+            <button
+              type="button"
+              disabled={resumeLocked || isResuming}
+              onClick={() => {
+                if (resumeLocked || isResuming) return;
+                void submitResume("CancelConversationResponse", projectId, {
+                  messageId,
+                  expectedJobRevision: status.revision,
+                });
+              }}
+              className="inline-flex cursor-pointer items-center gap-1 rounded border-0 bg-transparent px-1 py-0.5 font-sans text-caption font-medium text-muted-foreground hover:bg-surface-subtle hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <span>
+                {isResuming
+                  ? t("studio.responseCancelling")
+                  : t("studio.responseCancel")}
               </span>
             </button>
           </>

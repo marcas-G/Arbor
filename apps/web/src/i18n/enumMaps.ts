@@ -428,6 +428,7 @@ export const COMMAND_CAPABILITY_MAP = {
   ResolveExecutableApproval:
     "governance.capabilities.ResolveExecutableApproval",
   SteerWork: "governance.capabilities.SteerWork",
+  CancelWork: "governance.capabilities.CancelWork",
   AcceptWorkOutcome: "governance.capabilities.AcceptWorkOutcome",
   StopExecution: "governance.capabilities.StopExecution",
   GrantPermission: "governance.capabilities.GrantPermission",
@@ -443,6 +444,9 @@ export const COMMAND_CAPABILITY_MAP = {
   CancelConversationResponse:
     "governance.capabilities.CancelConversationResponse",
   RetryVerification: "governance.capabilities.RetryVerification",
+  RetryWorkExecution: "governance.capabilities.RetryWorkExecution",
+  ResolveOutcomeUnknownAction:
+    "governance.capabilities.ResolveOutcomeUnknownAction",
   SetWorkspacePermissionMode:
     "governance.capabilities.SetWorkspacePermissionMode",
 } as const satisfies Record<HumanActionableCommand, MessageKey>;

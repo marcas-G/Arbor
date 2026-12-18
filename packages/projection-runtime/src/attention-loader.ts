@@ -6,6 +6,7 @@ export type {
   AttentionSourceExecutionBinding,
   ConversationNeedsAttentionReadFact,
   ExecutionSettlementReadFact,
+  OutcomeUnknownAttentionDetail,
   TerminalProviderFailureAttentionFact,
   TerminalProviderFailureIntegrityAttentionFact,
   TerminalProviderFailureReadFact,

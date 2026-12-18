@@ -9,6 +9,7 @@ import { FormFeedback } from "../commands/forms/FormFeedback.js";
 import type { CommandReceiptView } from "../commands/submitCommand.js";
 import { useCommandSubmission } from "../commands/useCommandSubmission.js";
 import { uuidv7 } from "../commands/uuid7.js";
+import { AbandonVerificationButton } from "../components/AttentionQuickButtons.js";
 import { Button } from "../components/Button.js";
 import { Card } from "../components/Card.js";
 import { TechnicalIdChip } from "../components/TechnicalIdChip.js";
@@ -518,6 +519,15 @@ export function WorkProgressView({
                 verificationId={verifierOrphan.verificationId}
                 expectedWorkRevision={verifierOrphan.targetWorkRevision}
                 context={retryVerification}
+              />
+            ) : null}
+            {retryVerification !== undefined &&
+            verifierOrphan.verificationId !== undefined ? (
+              <AbandonVerificationButton
+                projectId={retryVerification.projectId}
+                verificationId={verifierOrphan.verificationId}
+                token={retryVerification.token}
+                onAbandoned={retryVerification.onAbandonRefetch}
               />
             ) : null}
           </div>
