@@ -10,7 +10,7 @@ import {
   portableInputItems,
   type TransactionOperationalFailure,
 } from "@arbor/ports";
-import { Effect, Option, Result } from "effect";
+import { type Effect, Option, Result } from "effect";
 import type { AttemptResult } from "./attempt-stream.js";
 import type { ProviderRuntimeConfig } from "./config.js";
 
@@ -84,17 +84,25 @@ const resolveAdmissionAcquireInput = (
   queueWaitTimeoutMs: config.admission?.queueWaitTimeoutMs,
 });
 
-export const acquireAdmissionPermitIfPresent = (
+export const withAdmissionPermitIfPresent = <A, E, R>(
   admissionOption: Option.Option<ProviderAdmissionService>,
   config: ProviderRuntimeConfig,
   input: ProviderRunInput,
   cancellationSignal: ProviderCancellationSignal,
-): Effect.Effect<ProviderAdmissionPermit | null, ProviderAdmissionError> => {
+  use: (session: {
+    readonly permit: ProviderAdmissionPermit | null;
+    readonly setOutcome: (outcome: ProviderAdmissionOutcome) => void;
+  }) => Effect.Effect<A, E, R>,
+): Effect.Effect<A, E | ProviderAdmissionError, R> => {
   if (Option.isNone(admissionOption)) {
-    return Effect.succeed(null);
+    return use({
+      permit: null,
+      setOutcome: () => undefined,
+    });
   }
-  return admissionOption.value.acquire(
+  return admissionOption.value.withPermit(
     resolveAdmissionAcquireInput(config, input, cancellationSignal),
+    use,
   );
 };
 

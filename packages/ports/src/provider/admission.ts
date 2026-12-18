@@ -94,10 +94,24 @@ export interface ProviderAdmissionError {
   readonly waitedMs: number;
 }
 
+export interface ProviderAdmissionPermitSession {
+  readonly permit: ProviderAdmissionPermit;
+  readonly setOutcome: (outcome: ProviderAdmissionOutcome) => void;
+}
+
 export interface ProviderAdmissionService {
   readonly acquire: (
     input: ProviderAdmissionAcquireInput,
   ) => Effect.Effect<ProviderAdmissionPermit, ProviderAdmissionError>;
+  /**
+   * Atomically acquires an admission permit inside an uninterruptible boundary
+   * (keeping queue waiting interruptible) and binds its release to the lifetime
+   * of `use` across success, typed failure, defect, and fiber interruption.
+   */
+  readonly withPermit: <A, E, R>(
+    input: ProviderAdmissionAcquireInput,
+    use: (session: ProviderAdmissionPermitSession) => Effect.Effect<A, E, R>,
+  ) => Effect.Effect<A, E | ProviderAdmissionError, R>;
   readonly inspect: (deploymentKey: string) => ProviderAdmissionSnapshot;
 }
 
