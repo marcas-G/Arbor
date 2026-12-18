@@ -50,6 +50,7 @@ import {
   type IdGenerator,
   type InboxProjectionStore,
   type MessageStore,
+  type ModelCapability,
   type ModelCapabilityPortService,
   type ModelDeployment,
   makeProviderRegistry,
@@ -135,6 +136,7 @@ import type {
 import type { WorkspaceDreamingService } from "../runtime/workspace-dreaming-service.js";
 import type { WorkspacePermissionService } from "../runtime/workspace-permission-service.js";
 import type { SandboxPolicyDecisionPreparationQualificationProbe } from "../sandbox/sandbox-policy-decision-preparation.js";
+import type { LoadedProviderConfig } from "../settings/provider-config.js";
 import { PROVIDER_REGISTRY_TABLE } from "../settings/provider-registry.table.js";
 import {
   type AuthenticatorService,
@@ -181,6 +183,46 @@ export interface ProviderHotReloadSelection {
     | undefined;
 }
 
+export interface ResolvedDeploymentEntry {
+  readonly deploymentId: string;
+  readonly modelRef: string;
+  readonly wireModelName: string | undefined;
+  readonly endpoint: string | undefined;
+  readonly protocolFamily: ProviderProtocolFamily;
+  readonly providerRef: string;
+  readonly catalog: ModelCatalog;
+  readonly deploymentBinding: ResolvedModelBinding | undefined;
+  readonly deploymentFingerprint: string | undefined;
+  readonly provider: ProviderPortService;
+  readonly secretStore: SecretStorePortService;
+  readonly secretRef: SecretRef | undefined;
+  readonly keylessLoopback: boolean;
+  readonly isLocalEndpoint: boolean;
+  readonly admissionDeploymentKey: string;
+  readonly reportsCacheTokens: boolean;
+  readonly supportsContinuation: boolean;
+  readonly capability: ModelCapability;
+  readonly executionPolicyOverrides:
+    | ProviderExecutionPolicyOverrides
+    | undefined;
+}
+
+export type DeploymentResolutionResult =
+  | { readonly ok: true; readonly entry: ResolvedDeploymentEntry }
+  | { readonly ok: false; readonly reason: string };
+
+export interface MultiDeploymentRegistry {
+  readonly defaultEntry: ResolvedDeploymentEntry;
+  readonly entries: ReadonlyArray<ResolvedDeploymentEntry>;
+  readonly resolve: (
+    targetRef: string | undefined,
+    options?: { readonly ollamaBaseUrl?: string | undefined },
+  ) => DeploymentResolutionResult;
+  readonly providerPort: ProviderPortService;
+  readonly secretStorePort: SecretStorePortService;
+  readonly modelCapabilityPort: ModelCapabilityPortService;
+}
+
 export interface ProviderHotReloadController {
   readonly reloadFromConfigPath: (configPath?: string) => boolean;
   readonly getProviderPort: () => ProviderPortService | undefined;
@@ -189,6 +231,7 @@ export interface ProviderHotReloadController {
     | ModelCapabilityPortService
     | undefined;
   readonly getActiveSelection?: () => ProviderHotReloadSelection | undefined;
+  readonly getDeploymentRegistry?: () => MultiDeploymentRegistry | undefined;
   readonly isUnconfigured?: () => boolean;
 }
 
@@ -247,6 +290,10 @@ export interface SingleWorkspaceConfig {
   /** An explicit ModelDeployment (env-constructed in main.ts).
    * Takes precedence over `provider`; resolution failure throws. */
   readonly deployment?: ModelDeployment;
+  /** Optional explicit list of configured provider deployments (including
+   * non-default role-routing targets). When omitted in real-provider mode,
+   * composition loads all `deployments[]` from the resolved config file. */
+  readonly deployments?: ReadonlyArray<LoadedProviderConfig>;
   /** Optional explicit protocol family for custom modelRef deployments. */
   readonly providerProtocolFamily?:
     | "openai-responses"

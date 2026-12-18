@@ -57,7 +57,10 @@ import {
 import {
   buildTurnDynamicReminderText,
   buildWorkspaceSnapshotFragment,
+  compactionTargetFields,
   extractActivePathsForTurn,
+  resolveEffectiveRoleTarget,
+  routingFailureOf,
   routingRoleForTurn,
 } from "./turn-context-helpers.js";
 
@@ -346,15 +349,31 @@ export const prepareTurnForDecision = (
       );
       instructionContents.set(subagentAsset.contentRef, subagentAsset.text);
     }
+    const routingRole = routingRoleForTurn(
+      turnProfile.purpose,
+      isPlanWorkspaceTurn,
+    );
+    const roleTarget = resolveEffectiveRoleTarget({
+      role: routingRole,
+      baseCapability: capability,
+      defaultBindingFingerprint: currentBindingFingerprint,
+      options,
+    });
+    if (roleTarget.routingError !== undefined) {
+      return yield* Effect.fail<TurnPreparationError>(
+        routingFailureOf(roleTarget.routingError),
+      );
+    }
+    const effectiveCap = roleTarget.capability;
     const rolePromptPrograms =
-      capability.contextWindow - capability.outputCeiling >= 3000
+      effectiveCap.contextWindow - effectiveCap.outputCeiling >= 3000
         ? loadRolePromptProgramFragments(turnProfile.purpose)
         : { fragments: [], contents: new Map<string, string>() };
     for (const [ref, text] of rolePromptPrograms.contents) {
       instructionContents.set(ref, text);
     }
     const loadWorkspaceSnapshot =
-      capability.contextWindow - capability.outputCeiling >= 3000
+      effectiveCap.contextWindow - effectiveCap.outputCeiling >= 3000
         ? (dependencies.pinnedWorkspaceSnapshot ??
           (options.loadWorkspaceEnvironmentContext !== undefined
             ? yield* options.loadWorkspaceEnvironmentContext(
@@ -393,13 +412,11 @@ export const prepareTurnForDecision = (
           ]
         : inputItems;
     const activePaths = extractActivePathsForTurn(inputItems);
-    const routingRole = routingRoleForTurn(
-      turnProfile.purpose,
-      isPlanWorkspaceTurn,
-    );
-    const routedModelRef =
-      options.resolveModelForRole?.(routingRole, capability.modelRef) ??
-      capability.modelRef;
+    const routedModelRef = roleTarget.modelRef;
+    const effectiveStepContext =
+      roleTarget.bindingFingerprint !== stepContext.bindingFingerprint
+        ? { ...stepContext, bindingFingerprint: roleTarget.bindingFingerprint }
+        : stepContext;
     const projectInstructions =
       options.loadProjectInstructions !== undefined
         ? yield* options.loadProjectInstructions(input.execution.workspaceId)
@@ -474,13 +491,13 @@ export const prepareTurnForDecision = (
         compressibleInputItemIndexes:
           historyContext.compressibleInputItemIndexes,
         budget: {
-          modelWindow: capability.contextWindow,
-          outputReserve: capability.outputCeiling,
+          modelWindow: effectiveCap.contextWindow,
+          outputReserve: effectiveCap.outputCeiling,
           protocolReserve: 100 + semanticCpuReserveTokens,
           toolReserve: 100,
         },
         controlBasis,
-        maxOutputTokens: capability.outputCeiling,
+        maxOutputTokens: effectiveCap.outputCeiling,
         bodySkillIds: [],
         turnProfile,
         ...(projectInstructions.length > 0 ? { projectInstructions } : {}),
@@ -492,16 +509,16 @@ export const prepareTurnForDecision = (
           ? { modelRefOverride: routedModelRef }
           : {}),
         instructionContents,
-        stepContext,
+        stepContext: effectiveStepContext,
         ...(effectiveInputItems.length > 0
           ? { inputItems: effectiveInputItems }
           : {}),
         ...(messageContextRefs.length > 0 ? { messageContextRefs } : {}),
-        ...(options.providerRef !== undefined
-          ? { providerRef: options.providerRef }
+        ...(roleTarget.providerRef !== undefined
+          ? { providerRef: roleTarget.providerRef }
           : {}),
-        ...(options.protocolFamily !== undefined
-          ? { protocolFamily: options.protocolFamily }
+        ...(roleTarget.protocolFamily !== undefined
+          ? { protocolFamily: roleTarget.protocolFamily }
           : {}),
         ...(reasoningEffort !== undefined ? { reasoningEffort } : {}),
         ...((sessionProjection.reasoningAttachmentRefs?.length ?? 0) > 0
@@ -546,10 +563,19 @@ export const prepareTurnForDecision = (
         return yield* proposeSettlement(safetyStop("CompactionNoGain"));
       }
       compactionAttempts += 1;
-      const nativeSupported =
-        capability.portableRequestCompatibility?.operationKinds.includes(
-          "CompactionNative",
-        ) === true;
+      const compactionTarget = resolveEffectiveRoleTarget({
+        role: "Compaction",
+        baseCapability: capability,
+        defaultBindingFingerprint: currentBindingFingerprint,
+        options,
+      });
+      if (compactionTarget.routingError !== undefined) {
+        return yield* Effect.fail<TurnPreparationError>(
+          routingFailureOf(compactionTarget.routingError),
+        );
+      }
+      const nativeSupported = compactionTarget.nativeSupported;
+      const compactionFields = compactionTargetFields(compactionTarget);
       const compacted = conversationExecution
         ? yield* Effect.gen(function* () {
             const {
@@ -598,15 +624,8 @@ export const prepareTurnForDecision = (
                       responseLanguageInstruction:
                         agentPreferenceFragments.languageFragment.text,
                     }),
-                bindingFingerprint: currentBindingFingerprint,
-                modelRef:
-                  options.resolveModelForRole?.(
-                    "Compaction",
-                    capability.modelRef,
-                  ) ?? capability.modelRef,
-                ...(options.secretRef === undefined
-                  ? {}
-                  : { secretRef: options.secretRef }),
+                bindingFingerprint: compactionTarget.bindingFingerprint,
+                ...compactionFields,
                 fence: loopStepFence,
                 updatedAt: yield* dependencies.now(),
                 ...(options.qualificationProbe === undefined
@@ -637,20 +656,16 @@ export const prepareTurnForDecision = (
                     },
                   }),
               currentEpoch: stepContext.contextEpoch,
-              modelRef:
-                options.resolveModelForRole?.(
-                  "Compaction",
-                  capability.modelRef,
-                ) ?? capability.modelRef,
-              ...(options.secretRef === undefined
-                ? {}
-                : { secretRef: options.secretRef }),
-              bindingFingerprint: stepContext.bindingFingerprint,
+              ...compactionFields,
+              bindingFingerprint: compactionTarget.bindingFingerprint,
               inputFrontier: stepContext.inputFrontier,
               contextRefs: messageContextRefs,
               inputItems,
               ...compactionWorkPinning,
-              maxInputTokens: Math.max(1024, capability.contextWindow - 3072),
+              maxInputTokens: Math.max(
+                1024,
+                compactionTarget.capability.contextWindow - 3072,
+              ),
               fence: loopStepFence,
               nativeSupported,
             },
@@ -723,12 +738,12 @@ export const prepareTurnForDecision = (
       ...(options.cancellationSignal === undefined
         ? {}
         : { cancellationSignal: options.cancellationSignal }),
-      ...(options.secretRef !== undefined
-        ? { secretRef: options.secretRef }
+      ...(roleTarget.secretRef !== undefined
+        ? { secretRef: roleTarget.secretRef }
         : {}),
-      ...(options.executionPolicyOverrides !== undefined
+      ...(roleTarget.executionPolicyOverrides !== undefined
         ? {
-            executionPolicyOverrides: options.executionPolicyOverrides,
+            executionPolicyOverrides: roleTarget.executionPolicyOverrides,
           }
         : {}),
       admissionHint: {
@@ -737,6 +752,12 @@ export const prepareTurnForDecision = (
             ? "interactive"
             : "delegated",
         fairKey: String(input.execution.workspaceId),
+        ...(roleTarget.admissionDeploymentKey !== undefined
+          ? { deploymentKey: roleTarget.admissionDeploymentKey }
+          : {}),
+        ...(roleTarget.admissionIsLocalEndpoint !== undefined
+          ? { isLocalEndpoint: roleTarget.admissionIsLocalEndpoint }
+          : {}),
       },
     };
     return {

@@ -1,11 +1,43 @@
 import type {
+  ProviderExecutionPolicyOverrides,
   ProviderFailure,
+  ProviderPortService,
   ProviderRuntimeExecutionPolicy,
+  SecretRef,
+  SecretStorePortService,
 } from "@arbor/ports";
 
 export interface ProviderRuntimeConfig {
   readonly systemDefault?: ProviderRuntimeExecutionPolicy;
   readonly providerDefault?: Partial<ProviderRuntimeExecutionPolicy>;
+  /**
+   * Optional per-turn resolved ProviderPort supplied by a multi-deployment
+   * registry at the Composition Root. When absent, ProviderRuntime uses the
+   * default layer-injected ProviderPort.
+   */
+  readonly providerPort?: ProviderPortService | undefined;
+  /**
+   * Optional per-turn resolved SecretStorePort paired with `providerPort`.
+   * When absent, ProviderRuntime uses the default layer-injected SecretStorePort.
+   */
+  readonly secretStore?: SecretStorePortService | undefined;
+  /**
+   * Optional per-turn resolved SecretRef. When `overrideSecretRef` is true,
+   * this value replaces `input.secretRef` (including clearing it to `undefined`
+   * for keyless loopback deployments so cloud credentials never leak).
+   */
+  readonly secretRef?: SecretRef | undefined;
+  readonly overrideSecretRef?: boolean | undefined;
+  /**
+   * Optional per-turn deployment executionPolicyOverrides. When
+   * `overrideExecutionPolicyOverrides` is true, this replaces
+   * `input.executionPolicyOverrides` so routed turns always enforce the target
+   * deployment's own timeouts/retry policy.
+   */
+  readonly executionPolicyOverrides?:
+    | ProviderExecutionPolicyOverrides
+    | undefined;
+  readonly overrideExecutionPolicyOverrides?: boolean | undefined;
   /**
    * Gate C `03` §1.2/§1.3 (INV-C1-2): the adapter's declared usage
    * capabilities, supplied by the Composition Root from the resolved

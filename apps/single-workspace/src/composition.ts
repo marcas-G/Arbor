@@ -40,6 +40,9 @@ import {
 } from "@arbor/persistence-sqlite";
 import {
   DEFAULT_PROVIDER_EXECUTION_POLICY,
+  ModelCapabilityPort,
+  ProviderPort,
+  type ProviderRunInput,
   type ProviderRuntimeExecutionPolicy,
   resolvedModelBindingFingerprint,
   SandboxProcessPort,
@@ -56,10 +59,17 @@ import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { buildCommandAndToolFoundation } from "./composition/command-tool-foundation.js";
 import {
   type SingleWorkspaceConfig as BaseSingleWorkspaceConfig,
+  type MultiDeploymentRegistry,
   type RuntimeLayerInjectionOptions,
   resolveCompositionGovernance,
   type SingleWorkspaceServices,
 } from "./composition/config.js";
+import {
+  buildMultiDeploymentRegistryFromConfigPath,
+  buildMultiDeploymentRegistryFromLoaded,
+  makeFailClosedProviderPort,
+  resolveModelCapabilityFromRegistry,
+} from "./composition/deployment-registry.js";
 import { memoizeLayer } from "./composition/memoize-layer.js";
 import {
   buildBaseRepositoryLayers,
@@ -75,6 +85,8 @@ import { makeRuntimeInfo, RuntimeIdentity } from "./runtime/runtime-info.js";
 import { hasLinuxWorkspaceWriteEnabledQualificationSync } from "./sandbox/sandbox-linux-qualification.js";
 import { ToolAuthorityResolverLive } from "./sandbox/tool-authority-resolver.js";
 import { resolveWorkspaceTreePath } from "./sandbox/workspace-isolation-materializer.js";
+import { makeModelRoutingStore } from "./settings/model-routing.js";
+import { defaultArborConfigPath } from "./settings/provider-config.js";
 import { makeSkillStateStore } from "./settings/skills-store.js";
 import { buildFilesystemSkillRegistryLayer } from "./settings/workspace-customization-loader.js";
 
@@ -194,16 +206,134 @@ const buildSingleWorkspaceLayerInternal = (
     deploymentBinding === undefined
       ? undefined
       : resolvedModelBindingFingerprint(deploymentBinding);
-  const resolveProviderRuntimeConfig = () => {
+  const routingStoreForComposition = makeModelRoutingStore(
+    baseRepoBundle.hostConfigDir,
+  );
+  const readOllamaBaseUrl = () =>
+    routingStoreForComposition.read().ollamaBaseUrl;
+  const allowMultiDeploymentRegistry =
+    options.providerLayer === undefined || config.requireRealProvider === true;
+  const staticDeploymentRegistry = (() => {
+    if (config.deployments !== undefined && config.deployments.length > 0) {
+      return buildMultiDeploymentRegistryFromLoaded({
+        deployments: config.deployments,
+        defaultDeploymentId: config.deployment?.deploymentId,
+        modelCatalog: config.modelCatalog,
+        readOllamaBaseUrl,
+      });
+    }
+    if (!allowMultiDeploymentRegistry) return undefined;
+    const skipDiskConfig =
+      config.databaseFile === ":memory:" &&
+      config.explicitConfigPath === undefined;
+    if (!skipDiskConfig) {
+      const cfgPath = defaultArborConfigPath(
+        config.databaseFile,
+        config.explicitConfigPath,
+      );
+      const fromDisk = buildMultiDeploymentRegistryFromConfigPath(cfgPath, {
+        modelCatalog: config.modelCatalog,
+        readOllamaBaseUrl,
+      });
+      if (fromDisk !== undefined) return fromDisk;
+    }
+    if (config.deployment !== undefined) {
+      return buildMultiDeploymentRegistryFromLoaded({
+        deployments: [
+          {
+            deployment: config.deployment,
+            ...(config.providerProtocolFamily !== undefined
+              ? { protocolFamily: config.providerProtocolFamily }
+              : {}),
+            secretStore: config.secretStore ?? { _tag: "Env" },
+          },
+        ],
+        defaultDeploymentId: config.deployment.deploymentId,
+        modelCatalog: config.modelCatalog,
+        readOllamaBaseUrl,
+      });
+    }
+    return undefined;
+  })();
+  const resolveDeploymentRegistry = (): MultiDeploymentRegistry | undefined => {
+    if (config.providerHotReload?.isUnconfigured?.() === true) return undefined;
+    return (
+      config.providerHotReload?.getDeploymentRegistry?.() ??
+      staticDeploymentRegistry
+    );
+  };
+  const resolveProviderRuntimeConfig = (runInput: ProviderRunInput) => {
     const isUnconfigured =
       config.providerHotReload?.isUnconfigured?.() === true;
+    if (isUnconfigured) {
+      return {
+        systemDefault: SINGLE_WORKSPACE_PROVIDER_EXECUTION_POLICY,
+        providerPort: makeFailClosedProviderPort("no-model-configured"),
+        secretRef: undefined,
+        overrideSecretRef: true,
+        admission: {
+          deploymentKey: runInput.modelRef || modelRef,
+          isLocalEndpoint: false,
+        },
+        ...(config.providerQualificationProbe !== undefined
+          ? { qualificationProbe: config.providerQualificationProbe }
+          : {}),
+      };
+    }
+    const registry = resolveDeploymentRegistry();
+    if (registry !== undefined) {
+      const resolved = registry.resolve(runInput.modelRef, {
+        ollamaBaseUrl: readOllamaBaseUrl(),
+      });
+      if (!resolved.ok) {
+        return {
+          systemDefault: SINGLE_WORKSPACE_PROVIDER_EXECUTION_POLICY,
+          providerPort: makeFailClosedProviderPort(resolved.reason),
+          secretRef: undefined,
+          overrideSecretRef: true,
+          admission: {
+            deploymentKey: runInput.modelRef || modelRef,
+            isLocalEndpoint: false,
+          },
+          ...(config.providerQualificationProbe !== undefined
+            ? { qualificationProbe: config.providerQualificationProbe }
+            : {}),
+        };
+      }
+      const entry = resolved.entry;
+      return {
+        systemDefault: SINGLE_WORKSPACE_PROVIDER_EXECUTION_POLICY,
+        providerPort: entry.provider,
+        secretStore: entry.secretStore,
+        secretRef: entry.secretRef,
+        overrideSecretRef: true,
+        executionPolicyOverrides: entry.executionPolicyOverrides,
+        overrideExecutionPolicyOverrides: true,
+        admission: {
+          deploymentKey: entry.admissionDeploymentKey,
+          isLocalEndpoint: entry.isLocalEndpoint,
+        },
+        ...(config.providerQualificationProbe !== undefined
+          ? { qualificationProbe: config.providerQualificationProbe }
+          : {}),
+        ...(entry.deploymentBinding !== undefined &&
+        entry.deploymentFingerprint !== undefined
+          ? {
+              adapterUsageConstraints: {
+                reportsCacheTokens: entry.reportsCacheTokens,
+              },
+              continuationBinding: {
+                adapterId: entry.providerRef,
+                bindingFingerprint: entry.deploymentFingerprint,
+              },
+            }
+          : {}),
+      };
+    }
     const live = config.providerHotReload?.getActiveSelection?.();
-    const activeBinding = isUnconfigured
-      ? undefined
-      : (live?.deploymentBinding ?? deploymentBinding);
-    const activeFingerprint = isUnconfigured
-      ? undefined
-      : (live?.deploymentFingerprint ?? deploymentFingerprint);
+    const activeBinding = live?.deploymentBinding ?? deploymentBinding;
+    const activeFingerprint =
+      live?.deploymentFingerprint ?? deploymentFingerprint;
     const activeDeploymentKey =
       activeBinding?.deployment.deploymentId ?? activeFingerprint ?? modelRef;
     const activeIsLocalEndpoint = isLoopbackEndpointUrl(
@@ -234,7 +364,42 @@ const buildSingleWorkspaceLayerInternal = (
     };
   };
   const providerAdmission = memoizeLayer(AdaptiveProviderAdmissionLive());
-  const memoizedProvider = memoizeLayer(provider);
+  const routedProvider =
+    allowMultiDeploymentRegistry || staticDeploymentRegistry !== undefined
+      ? Layer.provide(
+          Layer.effect(
+            ProviderPort,
+            Effect.gen(function* () {
+              const fallback = yield* ProviderPort;
+              return ProviderPort.of({
+                runTurn: (turnInput) => {
+                  if (config.providerHotReload?.isUnconfigured?.() === true) {
+                    return makeFailClosedProviderPort(
+                      "no-model-configured",
+                    ).runTurn(turnInput);
+                  }
+                  const registry = resolveDeploymentRegistry();
+                  if (registry !== undefined) {
+                    const resolved = registry.resolve(
+                      turnInput.request.modelRef,
+                      { ollamaBaseUrl: readOllamaBaseUrl() },
+                    );
+                    if (!resolved.ok) {
+                      return makeFailClosedProviderPort(
+                        resolved.reason,
+                      ).runTurn(turnInput);
+                    }
+                    return resolved.entry.provider.runTurn(turnInput);
+                  }
+                  return fallback.runTurn(turnInput);
+                },
+              });
+            }),
+          ),
+          provider,
+        )
+      : provider;
+  const memoizedProvider = memoizeLayer(routedProvider);
   const providerRuntime = memoizeLayer(
     Layer.provide(
       ProviderRuntimeLive(resolveProviderRuntimeConfig),
@@ -256,7 +421,34 @@ const buildSingleWorkspaceLayerInternal = (
       false,
   );
   const liveCapability = memoizeLayer(
-    wrapModelCapabilityHotReload(config, capability),
+    Layer.provide(
+      Layer.effect(
+        ModelCapabilityPort,
+        Effect.gen(function* () {
+          const fallback = yield* ModelCapabilityPort;
+          return ModelCapabilityPort.of({
+            resolve: (request) => {
+              if (config.providerHotReload?.isUnconfigured?.() === true) {
+                return Effect.fail({
+                  _tag: "ModelCapabilityError" as const,
+                  cause: "no-model-configured",
+                });
+              }
+              const registry = resolveDeploymentRegistry();
+              if (registry !== undefined) {
+                return resolveModelCapabilityFromRegistry(
+                  registry,
+                  request,
+                  readOllamaBaseUrl(),
+                );
+              }
+              return fallback.resolve(request);
+            },
+          });
+        }),
+      ),
+      wrapModelCapabilityHotReload(config, capability),
+    ),
   );
   const repos = memoizeLayer(
     Layer.mergeAll(
@@ -359,6 +551,7 @@ const buildSingleWorkspaceLayerInternal = (
     deploymentBinding,
     keylessLoopback,
     deploymentFingerprint,
+    resolveDeploymentRegistry,
     infra,
     repos,
     fence,

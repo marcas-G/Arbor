@@ -106,6 +106,7 @@ import {
 } from "../transport/conversation-progress-bridge.js";
 import type { buildCommandAndToolFoundation } from "./command-tool-foundation.js";
 import type {
+  MultiDeploymentRegistry,
   SingleWorkspaceConfig,
   SingleWorkspaceServices,
 } from "./config.js";
@@ -192,6 +193,9 @@ export const assembleDaemonAndTransportLayers = (params: {
   readonly deploymentBinding: ResolvedModelBinding | undefined;
   readonly keylessLoopback?: boolean | undefined;
   readonly deploymentFingerprint: string | undefined;
+  readonly resolveDeploymentRegistry?:
+    | (() => MultiDeploymentRegistry | undefined)
+    | undefined;
   readonly infra: Layer.Layer<never, unknown>;
   readonly repos: Layer.Layer<never, unknown>;
   readonly fence: Layer.Layer<never, unknown>;
@@ -227,6 +231,7 @@ export const assembleDaemonAndTransportLayers = (params: {
     deploymentBinding,
     keylessLoopback,
     deploymentFingerprint,
+    resolveDeploymentRegistry,
     infra,
     repos,
     fence,
@@ -329,6 +334,7 @@ export const assembleDaemonAndTransportLayers = (params: {
     config,
     hostConfigDir,
     deploymentBinding,
+    resolveDeploymentRegistry,
   });
   const finOpsBudgetRead = provideMemo(
     FinOpsBudgetReadPortLive(finOpsDataDir, wireModelNameResolver),
@@ -339,6 +345,7 @@ export const assembleDaemonAndTransportLayers = (params: {
     hostConfigDir,
     deploymentBinding,
     keylessLoopback,
+    resolveDeploymentRegistry,
     provider: provider as never,
     providerAdmission: providerAdmission as never,
     providerRuntime: providerRuntime as never,
@@ -409,6 +416,7 @@ export const assembleDaemonAndTransportLayers = (params: {
           config,
           hostConfigDir,
           deploymentBinding,
+          resolveDeploymentRegistry,
           resolveWorkspaceRootForId,
         });
         const blobDir =
@@ -467,6 +475,9 @@ export const assembleDaemonAndTransportLayers = (params: {
             loadWorkspaceSessionAction: loaders.loadWorkspaceSessionAction,
             ...(loaders.resolveModelForRole !== undefined
               ? { resolveModelForRole: loaders.resolveModelForRole }
+              : {}),
+            ...(loaders.resolveTargetForRole !== undefined
+              ? { resolveTargetForRole: loaders.resolveTargetForRole }
               : {}),
             ...(loaders.loadAgentPreferences !== undefined
               ? { loadAgentPreferences: loaders.loadAgentPreferences }

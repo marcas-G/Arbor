@@ -3,8 +3,15 @@ import {
   hashInstructionContent,
   type InstructionFragment,
 } from "@arbor/model-context";
-import type { PortableInputItem } from "@arbor/ports";
+import type {
+  ModelCapability,
+  PortableInputItem,
+  ProviderExecutionPolicyOverrides,
+  ProviderFailure,
+  SecretRef,
+} from "@arbor/ports";
 import { instructionAssetFragment } from "../../prompt-assets.js";
+import type { ModelDecisionOptions } from "../contract.js";
 
 export type RoutingRoleName =
   | "Planning"
@@ -87,6 +94,128 @@ export const routingRoleForTurn = (
   if (purpose === "ExecutionBoundSpecialist") return "Subagent";
   if (isPlanWorkspaceTurn) return "Planning";
   return "Execution";
+};
+
+interface EffectiveRoleTarget {
+  readonly modelRef: string;
+  readonly capability: ModelCapability;
+  readonly providerRef: string | undefined;
+  readonly protocolFamily: string | undefined;
+  readonly secretRef: SecretRef | undefined;
+  readonly executionPolicyOverrides:
+    | ProviderExecutionPolicyOverrides
+    | undefined;
+  readonly bindingFingerprint: string;
+  readonly nativeSupported: boolean;
+  readonly admissionDeploymentKey: string | undefined;
+  readonly admissionIsLocalEndpoint: boolean | undefined;
+  readonly routingError: string | undefined;
+}
+
+export const routingFailureOf = (reason: string): ProviderFailure => ({
+  _tag: "ProviderFailure",
+  kind: "RequestRejected",
+  taxonomyVersion: "phase1-v2",
+  safeDiagnostic: reason,
+});
+
+export const compactionTargetFields = (target: EffectiveRoleTarget) => ({
+  modelRef: target.modelRef,
+  ...(target.secretRef === undefined ? {} : { secretRef: target.secretRef }),
+  ...(target.executionPolicyOverrides === undefined
+    ? {}
+    : { executionPolicyOverrides: target.executionPolicyOverrides }),
+  ...(target.admissionDeploymentKey === undefined
+    ? {}
+    : { admissionDeploymentKey: target.admissionDeploymentKey }),
+  ...(target.admissionIsLocalEndpoint === undefined
+    ? {}
+    : { admissionIsLocalEndpoint: target.admissionIsLocalEndpoint }),
+});
+
+export const resolveEffectiveRoleTarget = (params: {
+  readonly role: RoutingRoleName;
+  readonly baseCapability: ModelCapability;
+  readonly defaultBindingFingerprint: string;
+  readonly options: Pick<
+    ModelDecisionOptions,
+    | "resolveTargetForRole"
+    | "resolveModelForRole"
+    | "providerRef"
+    | "protocolFamily"
+    | "secretRef"
+    | "executionPolicyOverrides"
+  >;
+}): EffectiveRoleTarget => {
+  const { role, baseCapability, defaultBindingFingerprint, options } = params;
+  const resolved = options.resolveTargetForRole?.(
+    role,
+    baseCapability.modelRef,
+  );
+  if (resolved !== undefined) {
+    const modelRef = resolved.modelRef;
+    const capability =
+      resolved.capability ??
+      (modelRef !== baseCapability.modelRef
+        ? { ...baseCapability, modelRef }
+        : baseCapability);
+    const providerRef =
+      resolved.providerRef ?? capability.providerRef ?? options.providerRef;
+    const protocolFamily = resolved.protocolFamily ?? options.protocolFamily;
+    const secretRef =
+      resolved.overrideSecretRef === true
+        ? resolved.secretRef
+        : (resolved.secretRef ?? options.secretRef);
+    const executionPolicyOverrides =
+      resolved.overrideExecutionPolicyOverrides === true
+        ? resolved.executionPolicyOverrides
+        : (resolved.executionPolicyOverrides ??
+          options.executionPolicyOverrides);
+    const bindingFingerprint =
+      capability.bindingFingerprint ??
+      (modelRef === baseCapability.modelRef
+        ? defaultBindingFingerprint
+        : `legacy:${providerRef ?? "provider"}:${modelRef}`);
+    return {
+      modelRef,
+      capability,
+      providerRef,
+      protocolFamily,
+      secretRef,
+      executionPolicyOverrides,
+      bindingFingerprint,
+      nativeSupported:
+        capability.portableRequestCompatibility?.operationKinds.includes(
+          "CompactionNative",
+        ) === true,
+      admissionDeploymentKey: resolved.admissionDeploymentKey,
+      admissionIsLocalEndpoint: resolved.admissionIsLocalEndpoint,
+      routingError: resolved.routingError,
+    };
+  }
+  const modelRef =
+    options.resolveModelForRole?.(role, baseCapability.modelRef) ??
+    baseCapability.modelRef;
+  const capability =
+    modelRef !== baseCapability.modelRef
+      ? { ...baseCapability, modelRef }
+      : baseCapability;
+  return {
+    modelRef,
+    capability,
+    providerRef: options.providerRef,
+    protocolFamily: options.protocolFamily,
+    secretRef: options.secretRef,
+    executionPolicyOverrides: options.executionPolicyOverrides,
+    bindingFingerprint: defaultBindingFingerprint,
+    nativeSupported:
+      capability.portableRequestCompatibility?.operationKinds.includes(
+        "CompactionNative",
+      ) === true,
+    admissionDeploymentKey: undefined,
+    admissionIsLocalEndpoint: undefined,
+    routingError: undefined,
+  };
 };
 
 export interface ExtraPromptFragmentSpec {

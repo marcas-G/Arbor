@@ -13,6 +13,7 @@ import type {
   PortableModelRequestV2,
   PortableOperationKind,
   ProviderCancellationSignal,
+  ProviderExecutionPolicyOverrides,
   ProviderRunResult,
   ProviderRuntimeService,
   ProviderTurnStoreService,
@@ -43,6 +44,9 @@ export interface SummaryCompactionInput {
   readonly currentEpoch: ContextEpochNumber;
   readonly modelRef: string;
   readonly secretRef?: SecretRef;
+  readonly executionPolicyOverrides?: ProviderExecutionPolicyOverrides;
+  readonly admissionDeploymentKey?: string;
+  readonly admissionIsLocalEndpoint?: boolean;
   readonly bindingFingerprint: string;
   /** Exact portable Session frontier which produced this compaction request. */
   readonly inputFrontier?: {
@@ -286,6 +290,9 @@ export const runSummaryCompaction = (
           ...(input.secretRef === undefined
             ? {}
             : { secretRef: input.secretRef }),
+          ...(input.executionPolicyOverrides === undefined
+            ? {}
+            : { executionPolicyOverrides: input.executionPolicyOverrides }),
           ...(cancellationSignal === undefined ? {} : { cancellationSignal }),
           outputContractRef: "compaction-result-v1",
           manifestJson: JSON.stringify(manifest),
@@ -293,6 +300,12 @@ export const runSummaryCompaction = (
           admissionHint: {
             lane: "interactive",
             fairKey: String(input.execution.workspaceId),
+            ...(input.admissionDeploymentKey !== undefined
+              ? { deploymentKey: input.admissionDeploymentKey }
+              : {}),
+            ...(input.admissionIsLocalEndpoint !== undefined
+              ? { isLocalEndpoint: input.admissionIsLocalEndpoint }
+              : {}),
           },
         }),
         {
@@ -454,6 +467,9 @@ export const runNativeCompaction = (
           ...(input.secretRef === undefined
             ? {}
             : { secretRef: input.secretRef }),
+          ...(input.executionPolicyOverrides === undefined
+            ? {}
+            : { executionPolicyOverrides: input.executionPolicyOverrides }),
           ...(cancellationSignal === undefined ? {} : { cancellationSignal }),
           outputContractRef: request.outputContractRef,
           manifestJson:
@@ -462,6 +478,12 @@ export const runNativeCompaction = (
           admissionHint: {
             lane: "interactive",
             fairKey: String(input.execution.workspaceId),
+            ...(input.admissionDeploymentKey !== undefined
+              ? { deploymentKey: input.admissionDeploymentKey }
+              : {}),
+            ...(input.admissionIsLocalEndpoint !== undefined
+              ? { isLocalEndpoint: input.admissionIsLocalEndpoint }
+              : {}),
           },
         }),
         {

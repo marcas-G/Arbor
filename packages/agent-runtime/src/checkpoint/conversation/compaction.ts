@@ -18,6 +18,7 @@ import type {
   PortableModelRequestV2,
   PortableOperationKind,
   ProviderCancellationSignal,
+  ProviderExecutionPolicyOverrides,
   ProviderRunResult,
   ProviderRuntimeService,
   ProviderTurnStoreService,
@@ -66,6 +67,9 @@ export const runConversationCheckpointCompaction = (
     readonly bindingFingerprint: string;
     readonly modelRef: string;
     readonly secretRef?: import("@arbor/ports").SecretRef;
+    readonly executionPolicyOverrides?: ProviderExecutionPolicyOverrides;
+    readonly admissionDeploymentKey?: string;
+    readonly admissionIsLocalEndpoint?: boolean;
     readonly cancellationSignal?: ProviderCancellationSignal;
     readonly fence: SessionWriteFence;
     readonly updatedAt: string;
@@ -305,6 +309,9 @@ export const runConversationCheckpointCompaction = (
           ...(input.secretRef === undefined
             ? {}
             : { secretRef: input.secretRef }),
+          ...(input.executionPolicyOverrides === undefined
+            ? {}
+            : { executionPolicyOverrides: input.executionPolicyOverrides }),
           ...(cancellationSignal === undefined ? {} : { cancellationSignal }),
           outputContractRef,
           manifestJson,
@@ -312,6 +319,12 @@ export const runConversationCheckpointCompaction = (
           admissionHint: {
             lane: "interactive",
             fairKey: String(input.execution.workspaceId),
+            ...(input.admissionDeploymentKey !== undefined
+              ? { deploymentKey: input.admissionDeploymentKey }
+              : {}),
+            ...(input.admissionIsLocalEndpoint !== undefined
+              ? { isLocalEndpoint: input.admissionIsLocalEndpoint }
+              : {}),
           },
         }),
         {

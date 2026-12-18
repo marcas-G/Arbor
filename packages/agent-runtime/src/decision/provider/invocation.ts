@@ -36,6 +36,11 @@ import {
 import type { AgentStepContext } from "../../step-context.js";
 import type { ModelDecisionDependencies } from "../contract.js";
 import type { ConversationDecisionContextResult } from "../conversation-context.js";
+import {
+  compactionTargetFields,
+  resolveEffectiveRoleTarget,
+  routingFailureOf,
+} from "../preparation/turn-context-helpers.js";
 import type { OverflowRecoveryState } from "../recovery/overflow-state.js";
 import type { ProviderInvocationError } from "./errors.js";
 import {
@@ -291,6 +296,20 @@ export const invokePreparedProviderTurn = (
             });
           }
         }
+        const compactionTarget = resolveEffectiveRoleTarget({
+          role: "Compaction",
+          baseCapability: capability,
+          defaultBindingFingerprint: currentBindingFingerprint,
+          options,
+        });
+        if (compactionTarget.routingError !== undefined) {
+          return yield* Effect.fail<ProviderInvocationError>(
+            routingFailureOf(compactionTarget.routingError),
+          );
+        }
+        const effectiveNativeSupported =
+          nativeSupported && compactionTarget.nativeSupported;
+        const compactionFields = compactionTargetFields(compactionTarget);
         const compacted = conversationExecution
           ? yield* Effect.gen(function* () {
               if (
@@ -331,17 +350,14 @@ export const invokePreparedProviderTurn = (
                   coveredThrough,
                   currentMessageId: exactConversation?.messageId ?? "",
                   currentResponseJob: conversationCurrentJob,
-                  checkpointKind: nativeSupported
+                  checkpointKind: effectiveNativeSupported
                     ? "ProviderNative"
                     : "Summary",
                   ...(responseLanguageInstruction === undefined
                     ? {}
                     : { responseLanguageInstruction }),
-                  bindingFingerprint: currentBindingFingerprint,
-                  modelRef: capability.modelRef,
-                  ...(options.secretRef === undefined
-                    ? {}
-                    : { secretRef: options.secretRef }),
+                  bindingFingerprint: compactionTarget.bindingFingerprint,
+                  ...compactionFields,
                   fence: overflowFence,
                   updatedAt: yield* now(),
                   ...(options.qualificationProbe === undefined
@@ -372,11 +388,8 @@ export const invokePreparedProviderTurn = (
                       },
                     }),
                 currentEpoch: stepContext.contextEpoch,
-                modelRef: capability.modelRef,
-                ...(options.secretRef === undefined
-                  ? {}
-                  : { secretRef: options.secretRef }),
-                bindingFingerprint: stepContext.bindingFingerprint,
+                ...compactionFields,
+                bindingFingerprint: compactionTarget.bindingFingerprint,
                 inputFrontier: stepContext.inputFrontier,
                 contextRefs: messageContextRefs,
                 inputItems,
@@ -384,7 +397,7 @@ export const invokePreparedProviderTurn = (
                 maxInputTokens: (() => {
                   const windowBudget = Math.max(
                     1024,
-                    capability.contextWindow - 3072,
+                    compactionTarget.capability.contextWindow - 3072,
                   );
                   let actualChars = 0;
                   for (const item of inputItems) {
@@ -397,7 +410,7 @@ export const invokePreparedProviderTurn = (
                   return Math.min(windowBudget, reactiveCap);
                 })(),
                 fence: overflowFence,
-                nativeSupported,
+                nativeSupported: effectiveNativeSupported,
               },
               compactionDependencies,
             );

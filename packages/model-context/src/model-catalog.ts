@@ -87,11 +87,18 @@ export const ModelCapabilityPortLive = (
   providerSupportsContinuation = false,
 ): Layer.Layer<ModelCapabilityPort> =>
   Layer.succeed(ModelCapabilityPort, {
-    resolve: ({ requiredCapabilities }) => {
+    resolve: ({ requiredCapabilities, modelRef }) => {
       const candidates = catalog.entries.filter((entry) =>
         satisfies(entry.capability, requiredCapabilities),
       );
+      const requestedModelRef =
+        typeof modelRef === "string" && modelRef.trim().length > 0
+          ? modelRef.trim()
+          : undefined;
       const chosen =
+        (requestedModelRef !== undefined
+          ? candidates.find((entry) => entry.modelRef === requestedModelRef)
+          : undefined) ??
         (preferredModelRef !== undefined
           ? candidates.find((entry) => entry.modelRef === preferredModelRef)
           : undefined) ??

@@ -1,11 +1,28 @@
-import type { WorkspaceId } from "@arbor/domain";
-import type {
-  CpuWorkingNoteRecord,
-  PortableModelRequestV2,
-  WorkspaceLongTermMemoryPortService,
-  WorkspaceLongTermMemorySnapshot,
+import {
+  ContextEpochNumber,
+  ExecutionId,
+  type ProviderTurnId,
+  parse,
+  SessionId,
+  type WorkspaceId,
+} from "@arbor/domain";
+import {
+  type CpuWorkingNoteRecord,
+  type PortableModelRequestV2,
+  type ProviderAdmissionService,
+  type ProviderExecutionPolicyOverrides,
+  type ProviderPortService,
+  type ProviderRuntimeService,
+  type SecretMaterial,
+  type SecretRef,
+  type SecretStorePortService,
+  sha256Hex,
+  type WorkspaceLongTermMemoryPortService,
+  type WorkspaceLongTermMemorySnapshot,
 } from "@arbor/ports";
-import { Effect } from "effect";
+import { Effect, Option } from "effect";
+import type { SqlClient as SqlClientService } from "effect/unstable/sql/SqlClient";
+import { collectProviderPortWithAdmission } from "./provider-port-admission.js";
 
 const DREAMING_OUTPUT_SCHEMA_JSON = JSON.stringify({
   type: "object",
@@ -71,7 +88,7 @@ export const parseDreamingPlan = (raw: string): DreamingModelPlan | null => {
   }
 };
 
-export const DREAMING_TURN_TIMEOUT_MS = 90_000;
+const DREAMING_TURN_TIMEOUT_MS = 90_000;
 const DREAMING_STALE_GRACE_MS = 60_000;
 export const DREAMING_STALE_RUN_TIMEOUT_MS =
   DREAMING_TURN_TIMEOUT_MS + DREAMING_STALE_GRACE_MS;
@@ -192,4 +209,219 @@ export const applyDreamingTopicUpdates = (input: {
       }
     }
     return { topicsUpdated, topicErrors };
+  });
+
+export const invokeDreamingModelTurn = (
+  deps: {
+    readonly providerPortOpt: Option.Option<ProviderPortService>;
+    readonly providerAdmissionOpt: Option.Option<ProviderAdmissionService>;
+    readonly secretStoreOpt: Option.Option<SecretStorePortService>;
+    readonly providerRuntimeOpt: Option.Option<ProviderRuntimeService>;
+    readonly sqlOpt: Option.Option<SqlClientService>;
+    readonly resolveAdmissionTarget?: () => {
+      readonly deploymentKey?: string | undefined;
+      readonly isLocalEndpoint?: boolean | undefined;
+    };
+  },
+  params: {
+    readonly providerTurnId: ProviderTurnId;
+    readonly workspaceId: WorkspaceId;
+    readonly dreamRunId: string;
+    readonly triggerKind: "AUTO" | "MANUAL";
+    readonly modelRef: string;
+    readonly secretRef?: SecretRef;
+    readonly executionPolicyOverrides?: ProviderExecutionPolicyOverrides;
+    readonly admissionDeploymentKey?: string;
+    readonly admissionIsLocalEndpoint?: boolean;
+    readonly providerPort?: ProviderPortService;
+    readonly secretStore?: SecretStorePortService;
+    readonly request: PortableModelRequestV2;
+  },
+): Effect.Effect<
+  | { readonly ok: true; readonly rawText: string }
+  | {
+      readonly ok: false;
+      readonly skippedNoAnchor?: true;
+      readonly errorDetail?: string;
+    }
+> =>
+  Effect.gen(function* () {
+    const activeProvider =
+      params.providerPort ??
+      (Option.isSome(deps.providerPortOpt)
+        ? deps.providerPortOpt.value
+        : undefined);
+    if (activeProvider !== undefined) {
+      const activeSecretStore =
+        params.secretStore ??
+        (Option.isSome(deps.secretStoreOpt)
+          ? deps.secretStoreOpt.value
+          : undefined);
+      let secretMaterial: SecretMaterial | undefined;
+      if (params.secretRef !== undefined) {
+        if (activeSecretStore === undefined) {
+          return {
+            ok: false as const,
+            errorDetail: "Dreaming target secret store unavailable",
+          };
+        }
+        const secretResult = yield* Effect.result(
+          activeSecretStore.resolve(params.secretRef),
+        );
+        if (secretResult._tag === "Failure") {
+          return {
+            ok: false as const,
+            errorDetail: `Dreaming target secret unavailable (${secretResult.failure._tag})`,
+          };
+        }
+        secretMaterial = secretResult.success;
+      }
+      const admissionTarget = deps.resolveAdmissionTarget?.();
+      const controller = new AbortController();
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const collected = yield* collectProviderPortWithAdmission({
+        admission: Option.isSome(deps.providerAdmissionOpt)
+          ? deps.providerAdmissionOpt.value
+          : undefined,
+        deploymentKey:
+          params.admissionDeploymentKey ??
+          admissionTarget?.deploymentKey ??
+          params.modelRef,
+        isLocalEndpoint:
+          params.admissionIsLocalEndpoint ??
+          admissionTarget?.isLocalEndpoint ??
+          false,
+        lane: "background",
+        fairKey: String(params.workspaceId),
+        cancellationSignal: controller.signal,
+        runStream: () => {
+          const startMs = Date.now();
+          const deadlineIso = new Date(
+            startMs + DREAMING_TURN_TIMEOUT_MS,
+          ).toISOString();
+          timer = setTimeout(
+            () => controller.abort(),
+            DREAMING_TURN_TIMEOUT_MS,
+          );
+          return activeProvider.runTurn({
+            request: params.request,
+            context: {
+              providerTurnId: params.providerTurnId,
+              attemptNo: 0,
+              ...(params.secretRef !== undefined
+                ? { secretRef: params.secretRef }
+                : {}),
+              ...(secretMaterial !== undefined ? { secretMaterial } : {}),
+              cancellationSignal: controller.signal,
+              turnDeadlineAt: deadlineIso,
+            },
+          });
+        },
+      }).pipe(
+        Effect.ensuring(
+          Effect.sync(() => {
+            if (timer !== undefined) clearTimeout(timer);
+          }),
+        ),
+        Effect.result,
+      );
+      if (collected._tag === "Failure") {
+        return {
+          ok: false as const,
+          errorDetail: formatDreamError(collected.failure),
+        };
+      }
+      const rawText = Array.from(collected.success)
+        .filter(
+          (ev) => ev._tag === "Canonical" && ev.event._tag === "TextDelta",
+        )
+        .map((ev) =>
+          ev._tag === "Canonical" && ev.event._tag === "TextDelta"
+            ? ev.event.text
+            : "",
+        )
+        .join("");
+      return { ok: true as const, rawText };
+    }
+    if (Option.isNone(deps.providerRuntimeOpt)) {
+      return { ok: false as const, errorDetail: "Provider unavailable" };
+    }
+    const anchor = Option.isSome(deps.sqlOpt)
+      ? yield* Effect.match(
+          deps.sqlOpt.value.unsafe<{
+            readonly execution_id: string;
+            readonly session_id: string;
+          }>(
+            "SELECT execution_id, session_id FROM executions WHERE workspace_id = ? ORDER BY admitted_at DESC LIMIT 1",
+            [String(params.workspaceId)],
+          ),
+          {
+            onSuccess: (rows) =>
+              rows[0] !== undefined
+                ? {
+                    executionId: parse(ExecutionId)(rows[0].execution_id),
+                    sessionId: parse(SessionId)(rows[0].session_id),
+                  }
+                : undefined,
+            onFailure: () => undefined,
+          },
+        )
+      : undefined;
+    if (anchor === undefined) {
+      return { ok: false as const, skippedNoAnchor: true as const };
+    }
+    const dreamingEpoch = parse(ContextEpochNumber)(0);
+    return yield* Effect.match(
+      deps.providerRuntimeOpt.value.runTurn({
+        providerTurnId: params.providerTurnId,
+        executionId: anchor.executionId,
+        sessionId: anchor.sessionId,
+        contextEpoch: dreamingEpoch,
+        modelRef: params.modelRef,
+        outputContractRef: params.request.outputContractRef,
+        manifestJson: JSON.stringify({
+          kind: "workspace-dreaming",
+          providerTurnId: params.providerTurnId,
+          executionId: anchor.executionId,
+          sessionId: anchor.sessionId,
+          contextEpoch: dreamingEpoch,
+          modelRef: params.modelRef,
+          outputContractRef: params.request.outputContractRef,
+          compiledRequestHash: sha256Hex(JSON.stringify(params.request)),
+          dreamRunId: params.dreamRunId,
+          workspaceId: params.workspaceId,
+          triggerKind: params.triggerKind,
+        }),
+        request: params.request,
+        admissionHint: {
+          lane: "background",
+          fairKey: String(params.workspaceId),
+          ...(params.admissionDeploymentKey !== undefined
+            ? { deploymentKey: params.admissionDeploymentKey }
+            : {}),
+          ...(params.admissionIsLocalEndpoint !== undefined
+            ? { isLocalEndpoint: params.admissionIsLocalEndpoint }
+            : {}),
+        },
+        ...(params.secretRef === undefined
+          ? {}
+          : { secretRef: params.secretRef }),
+        ...(params.executionPolicyOverrides === undefined
+          ? {}
+          : { executionPolicyOverrides: params.executionPolicyOverrides }),
+      }),
+      {
+        onSuccess: (res) => ({
+          ok: true as const,
+          rawText: res.events
+            .filter((e) => e._tag === "TextDelta")
+            .map((e) => e.text)
+            .join(""),
+        }),
+        onFailure: (error) => ({
+          ok: false as const,
+          errorDetail: formatDreamError(error),
+        }),
+      },
+    );
   });

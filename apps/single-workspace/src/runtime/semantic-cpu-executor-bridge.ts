@@ -207,6 +207,14 @@ export const makeSemanticCpuExecutorBridgeLayer = (
           Effect.gen(function* () {
             const { execution, context, invocation } = input;
             const target = yield* resolveExecutorTarget(execution.workspaceId);
+            if (target.routingError !== undefined) {
+              return yield* Effect.fail({
+                _tag: "ProviderFailure" as const,
+                kind: "RequestRejected" as const,
+                taxonomyVersion: "phase1-v2" as const,
+                safeDiagnostic: target.routingError,
+              });
+            }
             const networkEnabled = yield* resolveNetworkEnabled(
               execution.projectId,
               execution.workspaceId,
@@ -344,10 +352,22 @@ export const makeSemanticCpuExecutorBridgeLayer = (
                   admissionHint: {
                     lane: "delegated",
                     fairKey: String(execution.workspaceId),
+                    ...(target.admissionDeploymentKey !== undefined
+                      ? { deploymentKey: target.admissionDeploymentKey }
+                      : {}),
+                    ...(target.admissionIsLocalEndpoint !== undefined
+                      ? { isLocalEndpoint: target.admissionIsLocalEndpoint }
+                      : {}),
                   },
                   ...(target.secretRef === undefined
                     ? {}
                     : { secretRef: target.secretRef }),
+                  ...(target.executionPolicyOverrides === undefined
+                    ? {}
+                    : {
+                        executionPolicyOverrides:
+                          target.executionPolicyOverrides,
+                      }),
                   onProgress: (event) => {
                     if (
                       event._tag === "ProviderEvent" &&

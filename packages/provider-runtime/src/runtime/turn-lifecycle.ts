@@ -239,6 +239,9 @@ export const startNewTurnWithManifest = (params: {
 
 export const resolveTurnSecretMaterial = (params: {
   readonly input: ProviderRunInput;
+  readonly secretRefOverride?: {
+    readonly secretRef: import("@arbor/ports").SecretRef | undefined;
+  };
   readonly turnDeadlineAtMs: number;
   readonly secretStore: SecretStorePortService;
   readonly clock: ClockService;
@@ -249,6 +252,7 @@ export const resolveTurnSecretMaterial = (params: {
   Effect.gen(function* () {
     const {
       input,
+      secretRefOverride,
       turnDeadlineAtMs,
       secretStore,
       clock,
@@ -256,12 +260,16 @@ export const resolveTurnSecretMaterial = (params: {
       tx,
       store,
     } = params;
+    const effectiveSecretRef =
+      secretRefOverride !== undefined
+        ? secretRefOverride.secretRef
+        : input.secretRef;
     const authResult = yield* Effect.timeoutOption(
       Effect.result(
         Effect.gen(function* () {
-          return input.secretRef === undefined
+          return effectiveSecretRef === undefined
             ? undefined
-            : yield* secretStore.resolve(input.secretRef);
+            : yield* secretStore.resolve(effectiveSecretRef);
         }),
       ),
       Math.max(1, turnDeadlineAtMs - runtimeClock.epochMillis()),

@@ -43,6 +43,11 @@ import {
 } from "../checkpoint/conversation/projection.js";
 import type { ModelDecisionDependencies } from "./contract.js";
 import type { ConversationDecisionContextError } from "./errors.js";
+import {
+  compactionTargetFields,
+  resolveEffectiveRoleTarget,
+  routingFailureOf,
+} from "./preparation/turn-context-helpers.js";
 import { resolveExecutionReasoningEffort } from "./reasoning-effort.js";
 import {
   applyWorkspaceSessionActionDirective,
@@ -557,6 +562,17 @@ export const loadConversationDecisionContext = (
             resolveResponseLanguageInstruction(
               options.loadAgentPreferences?.(),
             );
+          const compactionTarget = resolveEffectiveRoleTarget({
+            role: "Compaction",
+            baseCapability: capability,
+            defaultBindingFingerprint: currentBindingFingerprint,
+            options,
+          });
+          if (compactionTarget.routingError !== undefined) {
+            return yield* Effect.fail<ConversationDecisionContextError>(
+              routingFailureOf(compactionTarget.routingError),
+            );
+          }
           const compacted = yield* runConversationCheckpointCompaction(
             {
               execution: input.execution,
@@ -584,15 +600,8 @@ export const loadConversationDecisionContext = (
               ...(responseLanguageInstruction === undefined
                 ? {}
                 : { responseLanguageInstruction }),
-              bindingFingerprint: currentBindingFingerprint,
-              modelRef:
-                options.resolveModelForRole?.(
-                  "Compaction",
-                  capability.modelRef,
-                ) ?? capability.modelRef,
-              ...(options.secretRef === undefined
-                ? {}
-                : { secretRef: options.secretRef }),
+              bindingFingerprint: compactionTarget.bindingFingerprint,
+              ...compactionTargetFields(compactionTarget),
               fence: loopStepFence,
               updatedAt: yield* now(),
               ...(options.qualificationProbe === undefined
@@ -647,7 +656,7 @@ export const loadConversationDecisionContext = (
           activeSessionAction,
           claimedMessageId: String(claimed.messageId),
           execution: input.execution,
-          capabilityModelRef: capability.modelRef,
+          capability,
           currentBindingFingerprint,
           turn,
           loopStep,

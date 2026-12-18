@@ -231,15 +231,22 @@ export const ModelContextLive: Layer.Layer<
           } as TurnPreparation;
         }
 
+        const overrideModelRef =
+          input.modelRefOverride !== undefined &&
+          input.modelRefOverride.trim().length > 0
+            ? input.modelRefOverride.trim()
+            : undefined;
         const capability = yield* capabilityPort.resolve({
           binding: input.binding,
           cognitiveMode: input.cognitiveMode,
           requiredCapabilities: [],
+          ...(overrideModelRef !== undefined
+            ? { modelRef: overrideModelRef }
+            : {}),
         });
         const effectiveCapability =
-          input.modelRefOverride !== undefined &&
-          input.modelRefOverride.trim().length > 0
-            ? { ...capability, modelRef: input.modelRefOverride.trim() }
+          overrideModelRef !== undefined
+            ? { ...capability, modelRef: overrideModelRef }
             : capability;
         const tools = input.turnProfile.executableTools;
         const controlTools = input.turnProfile.controlTools;

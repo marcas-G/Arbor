@@ -26,6 +26,11 @@ import {
 import type { AgentStepContext } from "../../step-context.js";
 import type { ModelDecisionDependencies } from "../contract.js";
 import type { ConversationDecisionContextResult } from "../conversation-context.js";
+import {
+  compactionTargetFields,
+  resolveEffectiveRoleTarget,
+  routingFailureOf,
+} from "../preparation/turn-context-helpers.js";
 import type { ResumeOverflowCompactionError } from "./errors.js";
 import type { OverflowRecoveryState } from "./overflow-state.js";
 
@@ -158,6 +163,22 @@ export const resumePinnedOverflowCompaction = (
           _tag: "AgentLoopStepReplayBindingMismatch",
         });
       }
+      const compactionTarget = resolveEffectiveRoleTarget({
+        role: "Compaction",
+        baseCapability: capability,
+        defaultBindingFingerprint: currentBindingFingerprint,
+        options,
+      });
+      if (compactionTarget.routingError !== undefined) {
+        return yield* Effect.fail<ResumeOverflowCompactionError>(
+          routingFailureOf(compactionTarget.routingError),
+        );
+      }
+      const compactionFields = compactionTargetFields(compactionTarget);
+      const effectiveNativeSupported =
+        resumeOverflowNativeCompaction &&
+        providerNativeSupported &&
+        compactionTarget.nativeSupported;
       const compacted = conversationExecution
         ? yield* Effect.gen(function* () {
             if (
@@ -202,18 +223,14 @@ export const resumePinnedOverflowCompaction = (
                 coveredThrough,
                 currentMessageId: exactConversation?.messageId ?? "",
                 currentResponseJob: conversationCurrentJob,
-                checkpointKind:
-                  resumeOverflowNativeCompaction && providerNativeSupported
-                    ? "ProviderNative"
-                    : "Summary",
+                checkpointKind: effectiveNativeSupported
+                  ? "ProviderNative"
+                  : "Summary",
                 ...(responseLanguageInstruction === undefined
                   ? {}
                   : { responseLanguageInstruction }),
-                bindingFingerprint: currentBindingFingerprint,
-                modelRef: capability.modelRef,
-                ...(options.secretRef === undefined
-                  ? {}
-                  : { secretRef: options.secretRef }),
+                bindingFingerprint: compactionTarget.bindingFingerprint,
+                ...compactionFields,
                 fence: loopStepFence,
                 updatedAt: yield* now(),
                 ...(options.qualificationProbe === undefined
@@ -244,19 +261,18 @@ export const resumePinnedOverflowCompaction = (
                     },
                   }),
               currentEpoch: stepContext.contextEpoch,
-              modelRef: capability.modelRef,
-              ...(options.secretRef === undefined
-                ? {}
-                : { secretRef: options.secretRef }),
-              bindingFingerprint: stepContext.bindingFingerprint,
+              ...compactionFields,
+              bindingFingerprint: compactionTarget.bindingFingerprint,
               inputFrontier: stepContext.inputFrontier,
               contextRefs: messageContextRefs,
               inputItems,
               ...compactionWorkPinning,
-              maxInputTokens: Math.max(1024, capability.contextWindow - 3072),
+              maxInputTokens: Math.max(
+                1024,
+                compactionTarget.capability.contextWindow - 3072,
+              ),
               fence: loopStepFence,
-              nativeSupported:
-                resumeOverflowNativeCompaction && providerNativeSupported,
+              nativeSupported: effectiveNativeSupported,
               ...(resumeOverflowNativeCompactionInput === undefined
                 ? {}
                 : { nativeRecovery: resumeOverflowNativeCompactionInput }),

@@ -293,6 +293,9 @@ if (
     });
     const providerHotReload =
       makeProviderHotReloadController(explicitConfigPath);
+    if (loadedConfig?.ok === true && hasConfiguredModel(loadedConfig)) {
+      providerHotReload.reloadFromConfigPath(loadedConfig.path);
+    }
     const previewBridgeRef: {
       current: WorkspacePreviewBridgeRegistry | undefined;
     } = { current: undefined };
