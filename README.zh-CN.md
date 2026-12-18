@@ -94,14 +94,14 @@
 
 ### 安装 Linux 发布版 *（推荐）*
 
-**环境要求：** **Linux**（`x64` 或 `arm64`）并安装 **`bwrap`**（Bubblewrap）。[GitHub Releases](https://github.com/marcas-G/Arbor/releases/latest)（`v1.0.0`）预构建包自带 Node.js 运行时，安装脚本会自动完成 SHA-256 校验与沙箱环境检测。
+**环境要求：** **Linux**（`x64` 或 `arm64`）并安装 **`bwrap`**（Bubblewrap）。[GitHub Releases](https://github.com/marcas-G/Arbor/releases/latest)（`v3.1.0`）预构建包自带 Node.js 运行时，安装脚本会自动完成 SHA-256 校验与沙箱环境检测。
 
 ```bash
 curl -fsSL https://github.com/marcas-G/Arbor/releases/latest/download/install.sh | bash
 arbor open
 ```
 
-如需离线或手动校验安装，可从[最新发布页](https://github.com/marcas-G/Arbor/releases/latest)下载 `arbor-1.0.0-linux-x64.tar.gz` 或 `arbor-1.0.0-linux-arm64.tar.gz` 及 `SHA256SUMS`，再通过 `install.sh --archive` 安装。
+如需离线或手动校验安装，可从[最新发布页](https://github.com/marcas-G/Arbor/releases/latest)下载 `arbor-3.1.0-linux-x64.tar.gz` 或 `arbor-3.1.0-linux-arm64.tar.gz` 及 `SHA256SUMS`，再通过 `install.sh --archive` 安装。
 
 > [!TIP]
 > 首次启动会自动打开本地浏览器配置向导，连接真实模型服务商（**OpenAI**、**Anthropic**、**Google Gemini**，或 DeepSeek、Qwen、OpenRouter 等 **OpenAI 兼容接口**），通过连通性检测并将凭据私有保存至本地后进入工作台。
