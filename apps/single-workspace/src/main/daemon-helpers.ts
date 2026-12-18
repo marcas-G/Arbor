@@ -1,5 +1,6 @@
 import { parse, WorkspaceId } from "@arbor/domain";
 import type { SingleWorkspaceConfig } from "../composition/config.js";
+import type { ScheduledAutoBackupOptions } from "../maintenance/scheduled-auto-backup.js";
 import type { WorkspacePreviewLifecycle } from "../transport/v1-runtime-preview-handlers.js";
 import type { WorkspacePreviewBridgeRegistry } from "../transport/workspace-preview-gateway.js";
 
@@ -67,6 +68,8 @@ export interface ProductionDaemonRunConfig
   readonly schedulerQualificationProbe?: (
     event: SchedulerQualificationEvent,
   ) => void;
+  /** Periodic online user-data auto-backup policy (`#86`). */
+  readonly autoBackup?: ScheduledAutoBackupOptions;
 }
 
 export const reportStartupPhase = (

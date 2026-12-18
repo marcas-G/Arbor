@@ -16,6 +16,7 @@ import {
   removeStaleDaemonTokenFile,
 } from "./main/daemon-token.js";
 import { withRuntimeWriterPermit } from "./main/writer-permit.js";
+import { makeScheduledAutoBackupController } from "./maintenance/scheduled-auto-backup.js";
 import { defaultSandboxAuthoritySource } from "./sandbox/sandbox-authority-default.js";
 import { hasLinuxWorkspaceWriteEnabledQualificationSync } from "./sandbox/sandbox-linux-qualification.js";
 import { hasConfiguredModel, makeModelSetup } from "./settings/model-setup.js";
@@ -56,15 +57,29 @@ const hasTestQualificationProbe = (
 
 /** The long-running production daemon: start, then tick forever until
  * interrupted (the stop signal). */
-export const runDaemonForever = (config: ProductionDaemonRunConfig = {}) =>
-  withRuntimeWriterPermit(
-    resolveDaemonRuntimePaths(config.databaseFile).databaseFile,
+export const runDaemonForever = (config: ProductionDaemonRunConfig = {}) => {
+  const runtimePaths = resolveDaemonRuntimePaths(config.databaseFile);
+  return withRuntimeWriterPermit(
+    runtimePaths.databaseFile,
     config.startupDiagnosticProbe,
     Effect.gen(function* () {
+      const hasQualificationProbe = hasTestQualificationProbe(config);
       const { deployment, schedulerTick, conversationTick } =
         yield* runProductionDaemon(config, {
-          concurrentExecutions: !hasTestQualificationProbe(config),
+          concurrentExecutions: !hasQualificationProbe,
         });
+      const autoBackupController = makeScheduledAutoBackupController({
+        databaseFile: runtimePaths.databaseFile,
+        ...(config.blobRoot !== undefined
+          ? { blobDir: config.blobRoot }
+          : runtimePaths.blobRoot !== undefined
+            ? { blobDir: runtimePaths.blobRoot }
+            : {}),
+        ...config.autoBackup,
+        ...(config.autoBackup?.enabled === undefined && hasQualificationProbe
+          ? { enabled: false }
+          : {}),
+      });
       if (config.modelSetup?.configured === false) {
         if (config.modelSetup.waitUntilConfigured !== undefined) {
           const waitUntilConfigured = config.modelSetup.waitUntilConfigured;
@@ -80,6 +95,7 @@ export const runDaemonForever = (config: ProductionDaemonRunConfig = {}) =>
           yield* deployment.daemon.pollConsumers;
           yield* deployment.daemon.recoveryTick;
           yield* conversationTick;
+          yield* Effect.promise(() => autoBackupController.poll());
           yield* Effect.sleep(Duration.millis(config.tickIntervalMs ?? 1000));
         }).pipe(
           Effect.catch((cause) =>
@@ -91,6 +107,7 @@ export const runDaemonForever = (config: ProductionDaemonRunConfig = {}) =>
       );
     }),
   );
+};
 
 /** Parse and validate `ARBOR_HTTP_PORT` (integer in 0..65535; 0 = ephemeral). */
 export const parseArborHttpPort = (

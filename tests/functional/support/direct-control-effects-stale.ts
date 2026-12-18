@@ -511,7 +511,7 @@ export const expireLiveOwnerLeaseForStaleProbe = (
   databaseFile: string,
   executionId: string,
 ) => {
-  const db = new DatabaseSync(databaseFile);
+  const db = new DatabaseSync(databaseFile, { timeout: 15_000 });
   try {
     db.exec("BEGIN IMMEDIATE");
     const before = db

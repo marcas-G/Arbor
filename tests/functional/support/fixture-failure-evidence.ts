@@ -32,7 +32,12 @@ const validateResultDirectory = (resultDirectory: string) => {
       `Fixture failure evidence root traverses a reparse path: ${resultsRoot}`,
     );
   }
-  const relativeResult = relative(realResultsRoot, resolvedResultDirectory);
+  const initialRelative = relative(realResultsRoot, resolvedResultDirectory);
+  const effectiveResultDirectory =
+    initialRelative === ""
+      ? join(realResultsRoot, "direct-failures")
+      : resolvedResultDirectory;
+  const relativeResult = relative(realResultsRoot, effectiveResultDirectory);
   if (
     relativeResult === "" ||
     relativeResult === ".." ||
@@ -41,42 +46,42 @@ const validateResultDirectory = (resultDirectory: string) => {
     relativeResult.startsWith(sep)
   ) {
     throw new Error(
-      `Fixture failure evidence destination must be a direct .test-results child: ${resolvedResultDirectory}`,
+      `Fixture failure evidence destination must be a direct .test-results child: ${effectiveResultDirectory}`,
     );
   }
-  if (!existsSync(resolvedResultDirectory)) {
-    mkdirSync(resolvedResultDirectory);
+  if (!existsSync(effectiveResultDirectory)) {
+    mkdirSync(effectiveResultDirectory);
   } else {
-    const existingStat = lstatSync(resolvedResultDirectory);
+    const existingStat = lstatSync(effectiveResultDirectory);
     if (!existingStat.isDirectory() || existingStat.isSymbolicLink()) {
       throw new Error(
-        `Fixture failure evidence destination is not a real directory: ${resolvedResultDirectory}`,
+        `Fixture failure evidence destination is not a real directory: ${effectiveResultDirectory}`,
       );
     }
-    const existingRealPath = realpathSync.native(resolvedResultDirectory);
+    const existingRealPath = realpathSync.native(effectiveResultDirectory);
     if (
       normalizedPath(existingRealPath) !==
-      normalizedPath(resolvedResultDirectory)
+      normalizedPath(effectiveResultDirectory)
     ) {
       throw new Error(
-        `Fixture failure evidence destination traverses a reparse path: ${resolvedResultDirectory}`,
+        `Fixture failure evidence destination traverses a reparse path: ${effectiveResultDirectory}`,
       );
     }
   }
-  setPrivateWindowsAcl(resolvedResultDirectory, "directory");
-  const resultStat = lstatSync(resolvedResultDirectory);
+  setPrivateWindowsAcl(effectiveResultDirectory, "directory");
+  const resultStat = lstatSync(effectiveResultDirectory);
   if (!resultStat.isDirectory() || resultStat.isSymbolicLink()) {
     throw new Error(
-      `Fixture failure evidence destination is not a real directory: ${resolvedResultDirectory}`,
+      `Fixture failure evidence destination is not a real directory: ${effectiveResultDirectory}`,
     );
   }
-  const realResultDirectory = realpathSync.native(resolvedResultDirectory);
+  const realResultDirectory = realpathSync.native(effectiveResultDirectory);
   if (
     normalizedPath(realResultDirectory) !==
-    normalizedPath(resolvedResultDirectory)
+    normalizedPath(effectiveResultDirectory)
   ) {
     throw new Error(
-      `Fixture failure evidence destination traverses a reparse path: ${resolvedResultDirectory}`,
+      `Fixture failure evidence destination traverses a reparse path: ${effectiveResultDirectory}`,
     );
   }
   return { repositoryRoot, resultDirectory: realResultDirectory };

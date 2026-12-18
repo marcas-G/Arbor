@@ -51,7 +51,7 @@ export const buildTestReconciliationConfig = ({
   // composition continues to expose shell@3 as NonIdempotent.
   SHELL_DEFINITION.hash = "shell-v3-ah7-test-reconciliation";
   SHELL_DEFINITION.sideEffectSemantics = "Reconcilable";
-  const db = new DatabaseSync(databaseFile);
+  const db = new DatabaseSync(databaseFile, { timeout: 15_000 });
   try {
     db.exec(`CREATE TABLE IF NOT EXISTS ah7_test_external_effects (
       effect_key TEXT PRIMARY KEY,
@@ -122,7 +122,7 @@ export const buildTestReconciliationConfig = ({
       let stage = "open-source-database";
       return Effect.tryPromise({
         try: async () => {
-          const source = new DatabaseSync(databaseFile);
+          const source = new DatabaseSync(databaseFile, { timeout: 15_000 });
           try {
             stage = "read-source-state-and-prepare-result";
             source.exec(`CREATE TABLE IF NOT EXISTS ah7_test_reconciliation_calls (
@@ -227,7 +227,9 @@ export const buildTestReconciliationConfig = ({
               setImmediate(() => {
                 let returnedAtDb;
                 try {
-                  returnedAtDb = new DatabaseSync(databaseFile);
+                  returnedAtDb = new DatabaseSync(databaseFile, {
+                    timeout: 15_000,
+                  });
                   returnedAtDb
                     .prepare(
                       "UPDATE ah7_test_reconciliation_calls SET returned_at = ? WHERE call_no = ?",
@@ -498,7 +500,7 @@ export const buildTestReconciliationConfig = ({
         Effect.tap((outcome) =>
           Effect.sync(() => {
             if (outcome.settlement._tag !== "Success") return;
-            const source = new DatabaseSync(databaseFile);
+            const source = new DatabaseSync(databaseFile, { timeout: 15_000 });
             try {
               const artifacts = source
                 .prepare(
