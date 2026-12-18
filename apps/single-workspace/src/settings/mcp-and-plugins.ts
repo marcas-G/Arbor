@@ -51,19 +51,24 @@ interface PersistedMcpSecretsFile {
   readonly secrets?: Readonly<Record<string, McpServerSecretEntry>>;
 }
 
+const FORBIDDEN_PROTO_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+const isSafeRecordKey = (key: string): boolean =>
+  key.length > 0 && !FORBIDDEN_PROTO_KEYS.has(key);
+
 const sanitizeStringMap = (
   input: Readonly<Record<string, string>> | undefined,
 ): Record<string, string> => {
   if (input === undefined || typeof input !== "object" || input === null) {
     return {};
   }
-  const out: Record<string, string> = {};
+  const entries = new Map<string, string>();
   for (const [rawKey, rawVal] of Object.entries(input)) {
     const key = rawKey.trim();
-    if (key.length === 0 || typeof rawVal !== "string") continue;
-    out[key] = rawVal;
+    if (!isSafeRecordKey(key) || typeof rawVal !== "string") continue;
+    entries.set(key, rawVal);
   }
-  return out;
+  return Object.fromEntries(entries);
 };
 
 const stripMcpSecretFields = (
@@ -111,22 +116,28 @@ export const makeMcpConfigStore = (hostConfigDir: string): McpConfigStore => {
   const globalFile = join(hostConfigDir, "mcp.json");
   const secretsFile = join(hostConfigDir, "mcp-secrets.json");
 
-  const readSecretsMap = (): Record<string, McpServerSecretEntry> => {
+  const readSecretsMap = (): Map<string, McpServerSecretEntry> => {
     const parsed = safeReadJson<PersistedMcpSecretsFile>(secretsFile, {});
+    const out = new Map<string, McpServerSecretEntry>();
     if (
       parsed.secrets === undefined ||
       typeof parsed.secrets !== "object" ||
       parsed.secrets === null
     ) {
-      return {};
+      return out;
     }
-    return { ...parsed.secrets };
+    for (const [k, v] of Object.entries(parsed.secrets)) {
+      if (isSafeRecordKey(k) && v !== undefined && v !== null) {
+        out.set(k, v);
+      }
+    }
+    return out;
   };
 
   const writeSecretsMap = (
-    secrets: Readonly<Record<string, McpServerSecretEntry>>,
+    secrets: Map<string, McpServerSecretEntry>,
   ): void => {
-    atomicWriteJson(secretsFile, { secrets });
+    atomicWriteJson(secretsFile, { secrets: Object.fromEntries(secrets) });
   };
 
   const readRawFile = (
@@ -139,7 +150,7 @@ export const makeMcpConfigStore = (hostConfigDir: string): McpConfigStore => {
     if (!Array.isArray(parsed.servers)) return [];
     const secrets = readSecretsMap();
     return parsed.servers.map((s) =>
-      stripMcpSecretFields({ ...s, scope }, secrets[s.id]),
+      stripMcpSecretFields({ ...s, scope }, secrets.get(s.id)),
     );
   };
 
@@ -164,10 +175,10 @@ export const makeMcpConfigStore = (hostConfigDir: string): McpConfigStore => {
 
   return {
     read: readCombined,
-    readSecrets: (serverId) => readSecretsMap()[serverId] ?? {},
+    readSecrets: (serverId) => readSecretsMap().get(serverId) ?? {},
     upsert: (server, options) => {
       const secrets = readSecretsMap();
-      const priorSecret = secrets[server.id] ?? {};
+      const priorSecret = secrets.get(server.id) ?? {};
       const nextHeaders = server.clearHeaders
         ? {}
         : server.headers !== undefined
@@ -180,17 +191,17 @@ export const makeMcpConfigStore = (hostConfigDir: string): McpConfigStore => {
           : (priorSecret.env ?? {});
 
       if (
-        Object.keys(nextHeaders).length > 0 ||
-        Object.keys(nextEnv).length > 0
+        isSafeRecordKey(server.id) &&
+        (Object.keys(nextHeaders).length > 0 || Object.keys(nextEnv).length > 0)
       ) {
-        secrets[server.id] = {
+        secrets.set(server.id, {
           ...(Object.keys(nextHeaders).length > 0
             ? { headers: nextHeaders }
             : {}),
           ...(Object.keys(nextEnv).length > 0 ? { env: nextEnv } : {}),
-        };
+        });
       } else {
-        delete secrets[server.id];
+        secrets.delete(server.id);
       }
       writeSecretsMap(secrets);
 
@@ -204,7 +215,7 @@ export const makeMcpConfigStore = (hostConfigDir: string): McpConfigStore => {
         : globalFile;
       const sanitized = stripMcpSecretFields(
         { ...server, scope: targetScope },
-        secrets[server.id],
+        secrets.get(server.id),
       );
       const existing = (
         useWorkspace ? readWorkspace(options.workspaceRoot) : readGlobal()
@@ -214,8 +225,7 @@ export const makeMcpConfigStore = (hostConfigDir: string): McpConfigStore => {
     },
     remove: (serverId, options) => {
       const secrets = readSecretsMap();
-      if (serverId in secrets) {
-        delete secrets[serverId];
+      if (secrets.delete(serverId)) {
         writeSecretsMap(secrets);
       }
       let removedFromWorkspace = false;
@@ -309,28 +319,35 @@ export const makePluginStateStore = (
 ): PluginStateStore => {
   const stateFile = join(hostConfigDir, "plugins-state.json");
 
-  const readOverrides = (): Record<string, boolean> => {
+  const readOverridesMap = (): Map<string, boolean> => {
     const parsed = safeReadJson<PersistedPluginStateFile>(stateFile, {});
+    const out = new Map<string, boolean>();
     if (
       parsed.overrides === undefined ||
       typeof parsed.overrides !== "object" ||
       parsed.overrides === null
     ) {
-      return {};
+      return out;
     }
-    const out: Record<string, boolean> = {};
     for (const [k, v] of Object.entries(parsed.overrides)) {
-      if (typeof v === "boolean") out[k] = v;
+      if (isSafeRecordKey(k) && typeof v === "boolean") out.set(k, v);
     }
     return out;
   };
 
+  const readOverrides = (): Record<string, boolean> =>
+    Object.fromEntries(readOverridesMap());
+
   return {
     readOverrides,
     setEnabled: (pluginId, enabled) => {
-      const next = { ...readOverrides(), [pluginId]: enabled };
-      atomicWriteJson(stateFile, { overrides: next });
-      return next;
+      const next = readOverridesMap();
+      if (isSafeRecordKey(pluginId)) {
+        next.set(pluginId, enabled === true);
+      }
+      const record = Object.fromEntries(next);
+      atomicWriteJson(stateFile, { overrides: record });
+      return record;
     },
   };
 };

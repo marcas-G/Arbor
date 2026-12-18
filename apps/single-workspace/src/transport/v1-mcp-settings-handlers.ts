@@ -150,14 +150,16 @@ const fallbackProbeMcpServers = async (
           lastCheckedAt: checkedAt,
         });
       } catch (error) {
+        const isTimeout =
+          error instanceof Error &&
+          (error.name === "TimeoutError" || error.name === "AbortError");
         serverStatuses.push({
           serverId: srv.id,
           state: "error",
           toolCount: 0,
-          error: (error instanceof Error ? error.message : String(error)).slice(
-            0,
-            300,
-          ),
+          error: isTimeout
+            ? "MCP server connection timed out"
+            : "MCP server connection failed",
           latencyMs: Date.now() - started,
           lastCheckedAt: checkedAt,
         });

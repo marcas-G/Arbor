@@ -470,7 +470,7 @@ export function MemoryRoutingSchedulesPanel({
               }
             />
             <Input
-              aria-label={t("settings.automation.memoryTitlePlaceholder")}
+              aria-label="Memory title"
               placeholder={t("settings.automation.memoryTitlePlaceholder")}
               value={memTitle}
               onChange={(e) => setMemTitle(e.target.value)}
@@ -479,7 +479,7 @@ export function MemoryRoutingSchedulesPanel({
           </div>
           <Textarea
             rows={3}
-            aria-label={t("settings.automation.memoryContentPlaceholder")}
+            aria-label="Memory content"
             placeholder={t("settings.automation.memoryContentPlaceholder")}
             value={memContent}
             onChange={(e) => setMemContent(e.target.value)}

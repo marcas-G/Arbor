@@ -115,11 +115,29 @@ const handlePluginItemRoute = async (
     );
     return true;
   }
-  makePluginStateStore(hostDir).setEnabled(pluginId, body.enabled);
   const wsCtx = await resolveTrustedWorkspaceContext(
     config,
     body.workspaceId ?? parsedUrl.searchParams.get("workspaceId") ?? undefined,
   );
+  const discoveredBefore = discoverPluginBundles({
+    hostConfigDir: hostDir,
+    ...(wsCtx.trustedWorkspaceRoot !== undefined
+      ? { workspaceRoot: wsCtx.trustedWorkspaceRoot }
+      : {}),
+  });
+  const matchedPlugin = discoveredBefore.find((b) => b.dto.id === pluginId);
+  if (matchedPlugin === undefined) {
+    sendProblem(
+      response,
+      makeProblem("plugin/not-found", "not-found", "non-retryable", {
+        detail: "plugin not found",
+      }),
+    );
+    return true;
+  }
+  const canonicalPluginId = matchedPlugin.dto.id;
+  const nextEnabled = body.enabled === true;
+  makePluginStateStore(hostDir).setEnabled(canonicalPluginId, nextEnabled);
   if (config.mcpToolBridge !== undefined) {
     await config.mcpToolBridge
       .syncServers({
@@ -138,7 +156,7 @@ const handlePluginItemRoute = async (
       ? { workspaceRoot: wsCtx.trustedWorkspaceRoot }
       : {}),
   }).map((b) => b.dto);
-  const plugin = plugins.find((p) => p.id === pluginId) ?? null;
+  const plugin = plugins.find((p) => p.id === canonicalPluginId) ?? null;
   sendJson(response, 200, {
     ok: true,
     status: 200,

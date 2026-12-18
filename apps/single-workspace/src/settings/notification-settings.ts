@@ -164,9 +164,14 @@ export const makeNotificationSettingsStore = (
         ...(!res.ok ? { error: `HTTP ${res.status}` } : {}),
       };
     } catch (error) {
+      const isTimeout =
+        error instanceof Error &&
+        (error.name === "TimeoutError" || error.name === "AbortError");
       return {
         sent: false,
-        error: error instanceof Error ? error.message : String(error),
+        error: isTimeout
+          ? "Webhook request timed out"
+          : "Webhook delivery failed (network error)",
       };
     }
   };
