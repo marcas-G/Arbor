@@ -123,11 +123,17 @@ const handleReconciliationEscalated = (
       sourceKind: "ReconciliationEscalated",
       allowWorkspaceEpisode: true,
     });
+    const invocationRefs = Array.isArray(payload.refs)
+      ? payload.refs.filter(
+          (ref): ref is string => typeof ref === "string" && ref.length > 0,
+        )
+      : [];
     acc.escalationEvents.push({
       executionId,
       invocationRefsFingerprint: String(
         payload.invocationRefsFingerprint ?? "",
       ),
+      ...(invocationRefs.length > 0 ? { invocationRefs } : {}),
       workspaceId,
       occurredAt: event.occurredAt,
     });

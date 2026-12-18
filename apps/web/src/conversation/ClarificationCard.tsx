@@ -1,7 +1,10 @@
 import type { ClarificationRequestDto } from "@arbor/api-contracts";
 import { QueryClientContext } from "@tanstack/react-query";
 import { type FormEvent, useContext, useRef, useState } from "react";
-import { answerWorkspaceClarification } from "../api/workspaceInteractions.js";
+import {
+  answerWorkspaceClarification,
+  dismissWorkspaceClarification,
+} from "../api/workspaceInteractions.js";
 import { buildEnvelope, newCommandId } from "../commands/envelope.js";
 import { submitCommand } from "../commands/submitCommand.js";
 import { uuidv7 } from "../commands/uuid7.js";
@@ -12,13 +15,17 @@ import { useI18n } from "../i18n/I18nProvider.js";
 import { SessionContext } from "../session/SessionContext.js";
 
 const CLARIFICATION_FOLLOWUP_PREFIX_RE =
-  /^\s*\[针对澄清问题\s*\(([^)]+)\)\s*的追问\]\s*\r?\n?/u;
+  /^\s*(?:\[针对澄清问题\s*\(([^)]+)\)\s*的追问\]|\[Follow-up on clarification\s*\(([^)]+)\)\])\s*\r?\n?/u;
 
 export function formatClarificationFollowUpMessage(
   requestId: string,
   text: string,
+  prefixTemplate?: string,
 ): string {
-  return `[针对澄清问题 (${requestId}) 的追问]\n${text.trim()}`;
+  const header = prefixTemplate
+    ? prefixTemplate.replace("{id}", requestId)
+    : `[针对澄清问题 (${requestId}) 的追问]`;
+  return `${header}\n${text.trim()}`;
 }
 
 export function parseClarificationFollowUpPrefix(raw: string): {
@@ -30,7 +37,7 @@ export function parseClarificationFollowUpPrefix(raw: string): {
   const stripped = raw.slice(match[0].length).trim();
   if (stripped.length === 0) return null;
   return {
-    requestId: (match[1] ?? "").trim(),
+    requestId: (match[1] ?? match[2] ?? "").trim(),
     promptText: stripped,
   };
 }
@@ -47,12 +54,13 @@ export function ClarificationCard({
   onToggleCollapsed,
   toggleTestId,
   onAnswered,
+  onDismissed,
   onFollowUpSent,
 }: {
   readonly request: ClarificationRequestDto;
   readonly projectId?: string | undefined;
   readonly actor?: string | undefined;
-  readonly token?: string | null;
+  readonly token?: string | null | undefined;
   readonly embedded?: boolean | undefined;
   readonly collapsible?: boolean | undefined;
   readonly collapsed?: boolean | undefined;
@@ -60,6 +68,9 @@ export function ClarificationCard({
   readonly onToggleCollapsed?: (() => void) | undefined;
   readonly toggleTestId?: string | undefined;
   readonly onAnswered: (updated: ClarificationRequestDto) => void;
+  readonly onDismissed?:
+    | ((updated: ClarificationRequestDto) => void)
+    | undefined;
   readonly onFollowUpSent?: (() => void) | undefined;
 }) {
   const { t } = useI18n();
@@ -71,6 +82,7 @@ export function ClarificationCard({
   const [selected, setSelected] = useState<Record<string, string[]>>({});
   const [otherText, setOtherText] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
+  const [dismissing, setDismissing] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
   const canCollapse = collapsible && !embedded;
@@ -156,6 +168,32 @@ export function ClarificationCard({
       setSubmitError(t("studio.clarificationSubmitFailed"));
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleDismiss = async (): Promise<void> => {
+    if (dismissing || submitting) return;
+    setSubmitError(null);
+    setDismissing(true);
+    try {
+      const updated = await dismissWorkspaceClarification(
+        request.workspaceId,
+        request.requestId,
+        effectiveToken,
+      );
+      if (updated !== null) {
+        if (onDismissed !== undefined) {
+          onDismissed(updated);
+        } else {
+          onAnswered(updated);
+        }
+      } else {
+        setSubmitError(t("studio.clarificationDismissFailed"));
+      }
+    } catch {
+      setSubmitError(t("studio.clarificationDismissFailed"));
+    } finally {
+      setDismissing(false);
     }
   };
 
@@ -395,11 +433,21 @@ export function ClarificationCard({
       ) : null}
 
       <div className="flex flex-wrap items-center justify-end gap-2">
+        <Button
+          type="button"
+          variant="quiet"
+          disabled={submitting || dismissing || sendingFollowUp}
+          onClick={() => void handleDismiss()}
+        >
+          {dismissing
+            ? t("studio.clarificationDismissing")
+            : t("studio.clarificationDismiss")}
+        </Button>
         {effectiveProjectId !== null ? (
           <Button
             type="button"
             variant="secondary"
-            disabled={submitting || sendingFollowUp}
+            disabled={submitting || dismissing || sendingFollowUp}
             aria-expanded={followUpOpen}
             onClick={() => {
               setFollowUpOpen((prev) => !prev);
@@ -412,7 +460,7 @@ export function ClarificationCard({
         <Button
           type="button"
           variant="primary"
-          disabled={submitting}
+          disabled={submitting || dismissing}
           onClick={() => void handleSubmit()}
         >
           {submitting

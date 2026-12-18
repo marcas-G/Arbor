@@ -67,7 +67,9 @@ export const permissionsSelfHealZhCN: PermissionsSelfHealMessages = {
     sideEffectLabel: "副作用语义",
     expiresAtLabel: "审批有效至",
     secretMaskedNote: "敏感凭据已自动隐藏，命令与路径保持原样。",
-    expiredNotice: "此确认请求已过期，无法继续批准或拒绝。",
+    expiredNotice: "此确认请求已过期，无法继续批准或拒绝，请直接清除。",
+    clearExpiredButton: "清除已过期审批",
+    clearingExpired: "正在清除…",
     approveOnce: "批准本次",
     alwaysAllowWorkspace: "本工作区记住此类操作",
     rejectWithFeedback: "纠正并重做 / 拒绝",
@@ -123,12 +125,16 @@ export const permissionsSelfHealZhCN: PermissionsSelfHealMessages = {
       reprobeAvailable: "已检测到可用沙箱环境，现可继续推进工作。",
       reprobeStillUnavailable:
         "暂未检测到合格沙箱配置，请先在终端执行上方初始化命令后再试。",
+      retryAfterSetupButton: "已修复，重试任务",
+      stopExecutionButton: "停止阻塞运行",
     },
     outcomeUnknown: {
       title: "外部副作用结果未确认",
       badge: "需要人工对账",
       description:
         "上次外部操作在收到确认前中断。为避免重复产生副作用，请核对实际状态后选择：",
+      fallbackNote:
+        "此提醒来自非活动或无绑定工作的运行，提交对账结论将直接记录对账结果并清除此提醒。",
       actionSummaryLabel: "中断前的动作记录",
       choiceLegend: "选择对账结论",
       choiceConfirmedDone: "确认外部已完成",
@@ -152,6 +158,10 @@ export const permissionsSelfHealZhCN: PermissionsSelfHealMessages = {
       description:
         "因模型鉴权、配额、协议或网络故障，当前工作已暂停；更新配置后可手动恢复推进。",
       openModelSettings: "前往模型与服务设置",
+      retryWorkButton: "重试当前任务",
+      retryingWork: "正在恢复重试…",
+      cancelWorkButton: "取消此任务",
+      cancellingWork: "正在取消…",
       steerResumeButton: "纠偏并恢复推进",
       steerSheetTitle: "纠偏并恢复推进",
       openBlockedWork: "打开受阻工作并恢复",

@@ -291,11 +291,15 @@ export const viewsZhCN: ViewsMessages = {
     commandPermission: "命令权限",
     retryVerification: "重新验证",
     retryVerificationDefaultSummary: "从工作详情页重新触发独立验证",
+    cancelWork: "取消任务",
+    cancelWorkConfirm:
+      "确认取消当前任务？取消后该工作将被标记为已取消，并清空当前阻塞状态。",
+    stopExecution: "停止运行",
   },
   attentionPage: {
-    eyebrow: "只读监控",
+    eyebrow: "提醒与恢复",
     title: "关注事项",
-    caption: "只读诊断",
+    caption: "查看并就地处理项目提醒",
     loadActivationWarning:
       "无法确认此项目的资源激活状态。请勿重复创建；刷新关注事项后再确认。",
     activationPendingBanner:
@@ -332,11 +336,23 @@ export const viewsZhCN: ViewsMessages = {
     panelAriaLabel: "关注事项检查面板",
     mobileSheetTitle: "关注事项检查",
     selectPrompt: "选择一条提醒查看诊断详情。",
-    inspectionEyebrow: "只读检查",
-    readOnlyNote: "此处仅供查看，打开目标工作区不会修改当前提醒。",
+    inspectionEyebrow: "提醒处理",
+    readOnlyNote:
+      "可直接在此完成处理或确认清除，也可以打开目标工作区查看完整上下文。",
     openTargetWorkspace: "打开目标工作区",
     resumeConversation: "继续回复",
     cancelConversation: "取消回复",
+    acknowledgeButton: "确认已知并清除",
+    acknowledging: "正在清除…",
+    acknowledgeFailed: "清除提醒失败，请稍后重试。",
+    abandonVerificationButton: "放弃此次验证",
+    abandoningVerification: "正在放弃…",
+    abandonVerificationFailed: "放弃验证失败，请稍后重试。",
+    cancelWorkButton: "取消此任务",
+    stopExecutionButton: "停止当前运行",
+    authorizeSandboxButton: "授权工作区沙箱",
+    retryWorkButton: "重试当前任务",
+    actionFailed: "操作失败，请检查当前状态后重试。",
     unprovable: "不可证明",
     fields: {
       source: "来源",

@@ -106,9 +106,11 @@ export type AttentionSource =
   | "SandboxPolicyDecisionRequired"
   | "ProcessExecutionUnavailable"
   | "F18VerificationSignalReconciliation"
+  | "SubmittedDecisionBindingFailure"
   | "TerminalProviderFailure"
   | "TerminalProviderFailureIntegrity"
   | "ConversationNeedsAttention"
+  | "WorkEpisodeBlocked"
   | "VerifierOrphan"
   | "VacantProducer";
 
@@ -341,6 +343,17 @@ export interface ConversationAttentionView {
   readonly safeDiagnostic?: string | undefined;
 }
 
+export interface OutcomeUnknownAttentionView {
+  readonly executionId: string;
+  readonly actionId: string;
+  readonly invocationRefs: ReadonlyArray<string>;
+  readonly workId?: WorkId | undefined;
+  readonly workLifecycle?: WorkLifecycle | undefined;
+  readonly targetWorkRevision?: number | undefined;
+  readonly actionSummary?: string | undefined;
+  readonly canUseCanonicalCommand: boolean;
+}
+
 export type AttentionRowAction =
   | "RetryVerification"
   | "ResumeConversationResponse"
@@ -356,6 +369,8 @@ export interface AttentionRow {
   readonly occurredAt: string;
   readonly terminalProviderFailure?: TerminalProviderFailureView | undefined;
   readonly conversationAttention?: ConversationAttentionView | undefined;
+  readonly outcomeUnknown?: OutcomeUnknownAttentionView | undefined;
+  readonly executionId?: string | undefined;
   readonly failureCode?: string;
   readonly safeDiagnostic?: string | undefined;
   /** Present for WorkEpisodeBlocked rows; identifies the open work_blockers row. */
@@ -444,6 +459,7 @@ export interface WorkDetailRes {
   readonly acceptedResult?: AcceptedWorkResult | undefined;
   readonly blockedEpisode?: BlockedWorkEpisode | undefined;
   readonly terminalProviderFailure?: TerminalProviderFailureView | undefined;
+  readonly outcomeUnknown?: OutcomeUnknownAttentionView | undefined;
   readonly plan?: WorkPlanView | undefined;
 }
 

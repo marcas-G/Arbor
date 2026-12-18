@@ -44,9 +44,10 @@ export const isWorkspaceInteractionRoute = (path: string): boolean =>
   path === "/host-workspace/permission-mode" ||
   path === "/host-workspace/clarifications" ||
   path === "/host-workspace/clarifications/answer" ||
+  path === "/host-workspace/clarifications/dismiss" ||
   path === "/host-config/notifications" ||
   path === "/api/v1/settings/notifications" ||
-  /^\/api\/v1\/workspaces\/[^/]+\/(?:mentions|customizations|resolve-mentions|session-action|clarifications(?:\/(?:[^/]+\/)?answer)?)$/u.test(
+  /^\/api\/v1\/workspaces\/[^/]+\/(?:mentions|customizations|resolve-mentions|session-action|clarifications(?:\/(?:[^/]+\/)?(?:answer|dismiss))?)$/u.test(
     path,
   );
 

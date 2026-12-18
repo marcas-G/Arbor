@@ -399,9 +399,29 @@ function ApprovalItemCard({
       )}
 
       {expired ? (
-        <p className="m-0 text-small text-muted-foreground" role="status">
-          {t("governance.permissionsSelfHeal.inlineApproval.expiredNotice")}
-        </p>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="m-0 text-small text-muted-foreground" role="status">
+            {t("governance.permissionsSelfHeal.inlineApproval.expiredNotice")}
+          </p>
+          <Button
+            type="button"
+            variant="quiet"
+            disabled={locked}
+            onClick={() => {
+              if (!locked) {
+                void runAction("reject");
+              }
+            }}
+          >
+            {submitting
+              ? t(
+                  "governance.permissionsSelfHeal.inlineApproval.clearingExpired",
+                )
+              : t(
+                  "governance.permissionsSelfHeal.inlineApproval.clearExpiredButton",
+                )}
+          </Button>
+        </div>
       ) : rejectOpen ? (
         <form
           className="flex flex-col gap-2 rounded-md border border-solid border-border bg-card p-3"

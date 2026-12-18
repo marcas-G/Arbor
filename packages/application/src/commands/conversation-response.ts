@@ -1,6 +1,7 @@
 import type { MessageId } from "@arbor/domain";
 import type {
   ConversationResponseJobStoreService,
+  InboxProjectionStoreService,
   PendingDomainEvent,
 } from "@arbor/ports";
 import { Effect, Option } from "effect";
@@ -28,6 +29,7 @@ export interface ConversationResponseCommandDependencies {
     ConversationResponseJobStoreService,
     "find" | "transition"
   >;
+  readonly inbox?: Pick<InboxProjectionStoreService, "markConsumed">;
 }
 
 export const makeResumeConversationResponseHandler = (
@@ -190,6 +192,12 @@ export const makeCancelConversationResponseHandler = (
             }),
           ),
         );
+      if (dependencies.inbox !== undefined) {
+        yield* dependencies.inbox.markConsumed(
+          job.rootWorkspaceId,
+          `humanmsg:${job.messageId}`,
+        );
+      }
       const events: PendingDomainEvent[] = [
         {
           projectId: envelope.projectId,

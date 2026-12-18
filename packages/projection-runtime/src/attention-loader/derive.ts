@@ -45,6 +45,7 @@ const applyProjectedAssignWorkFailures = (
           dedupKey: row.dedupKey,
           summary: row.summary,
           occurredAt: row.occurredAt,
+          executionId: row.sourceExecutionId,
         })),
     ];
   });
@@ -80,6 +81,7 @@ const applyProjectedDeliverReplayFailures = (
           summary: row.summary,
           occurredAt: row.occurredAt,
           failureCode: row.failureCode,
+          executionId: row.sourceExecutionId,
         })),
     ];
   });
@@ -118,6 +120,7 @@ const applyProjectedLegacyAdoptionFailures = (
             "Legacy action outcome cannot be proven; operator review is required.",
           occurredAt: row.firstDetectedAt,
           failureCode: row.failureCode,
+          executionId: row.sourceExecutionId,
         })),
     ];
   });
@@ -231,6 +234,7 @@ const applyRuntimeAndSandboxProjectedRows = (
           summary:
             "Required sandbox capabilities are unavailable; execution did not start.",
           occurredAt: row.firstDetectedAt,
+          executionId: row.executionId,
         })),
       ];
     }
@@ -250,6 +254,7 @@ const applyRuntimeAndSandboxProjectedRows = (
               : "No qualified Native OS process tuple is available; the action was not started.",
           occurredAt: row.occurredAt,
           failureCode: row.reasonCode,
+          executionId: row.executionId,
         })),
       ];
     }
@@ -266,6 +271,7 @@ const applyRuntimeAndSandboxProjectedRows = (
           summary:
             "Sandbox recovery binding evidence is missing or invalid; execution is paused.",
           occurredAt: row.intentAt,
+          executionId: row.executionId,
         })),
       ];
     }
@@ -281,6 +287,7 @@ const applyRuntimeAndSandboxProjectedRows = (
           summary:
             "A sandbox policy decision is required before execution can continue.",
           occurredAt: row.intentAt,
+          executionId: row.executionId,
         })),
       ];
     }
@@ -354,6 +361,7 @@ export const deriveProjectAttention = (
           summary:
             "A Scheduler decision action could not be safely recovered; review is required.",
           occurredAt: row.firstDetectedAt,
+          executionId: row.sourceExecutionId,
         })),
       ];
     }
@@ -378,6 +386,54 @@ export const deriveProjectAttention = (
         ...rows.filter((row) => row.source !== "ConversationNeedsAttention"),
         ...conversationRows.map(mapConversationNeedsAttentionRow),
       ];
+    }
+    if (deps.resolveOutcomeUnknownDetails !== undefined) {
+      const escalationExecIds = Array.from(
+        new Set(
+          rows
+            .filter(
+              (row) =>
+                row.source === "ReconciliationEscalated" &&
+                typeof row.executionId === "string" &&
+                row.executionId.length > 0,
+            )
+            .map((row) => row.executionId as string),
+        ),
+      );
+      if (escalationExecIds.length > 0) {
+        const detailsByExec = yield* deps.resolveOutcomeUnknownDetails(
+          projectId,
+          escalationExecIds,
+        );
+        rows = rows.map((row) => {
+          if (
+            row.source !== "ReconciliationEscalated" ||
+            row.executionId === undefined
+          ) {
+            return row;
+          }
+          const detail = detailsByExec.get(row.executionId);
+          if (detail === undefined) return row;
+          return {
+            ...row,
+            ...(detail.workId === undefined ? {} : { workId: detail.workId }),
+            ...(detail.targetWorkRevision === undefined
+              ? {}
+              : { targetWorkRevision: detail.targetWorkRevision }),
+            outcomeUnknown: detail,
+          };
+        });
+      }
+    }
+    if (deps.listAcknowledgedAttentionKeys !== undefined) {
+      const acknowledged = yield* deps.listAcknowledgedAttentionKeys(projectId);
+      if (acknowledged.size > 0) {
+        rows = rows.filter(
+          (row) =>
+            !acknowledged.has(`${row.dedupKey}::${row.occurredAt ?? ""}`) &&
+            !acknowledged.has(row.dedupKey),
+        );
+      }
     }
     return rows;
   });

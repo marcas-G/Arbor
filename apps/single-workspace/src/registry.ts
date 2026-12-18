@@ -21,16 +21,13 @@ import {
   makeRecordVerificationEvidenceHandler,
   makeResolveControlApprovalHandler,
   makeResolveExecutableApprovalHandler,
-  makeResolveOutcomeUnknownActionHandler,
   makeResumeConversationResponseHandler,
   makeRetireChildWorkspaceHandler,
   makeRetryVerificationHandler,
   makeRevokePermissionHandler,
-  makeRevokeWorkspacePermissionRuleHandler,
   makeSatisfyDependencyHandler,
   makeSelectCurrentWorkHandler,
   makeSendMessageHandler,
-  makeSetWorkspacePermissionModeHandler,
   makeStartVerificationHandler,
   makeStartWorkspaceVerificationHandler,
   makeSteerWorkHandler,
@@ -111,6 +108,7 @@ import {
 } from "@arbor/ports";
 import { Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
+import { buildRecoveryAndPermissionCommandHandlers } from "./registry-recovery-handlers.js";
 import {
   executableApprovalStoreUnavailable,
   outcomeUnknownDispositionStoreUnavailable,
@@ -746,40 +744,24 @@ export const makeSingleWorkspaceCommandHandlerRegistryLive = (
         }) as unknown as CommandHandler<unknown, unknown>,
         makeCancelConversationResponseHandler({
           jobs: responseJobs,
+          inbox,
         }) as unknown as CommandHandler<unknown, unknown>,
-        eraseCommandHandler(
-          makeSetWorkspacePermissionModeHandler({
-            workspaces,
-            workspacePermissions,
-            ...(Option.isSome(workspaceAuthorizations)
-              ? { authorizations: workspaceAuthorizations.value }
-              : {}),
-            clock: Option.getOrElse(clock, () => ({
-              now: () => Effect.succeed(new Date().toISOString()),
-            })),
-          }),
-        ),
-        eraseCommandHandler(
-          makeRevokeWorkspacePermissionRuleHandler({
-            workspacePermissions,
-            clock: Option.getOrElse(clock, () => ({
-              now: () => Effect.succeed(new Date().toISOString()),
-            })),
-          }),
-        ),
-        eraseCommandHandler(
-          makeResolveOutcomeUnknownActionHandler({
-            works,
-            executions,
-            dispositions: outcomeUnknownDispositions,
-            workspaces,
-            waits: workWaits,
-            ...(Option.isSome(blockers) ? { blockers: blockers.value } : {}),
-            clock: Option.getOrElse(clock, () => ({
-              now: () => Effect.succeed(new Date().toISOString()),
-            })),
-          }),
-        ),
+        ...buildRecoveryAndPermissionCommandHandlers({
+          works,
+          workspaces,
+          executions,
+          readmissionGate,
+          workspacePermissions,
+          ...(Option.isSome(workspaceAuthorizations)
+            ? { workspaceAuthorizations: workspaceAuthorizations.value }
+            : {}),
+          outcomeUnknownDispositions,
+          workWaits,
+          ...(Option.isSome(blockers) ? { blockers: blockers.value } : {}),
+          clock: Option.getOrElse(clock, () => ({
+            now: () => Effect.succeed(new Date().toISOString()),
+          })),
+        }),
       ];
       return CommandHandlerRegistry.of({
         lookup: (commandType) => {

@@ -11,8 +11,11 @@ export type SelfHealingScenario =
       readonly kind: "outcome-unknown";
       readonly executionId?: string | undefined;
       readonly actionId?: string | undefined;
+      readonly invocationRefs?: ReadonlyArray<string> | undefined;
       readonly actionSummary?: string | undefined;
       readonly targetWorkId?: string | undefined;
+      readonly canUseCanonicalCommand?: boolean | undefined;
+      readonly workLifecycle?: string | undefined;
     }
   | {
       readonly kind: "provider-blocked";
@@ -75,13 +78,27 @@ export function deriveWorkSelfHealingScenario(
           (ref): ref is string => typeof ref === "string" && ref.length > 0,
         )
       : [];
+    const executionId =
+      typeof ou?.executionId === "string" ? ou.executionId : undefined;
+    const actionId = typeof ou?.actionId === "string" ? ou.actionId : refs[0];
     return {
       kind: "outcome-unknown",
-      executionId:
-        typeof ou?.executionId === "string" ? ou.executionId : undefined,
-      actionId: typeof ou?.actionId === "string" ? ou.actionId : refs[0],
+      executionId,
+      actionId,
+      invocationRefs: refs.length > 0 ? refs : undefined,
       actionSummary:
         typeof ou?.actionSummary === "string" ? ou.actionSummary : undefined,
+      targetWorkId: work.workId,
+      canUseCanonicalCommand:
+        typeof ou?.canUseCanonicalCommand === "boolean"
+          ? ou.canUseCanonicalCommand
+          : work.lifecycle === "Open" &&
+            executionId !== undefined &&
+            actionId !== undefined,
+      workLifecycle:
+        typeof ou?.workLifecycle === "string"
+          ? ou.workLifecycle
+          : work.lifecycle,
     };
   }
   if (work.blockedEpisode !== undefined) {
@@ -104,17 +121,44 @@ export function deriveAttentionSelfHealingScenario(
   row: AttentionRow,
 ): SelfHealingScenario | null {
   const rawSource: string = row.source;
+  const ou = row.outcomeUnknown;
   switch (rawSource) {
     case "SandboxProviderUnavailable":
     case "ProcessExecutionUnavailable":
       return { kind: "sandbox-missing" };
+    case "RecoveryEscalation":
+    case "ReconciliationEscalated": {
+      const executionId = ou?.executionId ?? row.executionId;
+      const refs = ou?.invocationRefs;
+      const actionId = ou?.actionId ?? refs?.[0];
+      return {
+        kind: "outcome-unknown",
+        executionId,
+        actionId,
+        invocationRefs: refs,
+        actionSummary: ou?.actionSummary,
+        targetWorkId: ou?.workId ?? row.workId,
+        canUseCanonicalCommand: ou?.canUseCanonicalCommand,
+        workLifecycle: ou?.workLifecycle,
+      };
+    }
     case "ToolObservationReplayEvidenceFailure":
     case "DeliverReplayFailure":
-    case "RecoveryEscalation":
-    case "ReconciliationEscalated":
     case "F18VerificationSignalReconciliation":
     case "VerificationSignalReconciliation":
-      return { kind: "outcome-unknown", targetWorkId: row.workId };
+      if (ou !== undefined) {
+        return {
+          kind: "outcome-unknown",
+          executionId: ou.executionId,
+          actionId: ou.actionId ?? ou.invocationRefs?.[0],
+          invocationRefs: ou.invocationRefs,
+          actionSummary: ou.actionSummary,
+          targetWorkId: ou.workId ?? row.workId,
+          canUseCanonicalCommand: ou.canUseCanonicalCommand,
+          workLifecycle: ou.workLifecycle,
+        };
+      }
+      return null;
     case "TerminalProviderFailure":
       return {
         kind: "provider-blocked",
@@ -156,7 +200,10 @@ export function deriveAttentionRowWorkBinding(
   row: AttentionRow,
   currentWork: CurrentWorkSummary | null | undefined,
 ): SelfHealingWorkBinding | undefined {
-  const explicitWorkId = row.terminalProviderFailure?.workId ?? row.workId;
+  const explicitWorkId =
+    row.terminalProviderFailure?.workId ??
+    row.outcomeUnknown?.workId ??
+    row.workId;
   const explicitRevision =
     row.terminalProviderFailure?.workRevision ?? row.targetWorkRevision;
   if (explicitWorkId !== undefined && explicitRevision !== undefined) {

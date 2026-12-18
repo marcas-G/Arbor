@@ -1,20 +1,21 @@
+import type { AttentionRow } from "@arbor/api-contracts";
 import { QueryClientContext } from "@tanstack/react-query";
 import { useContext, useRef, useState } from "react";
 import { requestModelSetupDialog } from "../api/modelConfigurationEvents.js";
-import { navigate, navigateToStudio } from "../api/router.js";
-import { newCommandId } from "../commands/envelope.js";
+import { navigate } from "../api/router.js";
 import { CreateProjectForm } from "../commands/forms/CreateProjectForm.js";
 import { FormFeedback } from "../commands/forms/FormFeedback.js";
 import { SteerWorkForm } from "../commands/forms/SteerWorkForm.js";
 import { useCommandSubmission } from "../commands/useCommandSubmission.js";
 import { uuidv7 } from "../commands/uuid7.js";
+import {
+  AttentionAcknowledgeButton,
+  QuickWorkActionButtons,
+} from "../components/AttentionQuickButtons.js";
 import { Badge } from "../components/Badge.js";
 import { Button } from "../components/Button.js";
 import { Field } from "../components/Field.js";
-import { MonoText } from "../components/MonoText.js";
 import { Sheet } from "../components/Sheet.js";
-import { TechnicalIdChip } from "../components/TechnicalIdChip.js";
-import { RadioOption } from "../components/ui/radio-group.js";
 import {
   PROVIDER_FAILURE_CODE_MAP,
   resolveEnumLabel,
@@ -23,6 +24,7 @@ import { useI18n } from "../i18n/I18nProvider.js";
 import { SessionContext } from "../session/SessionContext.js";
 import { statusTone } from "../tokens.js";
 import { EnumBadge, TimeText } from "../views/shared.js";
+import { OutcomeUnknownBlock } from "./OutcomeUnknownBlock.js";
 import {
   SandboxMissingBlock,
   SelfHealContainer,
@@ -31,7 +33,6 @@ import type {
   SelfHealingScenario,
   SelfHealingWorkBinding,
 } from "./selfHealingScenarios.js";
-import { useDirectCommandSubmit } from "./useDirectCommandSubmit.js";
 
 export {
   deriveAttentionRowWorkBinding,
@@ -42,14 +43,14 @@ export {
   type SelfHealingWorkBinding,
 } from "./selfHealingScenarios.js";
 
-type ReconcileChoice = "confirmed-done" | "abandon" | "rerun";
-
 export function SelfHealingBlockCard({
   scenario,
   projectId,
   workspaceId,
   rootWorkspaceId,
   workBinding,
+  attentionRow,
+  onResolved,
   showFailureBadge = true,
   embedded = false,
 }: {
@@ -58,6 +59,8 @@ export function SelfHealingBlockCard({
   readonly workspaceId: string;
   readonly rootWorkspaceId?: string | undefined;
   readonly workBinding?: SelfHealingWorkBinding | undefined;
+  readonly attentionRow?: AttentionRow | undefined;
+  readonly onResolved?: (() => void) | undefined;
   readonly showFailureBadge?: boolean | undefined;
   readonly embedded?: boolean | undefined;
 }) {
@@ -65,8 +68,6 @@ export function SelfHealingBlockCard({
   const session = useContext(SessionContext);
   const queryClient = useContext(QueryClientContext);
 
-  const [reconcileChoice, setReconcileChoice] =
-    useState<ReconcileChoice>("confirmed-done");
   const [steerDrawerOpen, setSteerDrawerOpen] = useState(false);
   const [replacementSheetOpen, setReplacementSheetOpen] = useState(false);
   const [rebindFolderSheetOpen, setRebindFolderSheetOpen] = useState(false);
@@ -82,22 +83,6 @@ export function SelfHealingBlockCard({
   );
   const replacementMsgIdRef = useRef<string | null>(null);
 
-  const reconcileSubmission = useCommandSubmission({
-    actor: session?.actor ?? "user:local",
-    token: session?.token ?? undefined,
-    onSubmitted: () => {
-      void queryClient?.invalidateQueries({ queryKey: ["view"] });
-    },
-  });
-
-  const directResolve = useDirectCommandSubmit({
-    token: session?.token,
-    reportUnauthenticated: session?.reportUnauthenticated,
-    onCommitted: () => {
-      void queryClient?.invalidateQueries({ queryKey: ["view"] });
-    },
-  });
-
   const replacementSubmission = useCommandSubmission({
     actor: session?.actor ?? "user:local",
     token: session?.token ?? undefined,
@@ -109,239 +94,30 @@ export function SelfHealingBlockCard({
   });
 
   if (scenario.kind === "sandbox-missing") {
-    return <SandboxMissingBlock embedded={embedded} />;
+    return (
+      <SandboxMissingBlock
+        embedded={embedded}
+        projectId={projectId}
+        workspaceId={workspaceId}
+        workBinding={workBinding}
+        executionId={attentionRow?.executionId}
+        attentionRow={attentionRow}
+        onResolved={onResolved}
+      />
+    );
   }
 
   if (scenario.kind === "outcome-unknown") {
-    const choices: ReadonlyArray<{
-      readonly key: ReconcileChoice;
-      readonly label: string;
-      readonly desc: string;
-      readonly guidance: string;
-    }> = [
-      {
-        key: "confirmed-done",
-        label: t(
-          "governance.permissionsSelfHeal.selfHeal.outcomeUnknown.choiceConfirmedDone",
-        ),
-        desc: t(
-          "governance.permissionsSelfHeal.selfHeal.outcomeUnknown.choiceConfirmedDoneDesc",
-        ),
-        guidance: t(
-          "governance.permissionsSelfHeal.selfHeal.outcomeUnknown.choiceConfirmedDoneGuidance",
-        ),
-      },
-      {
-        key: "abandon",
-        label: t(
-          "governance.permissionsSelfHeal.selfHeal.outcomeUnknown.choiceAbandon",
-        ),
-        desc: t(
-          "governance.permissionsSelfHeal.selfHeal.outcomeUnknown.choiceAbandonDesc",
-        ),
-        guidance: t(
-          "governance.permissionsSelfHeal.selfHeal.outcomeUnknown.choiceAbandonGuidance",
-        ),
-      },
-      {
-        key: "rerun",
-        label: t(
-          "governance.permissionsSelfHeal.selfHeal.outcomeUnknown.choiceRerun",
-        ),
-        desc: t(
-          "governance.permissionsSelfHeal.selfHeal.outcomeUnknown.choiceRerunDesc",
-        ),
-        guidance: t(
-          "governance.permissionsSelfHeal.selfHeal.outcomeUnknown.choiceRerunGuidance",
-        ),
-      },
-    ];
-    const selectedOption =
-      choices.find((c) => c.key === reconcileChoice) ?? choices[0];
-    const isDirectResolve =
-      scenario.executionId !== undefined && scenario.actionId !== undefined;
-    const effectiveReconcileState = isDirectResolve
-      ? directResolve.state
-      : reconcileSubmission.state;
-    const locked =
-      reconcileSubmission.isLocked ||
-      directResolve.state.phase === "submitting" ||
-      directResolve.state.phase === "retry-locked";
-
-    const submitReconciliation = (): void => {
-      if (workBinding === undefined || selectedOption === undefined || locked) {
-        return;
-      }
-      if (
-        scenario.executionId !== undefined &&
-        scenario.actionId !== undefined
-      ) {
-        const disposition =
-          reconcileChoice === "confirmed-done"
-            ? "MarkCompleted"
-            : reconcileChoice === "abandon"
-              ? "Abandon"
-              : "ReExecute";
-        void directResolve.submitEnvelope({
-          commandType: "ResolveOutcomeUnknownAction",
-          commandId: newCommandId(),
-          projectId,
-          actor: session?.actor ?? "user:local",
-          issuedAt: new Date().toISOString(),
-          payload: {
-            workId: workBinding.workId,
-            executionId: scenario.executionId,
-            actionId: scenario.actionId,
-            disposition,
-            note: selectedOption.guidance,
-          },
-        });
-        return;
-      }
-      void reconcileSubmission.submit("SteerWork", projectId, {
-        workId: workBinding.workId,
-        workspaceId,
-        steer: {
-          severity: "Normal",
-          urgency: "Normal",
-          operation: {
-            kind: "DirectionGuidance",
-            guidance: selectedOption.guidance,
-          },
-        },
-        expectedWorkRevision: workBinding.expectedWorkRevision,
-        provenance: { source: "HumanInput" },
-      });
-    };
-
     return (
-      <SelfHealContainer
+      <OutcomeUnknownBlock
+        scenario={scenario}
+        projectId={projectId}
+        workspaceId={workspaceId}
+        workBinding={workBinding}
+        attentionRow={attentionRow}
+        onResolved={onResolved}
         embedded={embedded}
-        title={t(
-          "governance.permissionsSelfHeal.selfHeal.outcomeUnknown.title",
-        )}
-        actions={
-          <Badge tone="danger">
-            {t("governance.permissionsSelfHeal.selfHeal.outcomeUnknown.badge")}
-          </Badge>
-        }
-      >
-        <div className="flex flex-col gap-3">
-          {scenario.executionId === undefined ? null : (
-            <div className="flex flex-wrap items-center gap-2">
-              <TechnicalIdChip
-                id={scenario.executionId}
-                label={t("views.technicalId.execution")}
-              />
-            </div>
-          )}
-          <p className="m-0 text-small leading-relaxed text-muted-foreground">
-            {t(
-              "governance.permissionsSelfHeal.selfHeal.outcomeUnknown.description",
-            )}
-          </p>
-          {scenario.actionSummary === undefined ? null : (
-            <div className="flex flex-col gap-1 rounded-sm bg-surface-subtle/60 px-3 py-2.5">
-              <span className="text-caption font-semibold text-muted-foreground">
-                {t(
-                  "governance.permissionsSelfHeal.selfHeal.outcomeUnknown.actionSummaryLabel",
-                )}
-              </span>
-              <MonoText>{scenario.actionSummary}</MonoText>
-            </div>
-          )}
-
-          {workBinding !== undefined ? (
-            <>
-              <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
-                <legend className="mb-1 text-caption font-semibold text-muted-foreground">
-                  {t(
-                    "governance.permissionsSelfHeal.selfHeal.outcomeUnknown.choiceLegend",
-                  )}
-                </legend>
-                {choices.map((choice) => (
-                  <RadioOption<ReconcileChoice>
-                    key={choice.key}
-                    name={`arbor-reconcile-${workspaceId}`}
-                    value={choice.key}
-                    checked={choice.key === reconcileChoice}
-                    disabled={locked}
-                    label={choice.label}
-                    description={choice.desc}
-                    onSelect={setReconcileChoice}
-                  />
-                ))}
-              </fieldset>
-              <div>
-                <Button
-                  type="button"
-                  variant="primary"
-                  disabled={locked}
-                  onClick={submitReconciliation}
-                >
-                  {t(
-                    "governance.permissionsSelfHeal.selfHeal.outcomeUnknown.submitReconciliation",
-                  )}
-                </Button>
-              </div>
-              <FormFeedback
-                state={effectiveReconcileState}
-                onRetry={() => {
-                  if (isDirectResolve) {
-                    directResolve.retryPending();
-                    return;
-                  }
-                  void reconcileSubmission.retryPending();
-                }}
-                onAbandon={() => {
-                  if (isDirectResolve) {
-                    directResolve.abandon();
-                    void queryClient?.invalidateQueries({ queryKey: ["view"] });
-                    return;
-                  }
-                  reconcileSubmission.abandonAndUnlock(() => {
-                    void queryClient?.invalidateQueries({ queryKey: ["view"] });
-                  });
-                }}
-              />
-            </>
-          ) : (
-            <div>
-              <Button
-                type="button"
-                variant="secondary"
-                onClick={() => {
-                  if (scenario.targetWorkId !== undefined) {
-                    navigate({
-                      name: "work",
-                      projectId,
-                      workspaceId,
-                      workId: scenario.targetWorkId,
-                    });
-                    return;
-                  }
-                  navigateToStudio(projectId, {
-                    stream: workspaceId,
-                    inspect: workspaceId,
-                    inspector: true,
-                  });
-                  if (typeof window !== "undefined") {
-                    window.dispatchEvent(
-                      new CustomEvent("arbor:inspector-tab", {
-                        detail: { workspaceId, tab: "responsibility" },
-                      }),
-                    );
-                  }
-                }}
-              >
-                {t(
-                  "governance.permissionsSelfHeal.selfHeal.outcomeUnknown.openWorkToReconcile",
-                )}
-              </Button>
-            </div>
-          )}
-        </div>
-      </SelfHealContainer>
+      />
     );
   }
 
@@ -427,7 +203,30 @@ export function SelfHealingBlockCard({
                 )}
               </Button>
             ) : null}
+            {workBinding === undefined && attentionRow !== undefined ? (
+              <AttentionAcknowledgeButton
+                projectId={projectId}
+                row={attentionRow}
+                onAcknowledged={onResolved}
+              />
+            ) : null}
           </div>
+          {workBinding !== undefined ? (
+            <QuickWorkActionButtons
+              projectId={projectId}
+              workspaceId={workspaceId}
+              workBinding={workBinding}
+              showRetry
+              showCancel
+              retryLabel={t(
+                "governance.permissionsSelfHeal.selfHeal.providerBlocked.retryWorkButton",
+              )}
+              cancelLabel={t(
+                "governance.permissionsSelfHeal.selfHeal.providerBlocked.cancelWorkButton",
+              )}
+              onResolved={onResolved}
+            />
+          ) : null}
 
           {workBinding === undefined ? null : (
             <Sheet
@@ -548,6 +347,13 @@ export function SelfHealingBlockCard({
               )}
             </Button>
           )}
+          {attentionRow !== undefined ? (
+            <AttentionAcknowledgeButton
+              projectId={projectId}
+              row={attentionRow}
+              onAcknowledged={onResolved}
+            />
+          ) : null}
         </div>
 
         {!isWorkSealed ? (

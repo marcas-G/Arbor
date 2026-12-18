@@ -97,9 +97,10 @@ export interface ClarificationRequestDto {
   readonly requestId: string;
   readonly workspaceId: string;
   readonly executionId?: string;
-  readonly status: "Pending" | "Answered";
+  readonly status: "Pending" | "Answered" | "Dismissed";
   readonly createdAt: string;
   readonly answeredAt?: string;
+  readonly dismissedAt?: string;
   readonly questions: ReadonlyArray<ClarificationQuestionItem>;
   readonly answers?: Readonly<Record<string, ReadonlyArray<string>>>;
 }

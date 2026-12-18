@@ -107,6 +107,7 @@ describe("Attention read-model over canonical rows (live join, zero mutation)", 
             summary:
               "Required sandbox capabilities are unavailable; execution did not start.",
             occurredAt: "2026-10-19T10:00:00.000Z",
+            executionId: "exe_sandbox_unavailable",
           },
         ]);
         expect(rowsOf("SandboxRecoveryBindingFailure", rows)).toEqual([
@@ -118,6 +119,7 @@ describe("Attention read-model over canonical rows (live join, zero mutation)", 
             summary:
               "Sandbox recovery binding evidence is missing or invalid; execution is paused.",
             occurredAt: "2026-10-19T10:00:01.000Z",
+            executionId: "exe_sandbox_recovery",
           },
         ]);
         expect(rowsOf("ProcessExecutionUnavailable", rows)).toEqual([
@@ -130,6 +132,7 @@ describe("Attention read-model over canonical rows (live join, zero mutation)", 
               "Process execution is disabled for this daemon; the action was not started.",
             occurredAt: "2026-10-26T10:00:02.000Z",
             failureCode: "ProcessExecutionDisabled",
+            executionId: "exe_native_denied",
           },
         ]);
         expect(yield* snapshotDatabase()).toEqual(before);

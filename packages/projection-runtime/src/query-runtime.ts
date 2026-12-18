@@ -256,6 +256,12 @@ const planView = (
                 ...(row.conversationAttention === undefined
                   ? {}
                   : { conversationAttention: row.conversationAttention }),
+                ...(row.executionId === undefined
+                  ? {}
+                  : { executionId: row.executionId }),
+                ...(row.outcomeUnknown === undefined
+                  ? {}
+                  : { outcomeUnknown: row.outcomeUnknown }),
                 ...(row.availableActions === undefined
                   ? {}
                   : { availableActions: row.availableActions }),

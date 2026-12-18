@@ -10,6 +10,10 @@ import {
   type WorkspaceSessionActionResponse,
 } from "@arbor/api-contracts";
 import { newUuid7 } from "@arbor/application";
+import {
+  withSerializedSqliteRead,
+  withSerializedSqliteWrite,
+} from "@arbor/persistence-sqlite";
 import { Effect, Schema } from "effect";
 import { makeClarificationStore } from "../runtime/clarification-store.js";
 import { makeNotificationSettingsStore } from "../settings/notification-settings.js";
@@ -17,6 +21,7 @@ import { makeWorkspaceSessionActionStore } from "../settings/workspace-session-a
 import { LOCAL_PRINCIPAL } from "./auth.js";
 import { makeProblem } from "./errors.js";
 import { sendMethodNotAllowed } from "./http-standards.js";
+import { JOURNAL_WATERMARK_SQL } from "./invalidation.js";
 import {
   DEFAULT_MAX_BODY_BYTES,
   readStrictJsonBody,
@@ -359,6 +364,78 @@ const formatClarificationAnswers = (
   return lines.join("\n");
 };
 
+const clearClarificationBlockersAndNotify = async (
+  wsId: string,
+  config: V1TransportConfig | undefined,
+): Promise<void> => {
+  if (config?.sql === undefined) return;
+  const sql = config.sql;
+  let projectId: string | undefined;
+  try {
+    const cleared = await Effect.runPromise(
+      withSerializedSqliteWrite(
+        sql,
+        Effect.gen(function* () {
+          const rows = yield* sql.unsafe<{
+            readonly project_id: string;
+            readonly work_id: string;
+          }>(
+            `UPDATE work_blockers
+                SET state = 'Resolved', revision = revision + 1
+              WHERE workspace_id = ?
+                AND state = 'Open'
+                AND failed_action_refs_json LIKE '%NeedClarification%'
+             RETURNING project_id, work_id`,
+            [wsId],
+          );
+          for (const row of rows) {
+            if (typeof row.work_id === "string" && row.work_id.length > 0) {
+              yield* sql
+                .unsafe("DELETE FROM work_waits WHERE work_id = ?", [
+                  row.work_id,
+                ])
+                .pipe(Effect.ignore);
+            }
+          }
+          return rows;
+        }),
+      ),
+    );
+    projectId = cleared[0]?.project_id;
+    if (projectId === undefined) {
+      const wsRows = await runSerializedSqlRead(
+        sql,
+        sql.unsafe<{ readonly project_id: string }>(
+          "SELECT project_id FROM workspaces WHERE workspace_id = ? LIMIT 1",
+          [wsId],
+        ),
+      );
+      projectId = wsRows[0]?.project_id;
+    }
+    if (config.invalidationFanout !== undefined) {
+      const wmRows = await Effect.runPromise(
+        withSerializedSqliteRead(
+          sql,
+          sql.unsafe<{ readonly watermark: number }>(JOURNAL_WATERMARK_SQL),
+        ),
+      );
+      const watermark = Number(wmRows[0]?.watermark ?? 0);
+      config.invalidationFanout.publishWatermark(
+        Number.isFinite(watermark) ? watermark : 0,
+        {
+          ...(projectId !== undefined ? { projectId } : {}),
+          workspaceId: wsId,
+        },
+      );
+    }
+    if (cleared.length > 0) {
+      void config.runRecoverySweep?.().catch(() => undefined);
+    }
+  } catch {
+    // Best-effort blocker/invalidation cleanup must not fail clarification response.
+  }
+};
+
 const forwardClarificationAnswerToWorkspace = async (
   request: IncomingMessage,
   updated: ClarificationRequestDto,
@@ -584,7 +661,66 @@ export const handleClarificationsRoute = async (
       );
       return true;
     }
+    await clearClarificationBlockersAndNotify(wsId, config);
     await forwardClarificationAnswerToWorkspace(request, updated, wsId, config);
+    sendJson(response, 200, { ok: true, status: 200, body: updated });
+    return true;
+  }
+
+  const clarificationDismissMatch = /^clarifications\/([^/]+)\/dismiss$/u.exec(
+    subRoute,
+  );
+  if (
+    (subRoute === "clarifications/dismiss" ||
+      clarificationDismissMatch !== null) &&
+    method === "POST"
+  ) {
+    const read = await readStrictJsonBody(
+      request,
+      response,
+      DEFAULT_MAX_BODY_BYTES,
+      { requireObject: true },
+    );
+    if (!read.ok) return true;
+    const body = read.body as
+      | {
+          workspaceId?: string;
+          requestId?: string;
+        }
+      | undefined;
+    const wsId =
+      workspaceId.length > 0 ? workspaceId : (body?.workspaceId ?? "");
+    const requestId =
+      clarificationDismissMatch !== null
+        ? safeDecodePathSegment(clarificationDismissMatch[1] ?? "")
+        : body?.requestId;
+    if (
+      wsId.length === 0 ||
+      typeof requestId !== "string" ||
+      requestId.length === 0
+    ) {
+      sendProblem(
+        response,
+        makeProblem(
+          "clarification/invalid-input",
+          "validation",
+          "non-retryable",
+        ),
+      );
+      return true;
+    }
+    const updated = clarificationStore.dismiss({
+      workspaceId: wsId,
+      requestId,
+    });
+    if (updated === null) {
+      sendProblem(
+        response,
+        makeProblem("clarification/not-found", "not-found", "non-retryable"),
+      );
+      return true;
+    }
+    await clearClarificationBlockersAndNotify(wsId, config);
     sendJson(response, 200, { ok: true, status: 200, body: updated });
     return true;
   }

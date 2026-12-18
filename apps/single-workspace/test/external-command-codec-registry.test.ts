@@ -66,6 +66,7 @@ import { Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { describe, expect, it } from "vitest";
 import { makeSingleWorkspaceCommandHandlerRegistryLive } from "../src/registry.js";
+import { buildRecoveryAndPermissionCommandHandlers } from "../src/registry-recovery-handlers.js";
 import { makeProjectResourceProfilePort } from "../src/settings/project-resource-profiles.js";
 
 describe("external command codec registry parity", () => {
@@ -206,6 +207,15 @@ describe("external command codec registry parity", () => {
         ),
       );
     }
+    if (
+      productionArray.includes("...buildRecoveryAndPermissionCommandHandlers(")
+    ) {
+      productionHandlerTypes.push(
+        ...buildRecoveryAndPermissionCommandHandlers({
+          readmissionGate: unused,
+        } as never).map((handler) => handler.commandType),
+      );
+    }
     // Production wraps SteerWork with the Critical Steer/Stop composite before
     // placing it in the handler array, so the source inventory sees the bound
     // variable rather than a direct factory call.
@@ -214,14 +224,15 @@ describe("external command codec registry parity", () => {
     }
 
     const registry = makeCommandInputContractRegistry(productionHandlerTypes);
-    expect(registry.commandTypes).toHaveLength(36);
-    expect(new Set(registry.commandTypes).size).toBe(36);
+    expect(registry.commandTypes).toHaveLength(37);
+    expect(new Set(registry.commandTypes).size).toBe(37);
     expect(
       registry.commandTypes
         .filter(
           (commandType) =>
             commandType !== "DeliverMessage" &&
-            commandType !== "RetryVerification",
+            commandType !== "RetryVerification" &&
+            commandType !== "RetryWorkExecution",
         )
         .toSorted(),
     ).toEqual(legacyCommandTypes.toSorted());
@@ -329,22 +340,17 @@ describe("external command codec registry parity", () => {
     const fullRegistry = makeCommandInputContractRegistry(withApproval);
     const reducedRegistry = makeCommandInputContractRegistry(withoutApproval);
 
-    expect(withApproval).toHaveLength(36);
-    expect(fullRegistry.commandTypes).toHaveLength(36);
-    expect(withoutApproval).toHaveLength(35);
-    expect(reducedRegistry.commandTypes).toHaveLength(35);
+    expect(withApproval).toHaveLength(37);
+    expect(fullRegistry.commandTypes).toHaveLength(37);
+    expect(withoutApproval).toHaveLength(36);
+    expect(reducedRegistry.commandTypes).toHaveLength(36);
     expect(reducedRegistry.lookup("ResolveControlApproval")).toBeUndefined();
     expect(withApproval.toSorted()).toEqual(
-      CommandInputContractRegistry.commandTypes
-        .filter((type) => type !== "RetryWorkExecution")
-        .toSorted(),
+      CommandInputContractRegistry.commandTypes.toSorted(),
     );
     expect(withoutApproval.toSorted()).toEqual(
       CommandInputContractRegistry.commandTypes
-        .filter(
-          (type) =>
-            type !== "ResolveControlApproval" && type !== "RetryWorkExecution",
-        )
+        .filter((type) => type !== "ResolveControlApproval")
         .toSorted(),
     );
     for (const factoryOnly of [

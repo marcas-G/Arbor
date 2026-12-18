@@ -169,6 +169,27 @@ export const answerWorkspaceClarification = async (
   return unwrap<ClarificationRequestDto>(response);
 };
 
+export const dismissWorkspaceClarification = async (
+  workspaceId: string,
+  requestId: string,
+  token?: string | null,
+): Promise<ClarificationRequestDto | null> => {
+  const response = await fetch(
+    workspaceUrl(
+      workspaceId,
+      "clarifications",
+      encodeURIComponent(requestId),
+      "dismiss",
+    ),
+    {
+      method: "POST",
+      headers: authHeaders(token),
+      body: JSON.stringify({ workspaceId, requestId }),
+    },
+  );
+  return unwrap<ClarificationRequestDto>(response);
+};
+
 export const fetchNotificationSettings = async (
   token?: string | null,
   signal?: AbortSignal,

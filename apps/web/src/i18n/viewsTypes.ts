@@ -485,6 +485,9 @@ export interface ViewsMessages {
     readonly commandPermission: string;
     readonly retryVerification: string;
     readonly retryVerificationDefaultSummary: string;
+    readonly cancelWork: string;
+    readonly cancelWorkConfirm: string;
+    readonly stopExecution: string;
   };
   readonly attentionPage: {
     readonly eyebrow: string;
@@ -524,6 +527,17 @@ export interface ViewsMessages {
     readonly openTargetWorkspace: string;
     readonly resumeConversation: string;
     readonly cancelConversation: string;
+    readonly acknowledgeButton: string;
+    readonly acknowledging: string;
+    readonly acknowledgeFailed: string;
+    readonly abandonVerificationButton: string;
+    readonly abandoningVerification: string;
+    readonly abandonVerificationFailed: string;
+    readonly cancelWorkButton: string;
+    readonly stopExecutionButton: string;
+    readonly authorizeSandboxButton: string;
+    readonly retryWorkButton: string;
+    readonly actionFailed: string;
     readonly unprovable: string;
     readonly fields: {
       readonly source: string;
@@ -592,6 +606,7 @@ export interface ViewsMessages {
     readonly badgeExecutableApproval: string;
     readonly badgeAcceptance: string;
     readonly badgeAttentionAction: string;
+    readonly badgeClarification: string;
     readonly decisionSummaryFormat: string;
     readonly targetDecision: string;
     readonly targetControlApproval: string;
@@ -606,6 +621,7 @@ export interface ViewsMessages {
     readonly detailBadgeExecutableApproval: string;
     readonly detailBadgeAcceptance: string;
     readonly detailBadgeAttentionAction: string;
+    readonly detailBadgeClarification: string;
     readonly toolVersionLabel: string;
     readonly executionLabel: string;
     readonly targetResourcesLabel: string;
@@ -615,6 +631,8 @@ export interface ViewsMessages {
     readonly actionDigestLabel: string;
     readonly argumentsPreviewAria: string;
     readonly expiredNotice: string;
+    readonly clearExpiredButton: string;
+    readonly clearingExpired: string;
     readonly workLabel: string;
     readonly targetRevisionLabel: string;
     readonly verificationLabel: string;

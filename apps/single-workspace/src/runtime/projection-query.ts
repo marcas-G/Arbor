@@ -53,7 +53,9 @@ import {
 } from "@arbor/projection-runtime";
 import { Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
+import type { AttentionAcknowledgmentStore } from "./attention-acknowledgment-store.js";
 import { buildAttentionAndTreeDeps } from "./projection-query/attention-and-tree.js";
+import { buildOutcomeUnknownDetailReaders } from "./projection-query/outcome-unknown-details.js";
 import { buildIntegrityAndBaseReaders } from "./projection-query/terminal-provider-integrity.js";
 import { buildSecondaryViewDeps } from "./projection-query/transcript-and-inbox.js";
 import {
@@ -70,6 +72,7 @@ export { approvedToolHashFromManifest, type ProjectionQueryWiringServices };
 const projectionQueryService = (
   catalogProjectId?: ProjectId,
   sandboxAuthoritySnapshot?: SandboxPolicyAuthoritySnapshotV2,
+  attentionAcknowledgments?: AttentionAcknowledgmentStore,
 ) =>
   Effect.gen(function* () {
     const sql = yield* SqlClient;
@@ -254,10 +257,14 @@ const projectionQueryService = (
       ctx,
       readers,
       listTerminalProviderFailures,
+      attentionAcknowledgments,
     );
+    const outcomeUnknownReaders = buildOutcomeUnknownDetailReaders(sql);
     const workspaceDetail = buildWorkspaceDetailDeps(ctx, readers);
     const workDetail: WorkDetailDeps = {
       findWork: (workId) => inTx(works.findById(workId)),
+      findOutcomeUnknown: (input) =>
+        outcomeUnknownReaders.findOutcomeUnknownForWork(input),
       ...(localPlans === undefined
         ? {}
         : { findWorkPlan: (workId) => inTx(localPlans.findByWork(workId)) }),
@@ -362,8 +369,13 @@ const projectionQueryService = (
 export const ProjectionQueryPortLive = (
   catalogProjectId?: ProjectId,
   sandboxAuthoritySnapshot?: SandboxPolicyAuthoritySnapshotV2,
+  attentionAcknowledgments?: AttentionAcknowledgmentStore,
 ): Layer.Layer<ProjectionQueryPort, never, ProjectionQueryWiringServices> =>
   Layer.effect(
     ProjectionQueryPort,
-    projectionQueryService(catalogProjectId, sandboxAuthoritySnapshot),
+    projectionQueryService(
+      catalogProjectId,
+      sandboxAuthoritySnapshot,
+      attentionAcknowledgments,
+    ),
   );

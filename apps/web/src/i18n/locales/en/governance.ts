@@ -25,6 +25,9 @@ export const governanceEn: GovernanceMessages = {
     ResumeConversationResponse: "Resume Conversation Response",
     CancelConversationResponse: "Cancel Conversation Response",
     RetryVerification: "Retry Verification",
+    CancelWork: "Cancel Work",
+    RetryWorkExecution: "Retry Work Execution",
+    ResolveOutcomeUnknownAction: "Resolve Outcome-Unknown Action",
   },
   validation: {
     wsId: "Workspace ID starting with ws_",

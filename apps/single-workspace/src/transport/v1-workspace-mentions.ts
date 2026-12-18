@@ -64,7 +64,10 @@ const isWithinRoot = (rootReal: string, candidateReal: string): boolean => {
 };
 
 export const dataDirOf = (config: V1TransportConfig): string =>
-  config.databaseFile !== undefined
+  config.databaseFile !== undefined &&
+  config.databaseFile.length > 0 &&
+  config.databaseFile !== ":memory:" &&
+  !config.databaseFile.startsWith("file::memory:")
     ? dirname(resolve(config.databaseFile))
     : resolve(process.env.ARBOR_DATA_DIR ?? ".arbor-data");
 

@@ -1,6 +1,10 @@
-import type { Problem } from "@arbor/api-contracts";
+import type { AttentionRow, Problem } from "@arbor/api-contracts";
 import { QueryClientContext } from "@tanstack/react-query";
 import { type ReactNode, useContext, useState } from "react";
+import {
+  AttentionAcknowledgeButton,
+  QuickWorkActionButtons,
+} from "../components/AttentionQuickButtons.js";
 import { Badge } from "../components/Badge.js";
 import { Button } from "../components/Button.js";
 import { Card } from "../components/Card.js";
@@ -8,6 +12,7 @@ import { MonoText } from "../components/MonoText.js";
 import { useI18n } from "../i18n/I18nProvider.js";
 import { cn } from "../lib/utils.js";
 import { SessionContext } from "../session/SessionContext.js";
+import type { SelfHealingWorkBinding } from "./selfHealingScenarios.js";
 
 export function SelfHealContainer({
   embedded,
@@ -32,8 +37,20 @@ export function SelfHealContainer({
 
 export function SandboxMissingBlock({
   embedded,
+  projectId,
+  workspaceId,
+  workBinding,
+  executionId,
+  attentionRow,
+  onResolved,
 }: {
   readonly embedded: boolean;
+  readonly projectId?: string | undefined;
+  readonly workspaceId?: string | undefined;
+  readonly workBinding?: SelfHealingWorkBinding | undefined;
+  readonly executionId?: string | undefined;
+  readonly attentionRow?: AttentionRow | undefined;
+  readonly onResolved?: (() => void) | undefined;
 }) {
   const { t } = useI18n();
   const session = useContext(SessionContext);
@@ -199,7 +216,36 @@ export function SandboxMissingBlock({
                   "governance.permissionsSelfHeal.selfHeal.sandboxMissing.reprobeButton",
                 )}
           </Button>
+          {projectId !== undefined && attentionRow !== undefined ? (
+            <AttentionAcknowledgeButton
+              projectId={projectId}
+              row={attentionRow}
+              onAcknowledged={onResolved}
+            />
+          ) : null}
         </div>
+        {projectId !== undefined &&
+        (workBinding !== undefined || executionId !== undefined) ? (
+          <QuickWorkActionButtons
+            projectId={projectId}
+            workspaceId={workspaceId ?? ""}
+            workBinding={workspaceId !== undefined ? workBinding : undefined}
+            executionId={executionId}
+            showRetry={workspaceId !== undefined && workBinding !== undefined}
+            showStop={executionId !== undefined}
+            showCancel={workspaceId !== undefined && workBinding !== undefined}
+            retryLabel={t(
+              "governance.permissionsSelfHeal.selfHeal.sandboxMissing.retryAfterSetupButton",
+            )}
+            stopLabel={t(
+              "governance.permissionsSelfHeal.selfHeal.sandboxMissing.stopExecutionButton",
+            )}
+            cancelLabel={t(
+              "governance.permissionsSelfHeal.selfHeal.providerBlocked.cancelWorkButton",
+            )}
+            onResolved={onResolved}
+          />
+        ) : null}
         {reprobeResult === null ? null : (
           <p
             role="status"

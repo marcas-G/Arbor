@@ -62,6 +62,8 @@ export interface PermissionsSelfHealMessages {
     readonly expiresAtLabel: string;
     readonly secretMaskedNote: string;
     readonly expiredNotice: string;
+    readonly clearExpiredButton: string;
+    readonly clearingExpired: string;
     readonly approveOnce: string;
     readonly alwaysAllowWorkspace: string;
     readonly rejectWithFeedback: string;
@@ -108,11 +110,14 @@ export interface PermissionsSelfHealMessages {
       readonly reprobing: string;
       readonly reprobeAvailable: string;
       readonly reprobeStillUnavailable: string;
+      readonly retryAfterSetupButton: string;
+      readonly stopExecutionButton: string;
     };
     readonly outcomeUnknown: {
       readonly title: string;
       readonly badge: string;
       readonly description: string;
+      readonly fallbackNote: string;
       readonly actionSummaryLabel: string;
       readonly choiceLegend: string;
       readonly choiceConfirmedDone: string;
@@ -132,6 +137,10 @@ export interface PermissionsSelfHealMessages {
       readonly badge: string;
       readonly description: string;
       readonly openModelSettings: string;
+      readonly retryWorkButton: string;
+      readonly retryingWork: string;
+      readonly cancelWorkButton: string;
+      readonly cancellingWork: string;
       readonly steerResumeButton: string;
       readonly steerSheetTitle: string;
       readonly openBlockedWork: string;

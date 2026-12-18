@@ -61,6 +61,7 @@ import {
   makeAgentLoopDriverOptions,
   makeModelDecisionServiceOptions,
 } from "../runtime/agent-loop-composition.js";
+import { makeAttentionAcknowledgmentStore } from "../runtime/attention-acknowledgment-store.js";
 import { makeWorkspaceProcessRunnerResolver } from "../runtime/background-process-port.js";
 import { ControlActionAuthorizerLive } from "../runtime/control-action-authorizer.js";
 import {
@@ -657,6 +658,17 @@ export const assembleDaemonAndTransportLayers = (params: {
     ProductionHealthPortLive,
     persistenceHealthProbe,
   );
+  const dbPathForAcknowledgments =
+    primaryDatabaseFilename ?? config.databaseFile;
+  const attentionAcknowledgments =
+    dbPathForAcknowledgments !== undefined &&
+    dbPathForAcknowledgments.length > 0 &&
+    dbPathForAcknowledgments !== ":memory:" &&
+    !dbPathForAcknowledgments.startsWith("file::memory:")
+      ? makeAttentionAcknowledgmentStore(
+          dirname(resolve(dbPathForAcknowledgments)),
+        )
+      : undefined;
   const projectionQuery = provideMemo(
     Layer.unwrap(
       Effect.gen(function* () {
@@ -664,6 +676,7 @@ export const assembleDaemonAndTransportLayers = (params: {
         return ProjectionQueryPortLive(
           config.projectId,
           sandboxIssuerSnapshotOf(authoritySnapshot),
+          attentionAcknowledgments,
         );
       }),
     ),

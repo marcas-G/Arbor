@@ -1,4 +1,5 @@
 import type {
+  CommandId,
   DecisionId,
   ExecutionId,
   ProjectId,
@@ -144,6 +145,16 @@ export type WorkAdmissionBlock =
   | ReadmissionTargetMismatch
   | ReadmissionGateIntegrityFailure;
 
+export interface ClearWorkReadmissionHoldRecord {
+  readonly projectId: ProjectId;
+  readonly workspaceId: WorkspaceId;
+  readonly workId: WorkId;
+  readonly workRevision: WorkRevision;
+  readonly clearedByCommandId: CommandId;
+  readonly clearedAt: string;
+  readonly reason: string | null;
+}
+
 export interface WorkReadmissionGateStoreService {
   readonly hasBlockingSource: (input: {
     readonly projectId: ProjectId;
@@ -157,6 +168,9 @@ export interface WorkReadmissionGateStoreService {
     | ReadmissionGateStoreError,
     TransactionScope
   >;
+  readonly clearHold?: (
+    input: ClearWorkReadmissionHoldRecord,
+  ) => Effect.Effect<void, ReadmissionGateStoreError, TransactionScope>;
   readonly hasDecisionBlockingSource?: (input: {
     readonly projectId: ProjectId;
     readonly workspaceId: WorkspaceId;

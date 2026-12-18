@@ -305,6 +305,15 @@ export const allowedMethodsForKnownV1Path = (
     return ["POST"];
   }
   if (/^\/api\/v1\/projects\/[^/]+\/rebind$/u.test(path)) return ["POST"];
+  if (
+    /^\/api\/v1\/projects\/[^/]+\/attention\/acknowledge$/u.test(path) ||
+    /^\/api\/v1\/projects\/[^/]+\/verifications\/[^/]+\/abandon$/u.test(path) ||
+    /^\/api\/v1\/projects\/[^/]+\/outcome-unknown\/resolve-fallback$/u.test(
+      path,
+    )
+  ) {
+    return ["POST"];
+  }
   if (/^\/api\/v1\/workspaces\/[^/]+\/permission-mode$/u.test(path)) {
     return ["GET", "PUT"];
   }
@@ -323,10 +332,10 @@ export const allowedMethodsForKnownV1Path = (
     return ["DELETE"];
   }
   if (
-    /^\/api\/v1\/workspaces\/[^/]+\/(?:terminal|attachments\/upload|resources\/activate|resolve-mentions|session-action|clarifications\/answer)$/u.test(
+    /^\/api\/v1\/workspaces\/[^/]+\/(?:terminal|attachments\/upload|resources\/activate|resolve-mentions|session-action|clarifications\/(?:answer|dismiss))$/u.test(
       path,
     ) ||
-    /^\/api\/v1\/workspaces\/[^/]+\/clarifications\/[^/]+\/answer$/u.test(
+    /^\/api\/v1\/workspaces\/[^/]+\/clarifications\/[^/]+\/(?:answer|dismiss)$/u.test(
       path,
     ) ||
     /^\/api\/v1\/workspaces\/[^/]+\/blockers\/[^/]+\/dismiss$/u.test(path)

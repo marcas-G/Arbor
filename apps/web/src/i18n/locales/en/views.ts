@@ -302,11 +302,15 @@ export const viewsEn: ViewsMessages = {
     retryVerification: "Retry Verification",
     retryVerificationDefaultSummary:
       "Retry independent verification from work detail",
+    cancelWork: "Cancel Work",
+    cancelWorkConfirm:
+      "Cancel this work? It will be marked Cancelled and any active blockers will be cleared.",
+    stopExecution: "Stop Run",
   },
   attentionPage: {
-    eyebrow: "Read-only monitoring",
+    eyebrow: "Attention & Recovery",
     title: "Attention",
-    caption: "Read-only diagnostics",
+    caption: "Inspect and resolve project alerts",
     loadActivationWarning:
       "Unable to confirm resource activation status. Do not recreate the project; refresh Attention to verify.",
     activationPendingBanner:
@@ -346,12 +350,24 @@ export const viewsEn: ViewsMessages = {
     panelAriaLabel: "Attention inspection panel",
     mobileSheetTitle: "Attention Inspection",
     selectPrompt: "Select an item to inspect diagnostics.",
-    inspectionEyebrow: "Read-only inspection",
+    inspectionEyebrow: "Alert Resolution",
     readOnlyNote:
-      "Read-only view. Opening the workspace will not modify this item.",
+      "Resolve or acknowledge this alert inline, or open the target workspace for full context.",
     openTargetWorkspace: "Open target workspace",
     resumeConversation: "Resume response",
     cancelConversation: "Cancel response",
+    acknowledgeButton: "Acknowledge & Clear",
+    acknowledging: "Clearing…",
+    acknowledgeFailed: "Failed to acknowledge alert. Please try again.",
+    abandonVerificationButton: "Abandon Verification",
+    abandoningVerification: "Abandoning…",
+    abandonVerificationFailed:
+      "Failed to abandon verification. Please try again.",
+    cancelWorkButton: "Cancel Work",
+    stopExecutionButton: "Stop Execution",
+    authorizeSandboxButton: "Authorize Workspace Sandbox",
+    retryWorkButton: "Retry Work",
+    actionFailed: "Action failed. Please check current state and retry.",
     unprovable: "Unprovable",
     fields: {
       source: "Source",

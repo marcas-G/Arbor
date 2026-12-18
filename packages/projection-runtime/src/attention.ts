@@ -9,7 +9,10 @@ import type {
   ReadmissionGateIntegrityFailure,
   TerminalProviderFailureKind,
 } from "@arbor/ports";
-import type { ConversationAttentionProjection } from "./attention-loader/types.js";
+import type {
+  ConversationAttentionProjection,
+  OutcomeUnknownAttentionDetail,
+} from "./attention-loader/types.js";
 
 // --- P10 `02` §1 frozen vocabulary ---
 
@@ -85,6 +88,8 @@ export interface AttentionRow {
   readonly workId?: WorkId;
   readonly verificationId?: string;
   readonly targetWorkRevision?: number;
+  readonly executionId?: string;
+  readonly outcomeUnknown?: OutcomeUnknownAttentionDetail;
   readonly conversationAttention?: ConversationAttentionProjection;
   readonly availableActions?: ReadonlyArray<
     | "RetryVerification"
@@ -141,6 +146,7 @@ export interface SafetyStopFact {
 export interface EscalationEventFact {
   readonly executionId: string;
   readonly invocationRefsFingerprint: string;
+  readonly invocationRefs?: ReadonlyArray<string>;
   readonly workspaceId: WorkspaceId;
   readonly occurredAt: string;
 }
@@ -447,6 +453,7 @@ export const deriveAttentionRows = (
       summary: "Work is blocked by a terminal no-effect action denial.",
       occurredAt,
       workId: blocker.workId,
+      targetWorkRevision: blocker.targetWorkRevision,
       blockerId: blocker.blockerId,
       ...(failureCode === undefined ? {} : { failureCode }),
       ...(diagnosticSummary === undefined ? {} : { diagnosticSummary }),
@@ -482,10 +489,12 @@ export const deriveAttentionRows = (
       dedupKey: safetyStopDedupKey(fact),
       summary: `execution ${fact.executionId} interrupted by runtime safety envelope (RuntimeSafetyStop)`,
       occurredAt: fact.settledAt,
+      executionId: fact.executionId,
     });
   }
 
   for (const fact of facts.reconciliationEscalatedEvents) {
+    const refs = fact.invocationRefs ?? [];
     rows.push({
       source: "ReconciliationEscalated",
       severity: "ActionRequired",
@@ -493,6 +502,17 @@ export const deriveAttentionRows = (
       dedupKey: escalationDedupKey(fact),
       summary: `unreconcilable side effect: execution ${fact.executionId} escalated (${fact.invocationRefsFingerprint})`,
       occurredAt: fact.occurredAt,
+      executionId: fact.executionId,
+      ...(refs.length > 0
+        ? {
+            outcomeUnknown: {
+              executionId: fact.executionId,
+              actionId: refs[0] ?? fact.invocationRefsFingerprint,
+              invocationRefs: refs,
+              canUseCanonicalCommand: false,
+            },
+          }
+        : {}),
     });
   }
 
@@ -504,6 +524,7 @@ export const deriveAttentionRows = (
       dedupKey: fact.attentionFactId,
       summary: `A committed AssignWork could not be proven to match its exact target; recovery is paused. (${fact.failureCode})`,
       occurredAt: fact.occurredAt,
+      executionId: fact.executionId,
     });
   }
 
@@ -516,6 +537,7 @@ export const deriveAttentionRows = (
       summary:
         "A Scheduler decision action could not be safely recovered; review is required.",
       occurredAt: fact.firstDetectedAt,
+      executionId: fact.executionId,
     });
   }
 
@@ -529,6 +551,7 @@ export const deriveAttentionRows = (
         "Legacy action outcome cannot be proven; operator review is required.",
       occurredAt: fact.firstDetectedAt,
       failureCode: fact.failureCode,
+      executionId: fact.executionId,
     });
   }
 

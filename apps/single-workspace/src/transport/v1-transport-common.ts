@@ -17,6 +17,7 @@ import type {
 import { Effect } from "effect";
 import type { SqlClient } from "effect/unstable/sql/SqlClient";
 import type { MaintenanceService } from "../maintenance/maintenance-service.js";
+import type { AttentionAcknowledgmentStore } from "../runtime/attention-acknowledgment-store.js";
 import type { McpToolBridge } from "../runtime/mcp-tool-bridge.js";
 import type { RuntimeInfo } from "../runtime/runtime-info.js";
 import type { WorkspaceDreamingServiceApi } from "../runtime/workspace-dreaming-service.js";
@@ -99,6 +100,7 @@ export interface V1TransportConfig {
   readonly sseResponses?: Set<ServerResponse> | undefined;
   readonly invalidationFanout?: InvalidationFanout | undefined;
   readonly projectDirectory?: ProjectDirectoryService | undefined;
+  readonly attentionAcknowledgments?: AttentionAcknowledgmentStore | undefined;
 }
 
 export const DEFAULT_MAX_BODY_BYTES = 10 * 1024 * 1024;

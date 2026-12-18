@@ -17,6 +17,7 @@ import type {
   TerminalProviderFailureSource,
 } from "@arbor/ports";
 import { Effect, Option } from "effect";
+import type { OutcomeUnknownAttentionDetail } from "../attention-loader/types.js";
 import type {
   ProjectionReadError,
   ProjectionReadResultError,
@@ -62,6 +63,7 @@ export interface WorkDetailView extends WorkDetailRequest {
         readonly occurredAt: string;
         readonly failureCode: ReadmissionGateIntegrityFailure["reasonCode"];
       };
+  readonly outcomeUnknown?: OutcomeUnknownAttentionDetail | undefined;
   readonly plan?: WorkPlanView | undefined;
 }
 
@@ -134,6 +136,15 @@ export interface WorkDetailDeps {
         }
     >,
     ProjectionReadResultError
+  >;
+  readonly findOutcomeUnknown?: (input: {
+    readonly projectId: ProjectId;
+    readonly workspaceId: WorkspaceId;
+    readonly workId: WorkId;
+    readonly workRevision: number;
+  }) => Effect.Effect<
+    Option.Option<OutcomeUnknownAttentionDetail>,
+    ProjectionReadError
   >;
   readonly findWorkPlan?: (
     workId: WorkId,
@@ -325,6 +336,15 @@ export const deriveWorkDetail = (
                 readonly failureCode: ReadmissionGateIntegrityFailure["reasonCode"];
               }
           >();
+    const outcomeUnknownOpt =
+      deps.findOutcomeUnknown === undefined
+        ? Option.none<OutcomeUnknownAttentionDetail>()
+        : yield* deps.findOutcomeUnknown({
+            projectId: work.projectId,
+            workspaceId: work.workspaceId,
+            workId: work.workId,
+            workRevision: work.revision,
+          });
     const planOption =
       deps.findWorkPlan === undefined
         ? Option.none()
@@ -348,6 +368,9 @@ export const deriveWorkDetail = (
         : {}),
       ...(acceptedResult === undefined ? {} : { acceptedResult }),
       ...(blockedEpisode === undefined ? {} : { blockedEpisode }),
+      ...(Option.isNone(outcomeUnknownOpt)
+        ? {}
+        : { outcomeUnknown: outcomeUnknownOpt.value }),
       ...(plan === undefined ? {} : { plan }),
       ...(Option.isNone(terminalProviderFailure)
         ? {}

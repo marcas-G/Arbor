@@ -180,6 +180,9 @@ export interface GovernanceMessages {
     readonly ResumeConversationResponse: string;
     readonly CancelConversationResponse: string;
     readonly RetryVerification: string;
+    readonly CancelWork: string;
+    readonly RetryWorkExecution: string;
+    readonly ResolveOutcomeUnknownAction: string;
   };
   readonly validation: {
     readonly wsId: string;

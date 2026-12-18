@@ -1,4 +1,7 @@
 import type { WorkDetailRes } from "@arbor/api-contracts";
+import { QueryClientContext } from "@tanstack/react-query";
+import { useContext } from "react";
+import { DismissBlockerButton } from "../components/AttentionBlockerActions.js";
 import { Card } from "../components/Card.js";
 import { Empty } from "../components/Empty.js";
 import type { PermissionMode } from "../components/PermissionModeSwitch.js";
@@ -19,6 +22,7 @@ import {
   SelfHealingBlockCard,
   type SelfHealingWorkBinding,
 } from "../problems/SelfHealingBlockCard.js";
+import { SessionContext } from "../session/SessionContext.js";
 import { statusTone } from "../tokens.js";
 import { EnumBadge, TimeText } from "./shared.js";
 import { WorkPlanCard } from "./WorkPlanCard.js";
@@ -40,6 +44,8 @@ export function WorkDetailView({
   readonly hasActiveExecution?: boolean | undefined;
 }) {
   const { t } = useI18n();
+  const session = useContext(SessionContext);
+  const queryClient = useContext(QueryClientContext);
   const selfHealScenario = deriveWorkSelfHealingScenario(view);
   const accepted = view.acceptedResult;
   const blocked = view.blockedEpisode;
@@ -207,6 +213,20 @@ export function WorkDetailView({
                   <p className="m-0 text-small leading-relaxed text-foreground">
                     {blocker.recoveryGuidance}
                   </p>
+                  <DismissBlockerButton
+                    row={{
+                      source: "WorkEpisodeBlocked",
+                      targetWorkspaceId: view.workspaceId,
+                      blockerId: blocker.blockerId,
+                      dedupKey: blocker.blockerId,
+                    }}
+                    token={session?.token}
+                    onDismissed={() => {
+                      void queryClient?.invalidateQueries({
+                        queryKey: ["view"],
+                      });
+                    }}
+                  />
                   <h4 className="m-0 font-sans text-caption font-medium text-subtle">
                     {t("views.workDetail.unresolvedDenials")}
                   </h4>

@@ -1,4 +1,5 @@
 import type {
+  ClarificationRequestDto,
   InboxViewRes,
   Problem,
   TreeViewNode,
@@ -10,6 +11,7 @@ import type { Route } from "../../api/router.js";
 import { navigate } from "../../api/router.js";
 import { fetchView } from "../../api/transport.js";
 import { useViewQuery } from "../../api/useViewQuery.js";
+import { fetchWorkspaceClarifications } from "../../api/workspaceInteractions.js";
 import { approvalTitle } from "../../commands/forms/ResolveControlApprovalForm.js";
 import type { CommandReceiptView } from "../../commands/submitCommand.js";
 import { Badge } from "../../components/Badge.js";
@@ -114,7 +116,15 @@ export function QueuePage({
     () =>
       workspaces.flatMap((node) => {
         const currentWork = node.currentWork;
-        if (currentWork?.workId === undefined) {
+        if (
+          currentWork?.workId === undefined ||
+          currentWork.status !== "Open" ||
+          node.isExecuting ||
+          currentWork.activeExecution != null ||
+          node.status === "executing" ||
+          node.status === "retired" ||
+          node.parentWorkspaceId !== null
+        ) {
           return [];
         }
         return [{ node, currentWork, workId: currentWork.workId }];
@@ -127,6 +137,20 @@ export function QueuePage({
       enabled: token !== null,
       queryFn: ({ signal }: { readonly signal: AbortSignal }) =>
         fetchVerification(workId, token, signal, reportUnauthenticated),
+    })),
+  });
+  const clarificationQueries = useQueries({
+    queries: workspaces.map((node) => ({
+      queryKey: ["workspace-clarifications", node.workspaceId],
+      enabled: token !== null,
+      queryFn: ({ signal }: { readonly signal: AbortSignal }) =>
+        fetchWorkspaceClarifications(node.workspaceId, token, signal)
+          .then((res) =>
+            (Array.isArray(res?.requests) ? res.requests : []).filter(
+              (req) => req.status === "Pending",
+            ),
+          )
+          .catch((): ReadonlyArray<ClarificationRequestDto> => []),
     })),
   });
 
@@ -260,6 +284,15 @@ export function QueuePage({
         verificationId: selectedVerification.verificationId,
       });
     }
+    for (const request of clarificationQueries[index]?.data ?? []) {
+      items.push({
+        type: "clarification",
+        id: `clarification:${node.workspaceId}:${request.requestId}`,
+        workspaceId: node.workspaceId,
+        workspaceName: node.name,
+        request,
+      });
+    }
   });
 
   const workspaceById = useMemo(
@@ -270,7 +303,7 @@ export function QueuePage({
     ? attention.data.rows
     : [];
   for (const row of attentionRows) {
-    if (row.severity !== "ActionRequired") {
+    if (row.severity !== "ActionRequired" && row.source !== "VerifierOrphan") {
       continue;
     }
     const workspaceNode = workspaceById.get(row.targetWorkspaceId);
@@ -351,6 +384,10 @@ export function QueuePage({
         void queryClient.invalidateQueries({
           queryKey: ["view", "work-detail"],
         });
+      } else if (targetItem.type === "clarification") {
+        void queryClient.invalidateQueries({
+          queryKey: ["workspace-clarifications", targetItem.workspaceId],
+        });
       }
     } else {
       void queryClient.invalidateQueries({ queryKey: ["view", "inbox-view"] });
@@ -359,6 +396,9 @@ export function QueuePage({
       });
       void queryClient.invalidateQueries({
         queryKey: ["view", "attention", { projectId }],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ["workspace-clarifications"],
       });
     }
     void queryClient.invalidateQueries({
@@ -532,7 +572,9 @@ export function QueuePage({
                             ? "leaf"
                             : item.type === "attention-action"
                               ? "danger"
-                              : "attention"
+                              : item.type === "clarification"
+                                ? "sky"
+                                : "attention"
                         }
                       >
                         {item.type === "decision"
@@ -543,7 +585,9 @@ export function QueuePage({
                               ? t("views.queuePage.badgeExecutableApproval")
                               : item.type === "attention-action"
                                 ? t("views.queuePage.badgeAttentionAction")
-                                : t("views.queuePage.badgeAcceptance")}
+                                : item.type === "clarification"
+                                  ? t("views.queuePage.badgeClarification")
+                                  : t("views.queuePage.badgeAcceptance")}
                       </Badge>
                       <span>{item.workspaceName}</span>
                       {item.type === "attention-action" &&
@@ -563,7 +607,10 @@ export function QueuePage({
                             ? approvalTitle(item.summary, t)
                             : item.type === "attention-action"
                               ? `${resolveEnumLabel(ATTENTION_SOURCE_LABEL_MAP, item.row.source, t).label} · ${formatAttentionRowSummary(item.row, t, { workspaceName: item.workspaceName })}`
-                              : item.summary}
+                              : item.type === "clarification"
+                                ? (item.request.questions[0]?.question ??
+                                  t("studio.clarificationTitle"))
+                                : item.summary}
                     </span>
                     {item.type === "executable-approval" ? (
                       <span className={styles.itemTarget}>

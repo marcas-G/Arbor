@@ -24,6 +24,9 @@ export const governanceZhCN: GovernanceMessages = {
     ResumeConversationResponse: "继续未完成的对话回复",
     CancelConversationResponse: "停止对话回复",
     RetryVerification: "重新运行验证",
+    CancelWork: "取消当前工作",
+    RetryWorkExecution: "重试当前工作执行",
+    ResolveOutcomeUnknownAction: "提交外部动作对账结论",
   },
   validation: {
     wsId: "ws_ 前缀的工作区标识",

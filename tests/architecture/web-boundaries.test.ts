@@ -141,6 +141,7 @@ describe("-web-boundaries", () => {
           literal.startsWith("/api/v1/blobs/") ||
           literal.startsWith("/api/v1/workspaces/") ||
           literal.startsWith("/api/v1/works/") ||
+          literal.startsWith("/api/v1/projects/") ||
           allowed.has(literal);
         expect(
           isAllowed,

@@ -8,12 +8,8 @@ import { useMemo, useState } from "react";
 import type { Route } from "../../api/router.js";
 import { navigateToStudio } from "../../api/router.js";
 import { useViewQuery } from "../../api/useViewQuery.js";
-import { RetryVerificationForm } from "../../commands/forms/RetryVerificationForm.js";
 import type { CommandReceiptView } from "../../commands/submitCommand.js";
-import {
-  DismissBlockerButton,
-  isWorkEpisodeBlockedRow,
-} from "../../components/AttentionBlockerActions.js";
+import { AttentionResolutionActions } from "../../components/AttentionResolutionActions.js";
 import { Button } from "../../components/Button.js";
 import { Empty } from "../../components/Empty.js";
 import { Sheet } from "../../components/Sheet.js";
@@ -30,8 +26,8 @@ import {
 import { useI18n } from "../../i18n/I18nProvider.js";
 import { ProblemCard } from "../../problems/ProblemCard.js";
 import {
-  deriveAttentionSelfHealingScenario,
-  SelfHealingBlockCard,
+  deriveAttentionRowWorkBinding,
+  type SelfHealingWorkBinding,
 } from "../../problems/SelfHealingBlockCard.js";
 import { useSession } from "../../session/SessionContext.js";
 import {
@@ -41,7 +37,6 @@ import {
 import { statusTone } from "../../tokens.js";
 import { EnumBadge, TimeText } from "../../views/shared.js";
 import styles from "./attention.styles.js";
-import { ConversationAttentionActions } from "./ConversationAttentionActions.js";
 
 const SEVERITY_ORDER: ReadonlyArray<string> = ["ActionRequired", "Attention"];
 
@@ -78,6 +73,8 @@ function AttentionInspection({
   row,
   workspaceNames,
   childWorkspaceIds,
+  rootWorkspaceId,
+  workBinding,
   projectId,
   actor,
   token,
@@ -87,6 +84,8 @@ function AttentionInspection({
   readonly row: AttentionRow | null;
   readonly workspaceNames: ReadonlyMap<string, string>;
   readonly childWorkspaceIds: ReadonlySet<string>;
+  readonly rootWorkspaceId?: string | undefined;
+  readonly workBinding?: SelfHealingWorkBinding | undefined;
   readonly projectId: string;
   readonly actor: string;
   readonly token?: string | undefined;
@@ -289,50 +288,17 @@ function AttentionInspection({
         >
           {t("views.attentionPage.openTargetWorkspace")}
         </Button>
-        {isWorkEpisodeBlockedRow(row) ? (
-          <DismissBlockerButton
-            row={row}
-            token={token}
-            onDismissed={onDismissed}
-          />
-        ) : null}
       </div>
-      {row.source === "ConversationNeedsAttention" &&
-      row.conversationAttention !== undefined ? (
-        <ConversationAttentionActions
-          conversationAttention={row.conversationAttention}
-          projectId={projectId}
-          actor={actor}
-          token={token}
-          onSubmitted={onSubmitted}
-        />
-      ) : null}
-      {(() => {
-        const selfHealScenario = deriveAttentionSelfHealingScenario(row);
-        return selfHealScenario === null ? null : (
-          <SelfHealingBlockCard
-            scenario={selfHealScenario}
-            projectId={projectId}
-            workspaceId={row.targetWorkspaceId}
-            showFailureBadge={false}
-          />
-        );
-      })()}
-      {row.source === "VerifierOrphan" &&
-      row.availableActions?.includes("RetryVerification") === true &&
-      row.workId !== undefined &&
-      row.verificationId !== undefined &&
-      row.targetWorkRevision !== undefined ? (
-        <RetryVerificationForm
-          actor={actor}
-          projectId={projectId}
-          workId={row.workId}
-          verificationId={row.verificationId}
-          expectedWorkRevision={row.targetWorkRevision}
-          token={token}
-          onSubmitted={onSubmitted}
-        />
-      ) : null}
+      <AttentionResolutionActions
+        projectId={projectId}
+        row={row}
+        actor={actor}
+        token={token}
+        rootWorkspaceId={rootWorkspaceId}
+        workBinding={workBinding}
+        onSubmitted={onSubmitted}
+        onResolved={onDismissed}
+      />
     </div>
   );
 }
@@ -356,6 +322,23 @@ export function AttentionPage({
   const tree = useViewQuery("responsibility-tree", {
     projectId: route.projectId as never,
   });
+  const workspaceNodesById = useMemo(
+    () =>
+      new Map(
+        Array.isArray(tree.data?.nodes)
+          ? tree.data.nodes.map((node) => [node.workspaceId, node] as const)
+          : [],
+      ),
+    [tree.data],
+  );
+  const rootWorkspaceId = useMemo(
+    () =>
+      Array.isArray(tree.data?.nodes)
+        ? tree.data.nodes.find((node) => node.parentWorkspaceId === null)
+            ?.workspaceId
+        : undefined,
+    [tree.data],
+  );
   const workspaceNames = useMemo(
     () =>
       new Map(
@@ -671,6 +654,17 @@ export function AttentionPage({
                         row={selected}
                         workspaceNames={workspaceNames}
                         childWorkspaceIds={childWorkspaceIds}
+                        rootWorkspaceId={rootWorkspaceId}
+                        workBinding={
+                          selected === null
+                            ? undefined
+                            : deriveAttentionRowWorkBinding(
+                                selected,
+                                workspaceNodesById.get(
+                                  selected.targetWorkspaceId,
+                                )?.currentWork,
+                              )
+                        }
                         projectId={route.projectId}
                         actor={session.actor ?? ""}
                         token={session.token ?? undefined}
@@ -688,6 +682,16 @@ export function AttentionPage({
                       row={selected}
                       workspaceNames={workspaceNames}
                       childWorkspaceIds={childWorkspaceIds}
+                      rootWorkspaceId={rootWorkspaceId}
+                      workBinding={
+                        selected === null
+                          ? undefined
+                          : deriveAttentionRowWorkBinding(
+                              selected,
+                              workspaceNodesById.get(selected.targetWorkspaceId)
+                                ?.currentWork,
+                            )
+                      }
                       projectId={route.projectId}
                       actor={session.actor ?? ""}
                       token={session.token ?? undefined}

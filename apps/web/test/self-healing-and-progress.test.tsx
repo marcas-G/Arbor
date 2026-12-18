@@ -234,34 +234,39 @@ describe("PR-4B SelfHealingBlockCard (4 Self-Healing Scenarios)", () => {
     expect(await screen.findByText(/已检测到可用沙箱环境/)).toBeTruthy();
   });
 
-  it("(b) OutcomeUnknown: renders 3-choice reconciliation card and submits exact bound SteerWork guidance", async () => {
-    const commandCalls: Array<Record<string, unknown>> = [];
+  it("(b) OutcomeUnknown: renders 3-choice reconciliation card and submits canonical or fallback resolution", async () => {
+    const calls: Array<{
+      readonly url: string;
+      readonly body: Record<string, unknown>;
+    }> = [];
     vi.stubGlobal(
       "fetch",
-      vi.fn(async (_url: unknown, init?: RequestInit) => {
-        const envelope = JSON.parse(String(init?.body)) as Record<
-          string,
-          unknown
-        >;
-        commandCalls.push(envelope);
+      vi.fn(async (url: unknown, init?: RequestInit) => {
+        const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+        calls.push({ url: String(url), body });
         return new Response(
           JSON.stringify({
             ok: true,
             status: 200,
-            body: { commandId: envelope.commandId, resolution: "Committed" },
+            body:
+              String(url) === "/commands"
+                ? { commandId: body.commandId, resolution: "Committed" }
+                : { resolved: true },
           }),
           { status: 200 },
         );
       }),
     );
 
-    render(
+    const { unmount } = render(
       wrapProviders(
         <SelfHealingBlockCard
           scenario={{
             kind: "outcome-unknown",
             executionId: "exe_unknown_1",
+            actionId: "tinv_1",
             actionSummary: "git push origin release/v1",
+            canUseCanonicalCommand: true,
           }}
           projectId="prj_1"
           workspaceId="ws_1"
@@ -283,19 +288,41 @@ describe("PR-4B SelfHealingBlockCard (4 Self-Healing Scenarios)", () => {
     fireEvent.click(screen.getByRole("radio", { name: /确认外部已完成/ }));
     fireEvent.click(screen.getByRole("button", { name: /提交对账决定/ }));
 
-    await waitFor(() => expect(commandCalls).toHaveLength(1));
-    expect(commandCalls[0]).toMatchObject({
-      commandType: "SteerWork",
+    await waitFor(() => expect(calls).toHaveLength(1));
+    expect(calls[0]?.url).toBe("/commands");
+    expect(calls[0]?.body).toMatchObject({
+      commandType: "ResolveOutcomeUnknownAction",
       payload: {
         workId: "wrk_reconcile_1",
-        workspaceId: "ws_1",
-        expectedWorkRevision: 6,
-        steer: {
-          severity: "Normal",
-          urgency: "Normal",
-          operation: { kind: "DirectionGuidance" },
-        },
+        executionId: "exe_unknown_1",
+        actionId: "tinv_1",
+        disposition: "MarkCompleted",
       },
+    });
+    unmount();
+
+    // Without actionId / Open Work binding, routes to audited fallback endpoint (never no-op SteerWork)
+    render(
+      wrapProviders(
+        <SelfHealingBlockCard
+          scenario={{
+            kind: "outcome-unknown",
+            executionId: "exe_unknown_2",
+            actionSummary: "git push origin release/v2",
+          }}
+          projectId="prj_1"
+          workspaceId="ws_1"
+        />,
+      ),
+    );
+    fireEvent.click(screen.getByRole("button", { name: /提交对账决定/ }));
+    await waitFor(() => expect(calls).toHaveLength(2));
+    expect(calls[1]?.url).toBe(
+      "/api/v1/projects/prj_1/outcome-unknown/resolve-fallback",
+    );
+    expect(calls[1]?.body).toMatchObject({
+      executionId: "exe_unknown_2",
+      disposition: "MarkCompleted",
     });
   });
 

@@ -79,16 +79,29 @@ export const handleWorkspaceBlockerDismissRoute = async (
     const updatedRows = await Effect.runPromise(
       withSerializedSqliteWrite(
         sql,
-        sql.unsafe<{
-          readonly blocker_id: string;
-          readonly project_id: string;
-        }>(
-          `UPDATE work_blockers
-              SET state = 'Resolved', revision = revision + 1
-            WHERE workspace_id = ? AND blocker_id = ? AND state = 'Open'
-           RETURNING blocker_id, project_id`,
-          [workspaceId, blockerId],
-        ),
+        Effect.gen(function* () {
+          const rows = yield* sql.unsafe<{
+            readonly blocker_id: string;
+            readonly project_id: string;
+            readonly work_id: string;
+          }>(
+            `UPDATE work_blockers
+                SET state = 'Resolved', revision = revision + 1
+              WHERE workspace_id = ? AND blocker_id = ? AND state = 'Open'
+             RETURNING blocker_id, project_id, work_id`,
+            [workspaceId, blockerId],
+          );
+          for (const row of rows) {
+            if (typeof row.work_id === "string" && row.work_id.length > 0) {
+              yield* sql
+                .unsafe("DELETE FROM work_waits WHERE work_id = ?", [
+                  row.work_id,
+                ])
+                .pipe(Effect.ignore);
+            }
+          }
+          return rows;
+        }),
       ),
     );
     if (updatedRows.length > 0 && updatedRows[0] !== undefined) {
@@ -105,25 +118,28 @@ export const handleWorkspaceBlockerDismissRoute = async (
     return true;
   }
 
-  if (dismissed && config.invalidationFanout !== undefined) {
-    try {
-      const wmRows = await Effect.runPromise(
-        withSerializedSqliteRead(
-          sql,
-          sql.unsafe<{ readonly watermark: number }>(JOURNAL_WATERMARK_SQL),
-        ),
-      );
-      const watermark = Number(wmRows[0]?.watermark ?? 0);
-      config.invalidationFanout.publishWatermark(
-        Number.isFinite(watermark) ? watermark : 0,
-        {
-          ...(projectId !== undefined ? { projectId } : {}),
-          workspaceId,
-        },
-      );
-    } catch {
-      // Best-effort live invalidation; blocker dismissal is already durable.
+  if (dismissed) {
+    if (config.invalidationFanout !== undefined) {
+      try {
+        const wmRows = await Effect.runPromise(
+          withSerializedSqliteRead(
+            sql,
+            sql.unsafe<{ readonly watermark: number }>(JOURNAL_WATERMARK_SQL),
+          ),
+        );
+        const watermark = Number(wmRows[0]?.watermark ?? 0);
+        config.invalidationFanout.publishWatermark(
+          Number.isFinite(watermark) ? watermark : 0,
+          {
+            ...(projectId !== undefined ? { projectId } : {}),
+            workspaceId,
+          },
+        );
+      } catch {
+        // Best-effort live invalidation; blocker dismissal is already durable.
+      }
     }
+    void config.runRecoverySweep?.().catch(() => undefined);
   }
 
   sendJson(response, 200, {

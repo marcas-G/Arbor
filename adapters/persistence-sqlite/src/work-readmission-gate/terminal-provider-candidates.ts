@@ -115,6 +115,7 @@ const collectTerminalCandidates = (
   input: WorkReadmissionGateInput,
   executions: ReadonlyArray<ExecutionRow>,
   makeIntegrity: IntegrityMaker,
+  lastClearedAt: string | null,
 ) =>
   Effect.gen(function* () {
     const terminalCandidates: Array<{
@@ -130,6 +131,13 @@ const collectTerminalCandidates = (
         execution.episode_kind !== "WorkEpisode" ||
         execution.episode_ref !== input.workId ||
         Number(execution.episode_revision) !== input.workRevision
+      ) {
+        continue;
+      }
+      if (
+        lastClearedAt !== null &&
+        execution.admitted_at <= lastClearedAt &&
+        (execution.settled_at ?? execution.admitted_at) <= lastClearedAt
       ) {
         continue;
       }
@@ -413,6 +421,7 @@ export const findTerminalProviderFailureSource = (
   input: WorkReadmissionGateInput,
   executions: ReadonlyArray<ExecutionRow>,
   makeIntegrity: IntegrityMaker,
+  lastClearedAt: string | null = null,
 ): Effect.Effect<
   Option.Option<TerminalProviderFailureSource>,
   ReadmissionGateFailure
@@ -424,6 +433,7 @@ export const findTerminalProviderFailureSource = (
       input,
       executions,
       makeIntegrity,
+      lastClearedAt,
     );
     const terminalSources: Array<TerminalProviderFailureSource> = [];
     const stepsByExecution =

@@ -28,7 +28,7 @@ const ENRICHMENT_QUERY_FULL = `
       (SELECT COUNT(*) FROM conversation_response_jobs crj WHERE crj.project_id = p.project_id AND crj.state = 'NeedsAttention') +
       (SELECT COUNT(*) FROM workspace_resource_activation_attention_rows wra WHERE wra.project_id = p.project_id) +
       (SELECT COUNT(*) FROM attention_projection_rows apr WHERE apr.project_id = p.project_id) +
-      (SELECT COUNT(*) FROM inbox_entries ie JOIN workspaces w ON w.workspace_id = ie.workspace_id WHERE w.project_id = p.project_id AND ie.consumed_at IS NULL AND ie.kind IN ('Governance', 'Approval'))
+      (SELECT COUNT(*) FROM inbox_entries ie JOIN workspaces w ON w.workspace_id = ie.workspace_id WHERE w.project_id = p.project_id AND ie.consumed_at IS NULL AND ie.kind IN ('Governance', 'Approval') AND ie.entry_key NOT LIKE 'dec:%')
     ) AS pending_attention_count
   FROM projects p
 `;

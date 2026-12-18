@@ -30,6 +30,10 @@ export interface ClarificationStore {
     readonly requestId: string;
     readonly answers: Readonly<Record<string, ReadonlyArray<string>>>;
   }) => ClarificationRequestDto | null;
+  readonly dismiss: (input: {
+    readonly workspaceId: string;
+    readonly requestId: string;
+  }) => ClarificationRequestDto | null;
 }
 
 export const makeClarificationStore = (dataDir: string): ClarificationStore => {
@@ -95,6 +99,24 @@ export const makeClarificationStore = (dataDir: string): ClarificationStore => {
       writeAll(all);
       return updated;
     },
+    dismiss: ({ workspaceId, requestId }) => {
+      const all = readAll();
+      const index = all.findIndex(
+        (entry) =>
+          entry.workspaceId === workspaceId && entry.requestId === requestId,
+      );
+      if (index === -1) return null;
+      const existing = all[index];
+      if (existing === undefined) return null;
+      const updated: ClarificationRequestDto = {
+        ...existing,
+        status: "Dismissed",
+        dismissedAt: new Date().toISOString(),
+      };
+      all[index] = updated;
+      writeAll(all);
+      return updated;
+    },
   };
 };
 
@@ -133,6 +155,22 @@ export const makeInMemoryClarificationStore = (): ClarificationStore => {
         status: "Answered",
         answeredAt: new Date().toISOString(),
         answers,
+      };
+      requests[index] = updated;
+      return updated;
+    },
+    dismiss: ({ workspaceId, requestId }) => {
+      const index = requests.findIndex(
+        (entry) =>
+          entry.workspaceId === workspaceId && entry.requestId === requestId,
+      );
+      if (index === -1) return null;
+      const existing = requests[index];
+      if (existing === undefined) return null;
+      const updated: ClarificationRequestDto = {
+        ...existing,
+        status: "Dismissed",
+        dismissedAt: new Date().toISOString(),
       };
       requests[index] = updated;
       return updated;

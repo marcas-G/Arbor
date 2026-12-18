@@ -22,6 +22,7 @@ const EXPECTED_COMMANDS = [
   "ResolveControlApproval",
   "ResolveExecutableApproval",
   "SteerWork",
+  "CancelWork",
   "AcceptWorkOutcome",
   "StopExecution",
   "GrantPermission",
@@ -34,6 +35,8 @@ const EXPECTED_COMMANDS = [
   "ResumeConversationResponse",
   "CancelConversationResponse",
   "RetryVerification",
+  "RetryWorkExecution",
+  "ResolveOutcomeUnknownAction",
 ];
 
 const NEVER_EXPOSED = [
@@ -54,7 +57,7 @@ describe("EC-6 human-actionable catalog", () => {
     expect([...HUMAN_ACTIONABLE_COMMANDS].sort()).toEqual(
       [...EXPECTED_COMMANDS].sort(),
     );
-    expect(HUMAN_ACTIONABLE_COMMANDS.length).toBe(19);
+    expect(HUMAN_ACTIONABLE_COMMANDS.length).toBe(22);
   });
 
   it("contains no system-internal / agent-originated commandType", () => {
