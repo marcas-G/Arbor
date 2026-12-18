@@ -239,4 +239,116 @@ describe("TrustedLocalProcessPort", () => {
         );
       }),
   );
+
+  it.effect(
+    "settles cleanly with exitCode and timedOut=false when the child exits while a detached grandchild keeps stdout/stderr open",
+    () =>
+      Effect.gen(function* () {
+        if (process.platform === "win32") return;
+        const directory = mkdtempSync(
+          join(tmpdir(), "arbor-trusted-local-detached-"),
+        );
+        roots.push(directory);
+        const mountRoot = join(directory, "workspace");
+        mkdirSync(mountRoot);
+        const base = requestFor(mountRoot);
+        const spawnedPids: number[] = [];
+
+        const isAlive = (pid: number): boolean => {
+          try {
+            process.kill(pid, 0);
+            if (process.platform === "linux") {
+              try {
+                const status = readFileSync(`/proc/${pid}/status`, "utf8");
+                if (/^State:\s+Z\b/mu.test(status)) return false;
+              } catch {
+                return false;
+              }
+            }
+            return true;
+          } catch {
+            return false;
+          }
+        };
+
+        try {
+          const pidFileOk = join(mountRoot, "detached-ok.pid");
+          const spawnDetachedScript = (pidPath: string, exitCode: number) =>
+            [
+              'const { spawn } = require("node:child_process");',
+              'const { writeFileSync } = require("node:fs");',
+              'process.stdout.write("before-bg\\n");',
+              'const bg = spawn(process.execPath, ["-e", "setTimeout(() => {}, 30000)"], { detached: true, stdio: ["ignore", 1, 2] });',
+              `writeFileSync(${JSON.stringify(pidPath)}, String(bg.pid));`,
+              "bg.unref();",
+              'process.stdout.write("after-bg\\n");',
+              `process.exit(${exitCode});`,
+            ].join(" ");
+
+          const startedAt = Date.now();
+          const okResult = yield* Effect.flatMap(
+            TrustedLocalProcessPort,
+            (port) =>
+              port.run({
+                ...base,
+                executable: process.execPath,
+                args: ["-e", spawnDetachedScript(pidFileOk, 0)],
+                timeoutMs: 2_000,
+              }),
+          ).pipe(Effect.provide(TrustedLocalProcessPortLive));
+          const elapsedMs = Date.now() - startedAt;
+
+          const bgPidOk = Number(readFileSync(pidFileOk, "utf8").trim());
+          expect(Number.isInteger(bgPidOk) && bgPidOk > 0).toBe(true);
+          spawnedPids.push(bgPidOk);
+
+          expect(okResult).toMatchObject({
+            _tag: "Completed",
+            exitCode: 0,
+            stdout: "before-bg\nafter-bg\n",
+            stderr: "",
+            timedOut: false,
+            truncated: false,
+          });
+          expect(elapsedMs).toBeLessThan(1_500);
+          expect(isAlive(bgPidOk)).toBe(true);
+
+          const pidFileFail = join(mountRoot, "detached-nonzero.pid");
+          const nonZeroResult = yield* Effect.flatMap(
+            TrustedLocalProcessPort,
+            (port) =>
+              port.run({
+                ...base,
+                executable: process.execPath,
+                args: ["-e", spawnDetachedScript(pidFileFail, 42)],
+                timeoutMs: 2_000,
+              }),
+          ).pipe(Effect.provide(TrustedLocalProcessPortLive));
+
+          const bgPidFail = Number(readFileSync(pidFileFail, "utf8").trim());
+          expect(Number.isInteger(bgPidFail) && bgPidFail > 0).toBe(true);
+          spawnedPids.push(bgPidFail);
+
+          expect(nonZeroResult).toMatchObject({
+            _tag: "Completed",
+            exitCode: 42,
+            stdout: "before-bg\nafter-bg\n",
+            timedOut: false,
+            truncated: false,
+          });
+        } finally {
+          for (const pid of spawnedPids) {
+            try {
+              process.kill(-pid, "SIGKILL");
+            } catch {
+              try {
+                process.kill(pid, "SIGKILL");
+              } catch {
+                // Already exited.
+              }
+            }
+          }
+        }
+      }),
+  );
 });
