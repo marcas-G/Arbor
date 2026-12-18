@@ -88,7 +88,7 @@ export const parseDreamingPlan = (raw: string): DreamingModelPlan | null => {
   }
 };
 
-export const DREAMING_TURN_TIMEOUT_MS = 90_000;
+const DREAMING_TURN_TIMEOUT_MS = 90_000;
 const DREAMING_STALE_GRACE_MS = 60_000;
 export const DREAMING_STALE_RUN_TIMEOUT_MS =
   DREAMING_TURN_TIMEOUT_MS + DREAMING_STALE_GRACE_MS;
