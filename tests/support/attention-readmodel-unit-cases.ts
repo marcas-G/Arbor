@@ -86,6 +86,7 @@ export const registerAttentionReadmodelUnitTests = (): void => {
             "Legacy action outcome cannot be proven; operator review is required.",
           occurredAt: "2026-10-17T00:00:01.000Z",
           failureCode: "LegacyActionDispositionUnproven",
+          executionId: "exe_ah14",
         },
       ]);
     });
@@ -223,6 +224,7 @@ export const registerAttentionReadmodelUnitTests = (): void => {
           dedupKey: attentionFactId,
           summary: expect.stringContaining("ReceiptMismatch"),
           occurredAt: "t6",
+          executionId: "exe_assign_work_binding",
         },
       ]);
     });
@@ -255,6 +257,7 @@ export const registerAttentionReadmodelUnitTests = (): void => {
           summary:
             "A Scheduler decision action could not be safely recovered; review is required.",
           occurredAt: "t7",
+          executionId: "exe_submitted_decision_binding",
         },
       ]);
     });

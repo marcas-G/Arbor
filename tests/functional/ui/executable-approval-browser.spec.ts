@@ -705,7 +705,7 @@ test("Queue renders an expired approval and recovers without an effect", async (
   const approvalDetails = page.getByLabel("待处理详情");
   await expect(approvalDetails).toContainText(run.target.executionId);
   await expect(approvalDetails).toContainText(
-    "此工具动作审批已过期，不能再批准或拒绝。",
+    "此工具动作审批已过期，无法继续批准，可直接清除。",
   );
   await expect(page.getByRole("button", { name: "批准并继续" })).toHaveCount(0);
   await expect(

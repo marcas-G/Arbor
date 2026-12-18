@@ -75,7 +75,6 @@ export const handleWorkspaceBlockerDismissRoute = async (
   const sql = config.sql;
   let dismissed = false;
   let projectId: string | undefined;
-  let workId: string | undefined;
   try {
     const updatedRows = await Effect.runPromise(
       withSerializedSqliteWrite(
@@ -108,7 +107,6 @@ export const handleWorkspaceBlockerDismissRoute = async (
     if (updatedRows.length > 0 && updatedRows[0] !== undefined) {
       dismissed = true;
       projectId = updatedRows[0].project_id;
-      workId = updatedRows[0].work_id;
     }
   } catch {
     sendProblem(
@@ -151,7 +149,6 @@ export const handleWorkspaceBlockerDismissRoute = async (
       dismissed,
       workspaceId,
       blockerId,
-      ...(workId !== undefined ? { workId } : {}),
     },
   });
   return true;
