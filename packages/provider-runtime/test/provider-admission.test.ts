@@ -1,4 +1,4 @@
-import { Effect } from "effect";
+import { Deferred, Effect, Exit, Fiber } from "effect";
 import { describe, expect, it } from "vitest";
 import {
   makeAdaptiveProviderAdmission,
@@ -359,5 +359,217 @@ describe("adaptive provider concurrency admission", () => {
     expect(admission.inspect("dep-stuck").queueDepth).toBe(0);
     holder.release({ _tag: "Healthy" });
     expect(admission.inspect("dep-stuck").inFlight).toBe(0);
+  });
+
+  it("never leaks inFlight slots when release()->grant() races with Fiber.interrupt, Effect.raceFirst, or AbortSignal at localInitialLimit=1 (#347)", async () => {
+    const admission = makeAdaptiveProviderAdmission({
+      localInitialLimit: 1,
+      minLimit: 1,
+      maxLimit: 1,
+    });
+    const deploymentKey = "dep-race-limit-1";
+
+    for (let round = 0; round < 15; round += 1) {
+      await Effect.runPromise(
+        Effect.gen(function* () {
+          const holderEntered = Deferred.makeUnsafe<void>();
+          const releaseHolder = Deferred.makeUnsafe<void>();
+
+          const holderFiber = yield* Effect.forkChild(
+            admission.withPermit(
+              {
+                deploymentKey,
+                isLocalEndpoint: true,
+                lane: "interactive",
+                fairKey: `holder-${round}`,
+              },
+              ({ setOutcome }) =>
+                Effect.gen(function* () {
+                  yield* Deferred.succeed(holderEntered, undefined);
+                  yield* Deferred.await(releaseHolder);
+                  setOutcome({ _tag: "Healthy", ttftMs: 5 });
+                }),
+            ),
+          );
+          yield* Deferred.await(holderEntered);
+          expect(admission.inspect(deploymentKey).inFlight).toBe(1);
+
+          // Queue multiple fibers that will be interrupted in the exact same
+          // turn as holder release -> drainBucket -> grant().
+          const abortCtrl = new AbortController();
+          const waiterFibers: Array<Fiber.Fiber<unknown, unknown>> = [];
+          for (let i = 0; i < 6; i += 1) {
+            const f = yield* Effect.forkChild(
+              admission.withPermit(
+                {
+                  deploymentKey,
+                  isLocalEndpoint: true,
+                  lane: i === 0 ? "probe" : "delegated",
+                  fairKey: `waiter-${round}-${i}`,
+                  ...(i === 1 ? { cancellationSignal: abortCtrl.signal } : {}),
+                },
+                ({ setOutcome }) =>
+                  Effect.gen(function* () {
+                    yield* Effect.yieldNow;
+                    setOutcome({ _tag: "Healthy", ttftMs: 5 });
+                  }),
+              ),
+            );
+            waiterFibers.push(f);
+          }
+
+          // Also race one queued waiter with an immediate raceFirst loser/winner
+          const racedFiber = yield* Effect.forkChild(
+            Effect.raceFirst(
+              admission.withPermit(
+                {
+                  deploymentKey,
+                  isLocalEndpoint: true,
+                  lane: "interactive",
+                  fairKey: `raced-${round}`,
+                },
+                ({ setOutcome }) =>
+                  Effect.gen(function* () {
+                    yield* Effect.sleep("50 millis");
+                    setOutcome({ _tag: "Healthy", ttftMs: 5 });
+                    return "acquired";
+                  }),
+              ),
+              Effect.yieldNow.pipe(Effect.as("cancelled-by-race")),
+            ),
+          );
+
+          yield* Effect.yieldNow;
+          // Release holder AND simultaneously trigger abort + fiber interrupts!
+          yield* Deferred.succeed(releaseHolder, undefined);
+          abortCtrl.abort();
+          yield* Effect.all(
+            waiterFibers.map((f) => Fiber.interrupt(f)),
+            { concurrency: "unbounded" },
+          );
+          yield* Fiber.await(holderFiber);
+          yield* Fiber.await(racedFiber);
+        }),
+      );
+
+      const snap = admission.inspect(deploymentKey);
+      expect(snap.inFlight).toBe(0);
+      expect(snap.queueDepth).toBe(0);
+    }
+
+    // Subsequent healthy request acquires immediately without deadlock/timeout
+    const followUp = await Effect.runPromise(
+      admission.withPermit(
+        {
+          deploymentKey,
+          isLocalEndpoint: true,
+          lane: "interactive",
+          fairKey: "ws-healthy-after-storm",
+          queueWaitTimeoutMs: 500,
+        },
+        ({ permit, setOutcome }) =>
+          Effect.sync(() => {
+            setOutcome({ _tag: "Healthy", ttftMs: 10 });
+            return permit.waitedMs;
+          }),
+      ),
+    );
+    expect(followUp).toBe(0);
+    expect(admission.inspect(deploymentKey).inFlight).toBe(0);
+    expect(admission.inspect(deploymentKey).queueDepth).toBe(0);
+  });
+
+  it("releases permits across typed failure, defect, and high-concurrency stress without leaking slots (#347)", async () => {
+    const admission = makeAdaptiveProviderAdmission({
+      localInitialLimit: 1,
+      minLimit: 1,
+      maxLimit: 2,
+    });
+    const deploymentKey = "dep-stress-347";
+
+    // Typed failure releases permit cleanly
+    const failedExit = await Effect.runPromiseExit(
+      admission.withPermit(
+        {
+          deploymentKey,
+          isLocalEndpoint: true,
+          lane: "interactive",
+          fairKey: "ws-fail",
+        },
+        ({ setOutcome }) => {
+          setOutcome({ _tag: "OtherFailure" });
+          return Effect.fail("boom");
+        },
+      ),
+    );
+    expect(Exit.isFailure(failedExit)).toBe(true);
+    expect(admission.inspect(deploymentKey).inFlight).toBe(0);
+
+    // Uncaught defect releases permit cleanly
+    const defectExit = await Effect.runPromiseExit(
+      admission.withPermit(
+        {
+          deploymentKey,
+          isLocalEndpoint: true,
+          lane: "interactive",
+          fairKey: "ws-defect",
+        },
+        () => Effect.die(new Error("unexpected defect")),
+      ),
+    );
+    expect(Exit.isFailure(defectExit)).toBe(true);
+    expect(admission.inspect(deploymentKey).inFlight).toBe(0);
+
+    // 40-fiber mixed stress across all lanes with intermittent interrupts
+    const lanes = ["probe", "interactive", "delegated", "background"] as const;
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const fibers = yield* Effect.all(
+          Array.from({ length: 40 }, (_, i) => {
+            const ctrl = new AbortController();
+            const work = admission.withPermit(
+              {
+                deploymentKey,
+                isLocalEndpoint: true,
+                lane: lanes[i % lanes.length] ?? "interactive",
+                fairKey: `ws-${i % 5}`,
+                cancellationSignal: ctrl.signal,
+                queueWaitTimeoutMs: 2_000,
+              },
+              ({ permit, setOutcome }) =>
+                Effect.gen(function* () {
+                  permit.noteHealthyActivity();
+                  yield* Effect.yieldNow;
+                  if (i % 7 === 0) {
+                    setOutcome({ _tag: "OtherFailure" });
+                    return yield* Effect.fail("transient");
+                  }
+                  setOutcome({ _tag: "Healthy", ttftMs: 5 });
+                  return i;
+                }),
+            );
+            return Effect.forkChild(work).pipe(
+              Effect.map((fiber) => ({ fiber, ctrl, index: i })),
+            );
+          }),
+        );
+
+        for (const item of fibers) {
+          if (item.index % 4 === 0) {
+            item.ctrl.abort();
+          } else if (item.index % 3 === 0) {
+            yield* Fiber.interrupt(item.fiber);
+          }
+        }
+        yield* Effect.all(
+          fibers.map((item) => Fiber.await(item.fiber)),
+          { concurrency: "unbounded" },
+        );
+      }),
+    );
+
+    const finalSnap = admission.inspect(deploymentKey);
+    expect(finalSnap.inFlight).toBe(0);
+    expect(finalSnap.queueDepth).toBe(0);
   });
 });

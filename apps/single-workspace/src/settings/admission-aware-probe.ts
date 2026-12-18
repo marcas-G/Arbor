@@ -1,7 +1,4 @@
-import type {
-  ProviderAdmissionOutcome,
-  ProviderAdmissionService,
-} from "@arbor/ports";
+import type { ProviderAdmissionService } from "@arbor/ports";
 import { isLoopbackEndpointUrl } from "@arbor/provider-runtime";
 import { Effect, Result } from "effect";
 import {
@@ -187,18 +184,46 @@ export const makeAdmissionAwareDeploymentProbe = (
     }
 
     const queueWaitTimeoutMs = Math.min(options.timeoutMs ?? 15_000, 15_000);
-    const acquired = await Effect.runPromise(
+    const probeOutcome = await Effect.runPromise(
       Effect.result(
-        admission.acquire({
-          deploymentKey,
-          isLocalEndpoint,
-          lane: "probe",
-          fairKey: "probe",
-          queueWaitTimeoutMs,
-        }),
+        admission.withPermit(
+          {
+            deploymentKey,
+            isLocalEndpoint,
+            lane: "probe",
+            fairKey: "probe",
+            queueWaitTimeoutMs,
+          },
+          ({ setOutcome }) =>
+            Effect.tryPromise({
+              try: async () => {
+                const probeStartMs = nowMs();
+                const result = await baseProbe(options);
+                setOutcome(
+                  result.ok
+                    ? {
+                        _tag: "Healthy",
+                        ttftMs: Math.max(0, nowMs() - probeStartMs),
+                        approxInputTokens: 1_000,
+                      }
+                    : result.problemCode === "auth/unauthenticated"
+                      ? { _tag: "OtherFailure" }
+                      : { _tag: "Timeout" },
+                );
+                return result;
+              },
+              catch: (cause) => ({
+                _tag: "ProbeExecutionThrew" as const,
+                cause,
+              }),
+            }),
+        ),
       ),
     );
-    if (Result.isFailure(acquired)) {
+    if (Result.isFailure(probeOutcome)) {
+      if (probeOutcome.failure._tag === "ProbeExecutionThrew") {
+        throw probeOutcome.failure.cause;
+      }
       const postSnap = admission.inspect(deploymentKey);
       if (
         postSnap.lastHealthyAtMs !== null &&
@@ -232,23 +257,6 @@ export const makeAdmissionAwareDeploymentProbe = (
       };
     }
 
-    const permit = acquired.success;
-    const probeStartMs = nowMs();
-    let outcome: ProviderAdmissionOutcome = { _tag: "OtherFailure" };
-    try {
-      const result = await baseProbe(options);
-      outcome = result.ok
-        ? {
-            _tag: "Healthy",
-            ttftMs: Math.max(0, nowMs() - probeStartMs),
-            approxInputTokens: 1_000,
-          }
-        : result.problemCode === "auth/unauthenticated"
-          ? { _tag: "OtherFailure" }
-          : { _tag: "Timeout" };
-      return result;
-    } finally {
-      permit.release(outcome);
-    }
+    return probeOutcome.success;
   };
 };

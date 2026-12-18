@@ -7,7 +7,7 @@ import {
   IdGenerator,
   type LeaseRecord,
   ProviderAdmission,
-  type ProviderAdmissionOutcome,
+  type ProviderAdmissionError,
   type ProviderCancellationSignal,
   type ProviderContinuationCheckpoint,
   type ProviderExecutionContext,
@@ -31,9 +31,9 @@ import {
   unknownAttemptObservation,
 } from "./policy.js";
 import {
-  acquireAdmissionPermitIfPresent,
   classifyAttemptAdmissionOutcome,
   estimateApproxInputTokens,
+  withAdmissionPermitIfPresent,
 } from "./runtime/admission-gate.js";
 import {
   awaitAbort,
@@ -307,124 +307,133 @@ export const ProviderRuntimeLive = (
               if (runtimeClock.epochMillis() >= turnDeadlineAtMs) {
                 return yield* settleTurnDeadline();
               }
-              const acquiredPermit = yield* Effect.result(
-                acquireAdmissionPermitIfPresent(
+              const attemptExecution = yield* Effect.result(
+                withAdmissionPermitIfPresent(
                   admissionOption,
                   config,
                   input,
                   controller.signal,
-                ),
-              );
-              if (Result.isFailure(acquiredPermit)) {
-                if (
-                  acquiredPermit.failure._tag === "ProviderAdmissionCancelled"
-                ) {
-                  return yield* Effect.interrupt;
-                }
-                return yield* settleTurnDeadline();
-              }
-              const permit = acquiredPermit.success;
-              if (permit !== null && permit.waitedMs > 0) {
-                turnDeadlineAtMs += permit.waitedMs;
-                turnDeadlineAt = new Date(turnDeadlineAtMs).toISOString();
-              }
-              let permitOutcome: ProviderAdmissionOutcome = {
-                _tag: "Cancelled",
-              };
-              const consumed = yield* Effect.gen(function* () {
-                const attemptStartedAt = yield* clock.now();
-                const resumeFrom = resumeCheckpoint;
-                resumeCheckpoint = null;
-                activeAttemptNo = attemptNo;
-                activeObservation = initialAttemptObservation();
-                activeEvents = [];
-                activeCheckpoint = null;
-                activeUsage = undefined;
-                // Durable InProgress is committed before ProviderPort is invoked.
-                yield* tx.transact(
-                  store.startAttempt(
-                    input.providerTurnId,
-                    attemptNo,
-                    activeObservation,
-                    attemptStartedAt,
-                  ),
-                );
-                notifyProviderProgress(input, {
-                  _tag: "AttemptStarted",
-                  providerTurnId: input.providerTurnId,
-                  attemptNo,
-                });
-                const attemptController = new (
-                  globalThis as unknown as {
-                    readonly AbortController: new () => {
-                      readonly signal: ProviderCancellationSignal;
-                      abort(): void;
-                    };
-                  }
-                ).AbortController();
-                const relayTurnAbort = () => attemptController.abort();
-                if (controller.signal.aborted) attemptController.abort();
-                else
-                  controller.signal.addEventListener("abort", relayTurnAbort, {
-                    once: true,
-                  });
-                const context: ProviderExecutionContext = {
-                  providerTurnId: input.providerTurnId,
-                  attemptNo,
-                  ...(input.secretRef === undefined
-                    ? {}
-                    : { secretRef: input.secretRef }),
-                  ...(secretMaterial === undefined ? {} : { secretMaterial }),
-                  cancellationSignal: attemptController.signal,
-                  turnDeadlineAt,
-                  ...(resumeFrom === null
-                    ? {}
-                    : { continuationCheckpoint: resumeFrom }),
-                };
-                const result = yield* Effect.result(
-                  consumeAttempt(
-                    provider,
-                    input,
-                    context,
-                    externalSignal,
-                    policy,
-                    turnDeadlineAtMs,
-                    config,
-                    { store, tx, clock, runtimeClock },
-                    () => attemptController.abort(),
-                    (state) => {
-                      activeObservation = state.observation;
-                      activeEvents = state.events;
-                      activeCheckpoint = state.checkpoint;
-                      if (state.usage !== undefined) {
-                        activeUsage = state.usage;
+                  ({ permit, setOutcome }) =>
+                    Effect.gen(function* () {
+                      if (permit !== null && permit.waitedMs > 0) {
+                        turnDeadlineAtMs += permit.waitedMs;
+                        turnDeadlineAt = new Date(
+                          turnDeadlineAtMs,
+                        ).toISOString();
                       }
-                    },
-                    () => permit?.noteHealthyActivity(),
-                  ).pipe(
-                    Effect.ensuring(
-                      Effect.sync(() => {
-                        controller.signal.removeEventListener(
+                      const attemptStartedAt = yield* clock.now();
+                      const resumeFrom = resumeCheckpoint;
+                      resumeCheckpoint = null;
+                      activeAttemptNo = attemptNo;
+                      activeObservation = initialAttemptObservation();
+                      activeEvents = [];
+                      activeCheckpoint = null;
+                      activeUsage = undefined;
+                      // Durable InProgress is committed before ProviderPort is invoked.
+                      yield* tx.transact(
+                        store.startAttempt(
+                          input.providerTurnId,
+                          attemptNo,
+                          activeObservation,
+                          attemptStartedAt,
+                        ),
+                      );
+                      notifyProviderProgress(input, {
+                        _tag: "AttemptStarted",
+                        providerTurnId: input.providerTurnId,
+                        attemptNo,
+                      });
+                      const attemptController = new (
+                        globalThis as unknown as {
+                          readonly AbortController: new () => {
+                            readonly signal: ProviderCancellationSignal;
+                            abort(): void;
+                          };
+                        }
+                      ).AbortController();
+                      const relayTurnAbort = () => attemptController.abort();
+                      if (controller.signal.aborted) attemptController.abort();
+                      else
+                        controller.signal.addEventListener(
                           "abort",
                           relayTurnAbort,
+                          {
+                            once: true,
+                          },
                         );
-                      }),
-                    ),
-                  ),
-                );
-                permitOutcome = classifyAttemptAdmissionOutcome(
-                  result,
-                  approxInputTokens,
-                );
-                return { result, attemptController };
-              }).pipe(
-                Effect.ensuring(
-                  Effect.sync(() => {
-                    permit?.release(permitOutcome);
-                  }),
+                      const context: ProviderExecutionContext = {
+                        providerTurnId: input.providerTurnId,
+                        attemptNo,
+                        ...(input.secretRef === undefined
+                          ? {}
+                          : { secretRef: input.secretRef }),
+                        ...(secretMaterial === undefined
+                          ? {}
+                          : { secretMaterial }),
+                        cancellationSignal: attemptController.signal,
+                        turnDeadlineAt,
+                        ...(resumeFrom === null
+                          ? {}
+                          : { continuationCheckpoint: resumeFrom }),
+                      };
+                      const result = yield* Effect.result(
+                        consumeAttempt(
+                          provider,
+                          input,
+                          context,
+                          externalSignal,
+                          policy,
+                          turnDeadlineAtMs,
+                          config,
+                          { store, tx, clock, runtimeClock },
+                          () => attemptController.abort(),
+                          (state) => {
+                            activeObservation = state.observation;
+                            activeEvents = state.events;
+                            activeCheckpoint = state.checkpoint;
+                            if (state.usage !== undefined) {
+                              activeUsage = state.usage;
+                            }
+                          },
+                          () => permit?.noteHealthyActivity(),
+                        ).pipe(
+                          Effect.ensuring(
+                            Effect.sync(() => {
+                              controller.signal.removeEventListener(
+                                "abort",
+                                relayTurnAbort,
+                              );
+                            }),
+                          ),
+                        ),
+                      );
+                      setOutcome(
+                        classifyAttemptAdmissionOutcome(
+                          result,
+                          approxInputTokens,
+                        ),
+                      );
+                      return { result, attemptController };
+                    }),
                 ),
               );
-              const { result: consumedResult, attemptController } = consumed;
+              if (Result.isFailure(attemptExecution)) {
+                const failure = attemptExecution.failure;
+                const isAdmissionError = (
+                  value: typeof failure,
+                ): value is ProviderAdmissionError =>
+                  value._tag === "ProviderAdmissionCancelled" ||
+                  value._tag === "ProviderAdmissionQueueTimeout";
+                if (isAdmissionError(failure)) {
+                  if (failure._tag === "ProviderAdmissionCancelled") {
+                    return yield* Effect.interrupt;
+                  }
+                  return yield* settleTurnDeadline();
+                }
+                return yield* Effect.fail(failure);
+              }
+              const { result: consumedResult, attemptController } =
+                attemptExecution.success;
               const settledAt = yield* clock.now();
               if (Result.isFailure(consumedResult)) {
                 const failure = consumedResult.failure;

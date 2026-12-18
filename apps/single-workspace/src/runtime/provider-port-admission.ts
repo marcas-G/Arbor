@@ -64,62 +64,61 @@ export const collectProviderPortWithAdmission = (
     if (input.admission === undefined) {
       return yield* Stream.runCollect(input.runStream());
     }
-    const acquired = yield* Effect.result(
-      input.admission.acquire({
-        deploymentKey: input.deploymentKey,
-        isLocalEndpoint: input.isLocalEndpoint,
-        lane: input.lane,
-        fairKey: input.fairKey,
-        ...(input.cancellationSignal === undefined
-          ? {}
-          : { cancellationSignal: input.cancellationSignal }),
-        ...(input.queueWaitTimeoutMs === undefined
-          ? {}
-          : { queueWaitTimeoutMs: input.queueWaitTimeoutMs }),
-      }),
-    );
-    if (Result.isFailure(acquired)) {
-      return yield* Effect.fail(
-        admissionErrorToProviderFailure(acquired.failure._tag),
-      );
-    }
-    const permit = acquired.success;
-    let outcome: ProviderAdmissionOutcome = { _tag: "Cancelled" };
-    const startedAtMs = Date.now();
-    let firstHealthyAtMs: number | null = null;
-
-    return yield* Effect.gen(function* () {
-      const collected = yield* Effect.result(
-        Stream.runCollect(
-          Stream.tap(input.runStream(), (event) =>
-            Effect.sync(() => {
-              if (
-                event._tag === "ReasoningPreviewDelta" ||
-                event._tag === "ActivityHeartbeat" ||
-                (event._tag === "Canonical" &&
-                  event.event._tag !== "TurnStarted")
-              ) {
-                firstHealthyAtMs ??= Date.now();
-                permit.noteHealthyActivity();
-              }
-            }),
-          ),
+    return yield* input.admission
+      .withPermit(
+        {
+          deploymentKey: input.deploymentKey,
+          isLocalEndpoint: input.isLocalEndpoint,
+          lane: input.lane,
+          fairKey: input.fairKey,
+          ...(input.cancellationSignal === undefined
+            ? {}
+            : { cancellationSignal: input.cancellationSignal }),
+          ...(input.queueWaitTimeoutMs === undefined
+            ? {}
+            : { queueWaitTimeoutMs: input.queueWaitTimeoutMs }),
+        },
+        ({ permit, setOutcome }) =>
+          Effect.gen(function* () {
+            const startedAtMs = Date.now();
+            let firstHealthyAtMs: number | null = null;
+            const collected = yield* Effect.result(
+              Stream.runCollect(
+                Stream.tap(input.runStream(), (event) =>
+                  Effect.sync(() => {
+                    if (
+                      event._tag === "ReasoningPreviewDelta" ||
+                      event._tag === "ActivityHeartbeat" ||
+                      (event._tag === "Canonical" &&
+                        event.event._tag !== "TurnStarted")
+                    ) {
+                      firstHealthyAtMs ??= Date.now();
+                      permit.noteHealthyActivity();
+                    }
+                  }),
+                ),
+              ),
+            );
+            if (Result.isFailure(collected)) {
+              setOutcome(classifyFailure(collected.failure));
+              return yield* Effect.fail(collected.failure);
+            }
+            setOutcome({
+              _tag: "Healthy",
+              ttftMs: Math.max(
+                0,
+                (firstHealthyAtMs ?? Date.now()) - startedAtMs,
+              ),
+            });
+            return collected.success;
+          }),
+      )
+      .pipe(
+        Effect.mapError(
+          (error): ProviderFailure =>
+            error._tag === "ProviderFailure"
+              ? error
+              : admissionErrorToProviderFailure(error._tag),
         ),
       );
-      if (Result.isFailure(collected)) {
-        outcome = classifyFailure(collected.failure);
-        return yield* Effect.fail(collected.failure);
-      }
-      outcome = {
-        _tag: "Healthy",
-        ttftMs: Math.max(0, (firstHealthyAtMs ?? Date.now()) - startedAtMs),
-      };
-      return collected.success;
-    }).pipe(
-      Effect.ensuring(
-        Effect.sync(() => {
-          permit.release(outcome);
-        }),
-      ),
-    );
   });

@@ -216,143 +216,195 @@ export const makeAdaptiveProviderAdmission = (
     }
   };
 
+  const acquireWithRestore = (
+    input: ProviderAdmissionAcquireInput,
+    restore: <A, E, R>(
+      effect: Effect.Effect<A, E, R>,
+    ) => Effect.Effect<A, E, R>,
+  ): Effect.Effect<ProviderAdmissionPermit, ProviderAdmissionError> =>
+    Effect.gen(function* () {
+      if (input.cancellationSignal?.aborted === true) {
+        return yield* Effect.fail<ProviderAdmissionError>({
+          _tag: "ProviderAdmissionCancelled",
+          waitedMs: 0,
+        });
+      }
+
+      const bucket = getOrCreateBucket(
+        input.deploymentKey,
+        input.isLocalEndpoint,
+      );
+      const now = clock();
+      if (bucket.queue.size() === 0 && bucket.controller.canDispatch(now)) {
+        const receipt = bucket.controller.onAcquire(now);
+        return makePermit(input.deploymentKey, bucket, receipt, 0);
+      }
+
+      let grantedPermit: ProviderAdmissionPermit | null = null;
+      let handedOff = false;
+
+      const releaseUngrantedHandoff = (): void => {
+        if (grantedPermit !== null && !handedOff) {
+          grantedPermit.release({ _tag: "Cancelled" });
+        }
+      };
+
+      const waited = yield* restore(
+        Effect.callback<ProviderAdmissionPermit, ProviderAdmissionError>(
+          (resume) => {
+            const enqueuedAtMs = clock();
+            let settled = false;
+            let timeoutHandle: TimerHandle | null = null;
+
+            const detachListeners = (): void => {
+              if (timeoutHandle !== null) {
+                timerGlobals.clearTimeout(timeoutHandle);
+                timeoutHandle = null;
+              }
+              input.cancellationSignal?.removeEventListener("abort", onAbort);
+            };
+
+            const waiter: QueuedWaiter = {
+              isSettled: () => settled,
+              grant: (receipt, grantedAtMs) => {
+                if (settled) return;
+                settled = true;
+                detachListeners();
+                const waitedMs = Math.max(0, grantedAtMs - enqueuedAtMs);
+                const permit = makePermit(
+                  input.deploymentKey,
+                  bucket,
+                  receipt,
+                  waitedMs,
+                );
+                grantedPermit = permit;
+                resume(Effect.succeed(permit));
+              },
+              notifyPosition: (status) => {
+                if (settled || input.onQueueUpdate === undefined) return;
+                try {
+                  input.onQueueUpdate(status);
+                } catch {
+                  // Presentation-only queue observers must never break admission.
+                }
+              },
+            };
+
+            const onAbort = (): void => {
+              if (settled) return;
+              settled = true;
+              detachListeners();
+              bucket.queue.remove((entry) => entry.id === waiter);
+              resume(
+                Effect.fail({
+                  _tag: "ProviderAdmissionCancelled",
+                  waitedMs: Math.max(0, clock() - enqueuedAtMs),
+                }),
+              );
+              drainBucket(input.deploymentKey, bucket);
+            };
+
+            if (input.cancellationSignal?.aborted === true) {
+              onAbort();
+              return;
+            }
+            input.cancellationSignal?.addEventListener("abort", onAbort, {
+              once: true,
+            });
+
+            bucket.queue.enqueue({
+              id: waiter,
+              lane: input.lane,
+              fairKey: input.fairKey,
+              enqueuedAtMs,
+            });
+
+            const queueWaitTimeoutMs =
+              input.queueWaitTimeoutMs ?? defaultQueueWaitTimeoutMs;
+            if (Number.isFinite(queueWaitTimeoutMs) && queueWaitTimeoutMs > 0) {
+              timeoutHandle = timerGlobals.setTimeout(() => {
+                if (settled) return;
+                settled = true;
+                detachListeners();
+                bucket.queue.remove((entry) => entry.id === waiter);
+                resume(
+                  Effect.fail({
+                    _tag: "ProviderAdmissionQueueTimeout",
+                    waitedMs: Math.max(0, clock() - enqueuedAtMs),
+                  }),
+                );
+                drainBucket(input.deploymentKey, bucket);
+              }, queueWaitTimeoutMs);
+              timeoutHandle.unref?.();
+            }
+
+            const currentNow = clock();
+            const initialPosition = bucket.queue.positionOf(
+              (entry) => entry.id === waiter,
+              currentNow,
+            );
+            if (initialPosition > 0) {
+              const snap = bucket.controller.snapshot(
+                bucket.queue.size(),
+                currentNow,
+              );
+              waiter.notifyPosition({
+                position: initialPosition,
+                queueDepth: bucket.queue.size(),
+                inFlight: snap.inFlight,
+                limit: snap.limit,
+              });
+            }
+
+            drainBucket(input.deploymentKey, bucket);
+
+            return Effect.sync(() => {
+              if (!settled) {
+                settled = true;
+                detachListeners();
+                bucket.queue.remove((entry) => entry.id === waiter);
+                drainBucket(input.deploymentKey, bucket);
+                return;
+              }
+              // Interruption raced with drainBucket -> waiter.grant() in the
+              // same tick before the caller claimed ownership of the permit.
+              releaseUngrantedHandoff();
+            });
+          },
+        ),
+      ).pipe(Effect.onInterrupt(() => Effect.sync(releaseUngrantedHandoff)));
+
+      // Still inside uninterruptibleMask: atomically claim permit ownership.
+      handedOff = true;
+      return waited;
+    });
+
   const acquire: ProviderAdmissionService["acquire"] = (
     input: ProviderAdmissionAcquireInput,
-  ) => {
-    if (input.cancellationSignal?.aborted === true) {
-      return Effect.fail<ProviderAdmissionError>({
-        _tag: "ProviderAdmissionCancelled",
-        waitedMs: 0,
-      });
-    }
+  ) =>
+    Effect.uninterruptibleMask((restore) => acquireWithRestore(input, restore));
 
-    const bucket = getOrCreateBucket(
-      input.deploymentKey,
-      input.isLocalEndpoint,
-    );
-    const now = clock();
-    if (bucket.queue.size() === 0 && bucket.controller.canDispatch(now)) {
-      const receipt = bucket.controller.onAcquire(now);
-      return Effect.succeed(
-        makePermit(input.deploymentKey, bucket, receipt, 0),
-      );
-    }
-
-    return Effect.callback<ProviderAdmissionPermit, ProviderAdmissionError>(
-      (resume) => {
-        const enqueuedAtMs = clock();
-        let settled = false;
-        let timeoutHandle: TimerHandle | null = null;
-
-        const detachListeners = (): void => {
-          if (timeoutHandle !== null) {
-            timerGlobals.clearTimeout(timeoutHandle);
-            timeoutHandle = null;
-          }
-          input.cancellationSignal?.removeEventListener("abort", onAbort);
-        };
-
-        const waiter: QueuedWaiter = {
-          isSettled: () => settled,
-          grant: (receipt, grantedAtMs) => {
-            if (settled) return;
-            settled = true;
-            detachListeners();
-            const waitedMs = Math.max(0, grantedAtMs - enqueuedAtMs);
-            resume(
-              Effect.succeed(
-                makePermit(input.deploymentKey, bucket, receipt, waitedMs),
-              ),
-            );
-          },
-          notifyPosition: (status) => {
-            if (settled || input.onQueueUpdate === undefined) return;
-            try {
-              input.onQueueUpdate(status);
-            } catch {
-              // Presentation-only queue observers must never break admission.
-            }
-          },
-        };
-
-        const onAbort = (): void => {
-          if (settled) return;
-          settled = true;
-          detachListeners();
-          bucket.queue.remove((entry) => entry.id === waiter);
-          resume(
-            Effect.fail({
-              _tag: "ProviderAdmissionCancelled",
-              waitedMs: Math.max(0, clock() - enqueuedAtMs),
+  const withPermit: ProviderAdmissionService["withPermit"] = (input, use) =>
+    Effect.uninterruptibleMask((restore) =>
+      Effect.gen(function* () {
+        let outcome: ProviderAdmissionOutcome = { _tag: "Cancelled" };
+        const permit = yield* acquireWithRestore(input, restore);
+        return yield* restore(
+          use({
+            permit,
+            setOutcome: (next) => {
+              outcome = next;
+            },
+          }),
+        ).pipe(
+          Effect.ensuring(
+            Effect.sync(() => {
+              permit.release(outcome);
             }),
-          );
-          drainBucket(input.deploymentKey, bucket);
-        };
-
-        if (input.cancellationSignal?.aborted === true) {
-          onAbort();
-          return;
-        }
-        input.cancellationSignal?.addEventListener("abort", onAbort, {
-          once: true,
-        });
-
-        bucket.queue.enqueue({
-          id: waiter,
-          lane: input.lane,
-          fairKey: input.fairKey,
-          enqueuedAtMs,
-        });
-
-        const queueWaitTimeoutMs =
-          input.queueWaitTimeoutMs ?? defaultQueueWaitTimeoutMs;
-        if (Number.isFinite(queueWaitTimeoutMs) && queueWaitTimeoutMs > 0) {
-          timeoutHandle = timerGlobals.setTimeout(() => {
-            if (settled) return;
-            settled = true;
-            detachListeners();
-            bucket.queue.remove((entry) => entry.id === waiter);
-            resume(
-              Effect.fail({
-                _tag: "ProviderAdmissionQueueTimeout",
-                waitedMs: Math.max(0, clock() - enqueuedAtMs),
-              }),
-            );
-            drainBucket(input.deploymentKey, bucket);
-          }, queueWaitTimeoutMs);
-          timeoutHandle.unref?.();
-        }
-
-        const currentNow = clock();
-        const initialPosition = bucket.queue.positionOf(
-          (entry) => entry.id === waiter,
-          currentNow,
+          ),
         );
-        if (initialPosition > 0) {
-          const snap = bucket.controller.snapshot(
-            bucket.queue.size(),
-            currentNow,
-          );
-          waiter.notifyPosition({
-            position: initialPosition,
-            queueDepth: bucket.queue.size(),
-            inFlight: snap.inFlight,
-            limit: snap.limit,
-          });
-        }
-
-        drainBucket(input.deploymentKey, bucket);
-
-        return Effect.sync(() => {
-          if (settled) return;
-          settled = true;
-          detachListeners();
-          bucket.queue.remove((entry) => entry.id === waiter);
-          drainBucket(input.deploymentKey, bucket);
-        });
-      },
+      }),
     );
-  };
 
   const inspect: ProviderAdmissionService["inspect"] = (
     deploymentKey: string,
@@ -388,7 +440,7 @@ export const makeAdaptiveProviderAdmission = (
     };
   };
 
-  return { acquire, inspect };
+  return { acquire, withPermit, inspect };
 };
 
 export const AdaptiveProviderAdmissionLive = (
