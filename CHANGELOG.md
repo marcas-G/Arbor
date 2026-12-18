@@ -6,9 +6,29 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [3.1.0] - 2026-12-18
+
+> Official Linux public release (`v3.1.0`) introducing the Dual-LLM Semantic-CPU Kernel, Two-Tier Dreaming Memory, Long-Horizon Autonomy, External Independent Verifier Delivery Gate, and SQLite Schema `61` (automatic non-destructive upgrade from `v1.0.0` Schema `59`).
+
+### Added
+
+- **Dual-LLM Semantic-CPU Kernel & Warm Executor (`v3.0`, Schema `60`)**: Separated strategic planning (`Planner`) from tool-executing `WarmMain` episodes with content-addressed `.blobs` registers, frontier epoch tracking, guarded background `Dreaming` memory consolidation, durable priority IRQ / `WaitExternal` suspension, and Workspace Memory & Blob APIs.
+- **Long-Horizon Autonomy & External Independent Verifier Delivery Gate (`v3.1`, Schema `61`)**: Added unified single-engine independent verification with nullable `work_id`, `trigger_kind` (`WorkCompletion | DeliveryGate | HumanManual`), `verification_tier` (`Fast | Standard`), content-addressed `changeset_digest` dedup, durable `cpu_warm_sessions` state across restarts, structured child-workspace delegation, and `merge_child` workflow support.
+- **Internal Linux Sandbox Auto-Self-Heal**: Automatic startup self-healing (~12s) for Linux `bwrap` + seccomp qualification with strict fail-closed blocking when sandbox requirements cannot be satisfied (never silently falling back to unsandboxed execution).
+- **Adaptive Provider Concurrency & Resilience**: Per-deployment adaptive concurrency admission and priority fair queuing in `@arbor/provider-runtime`, dynamic tool-argument repair with KV-cache preservation, interleaved reasoning preservation, and global agent response language / user instructions preferences.
+- **Web Studio & Workbench Upgrades**: Classic light/dark palette and geometric Arbor logo, Workspace Memory Inspector & Dreaming Policy settings, unified right-panel toggle across Studio modes, collapsible inline clarification cards, conversational triage follow-up / agent-redo workflow, and Markdown/diff typography improvements.
+
 ### Changed
 
 - Harmonized user guides (`docs/guides/*`) and top-level documentation (`docs/*`) to idiomatic English, renamed the hyphenated first-release contract to [`docs/FIRST_RELEASE.md`](docs/FIRST_RELEASE.md), replaced removed historical ADR backtick references with explicit git provenance (`git:0a6b0e39:docs/decisions/...`), and removed unreferenced pre-release snapshots.
+- Upgraded frozen design chain to `v3.1` (`docs/design/00`–`03` and `docs/design/implementation/domains/01..08`) and SQLite runtime schema from `59` to `61` with non-destructive pre-migration backup & upgrade support from `v1.0.0`.
+- Consolidated model provider protocol families to `openai-responses`, `anthropic-messages`, and `gemini-generate-content` (failing closed on removed legacy `openai-chat-completions` / `openai-compatible` entries).
+
+### Fixed
+
+- **WarmMain Replay Identity & Dirty-Step Calibration**: Fixed `ToolInvocationIdentityConflict` when a Planner `dispatch_executor` action replays after policy/approval suspension by introducing monotonic inner-tool index allocation honoring persisted receipts, and calibrated WarmMain `netTokenDelta` against turn-1 static overhead to eliminate false Dirty-Step Flushes.
+- **TrustedLocal Detached Background Exit**: Fixed `TrustedLocalProcessPort` hanging until `timeoutMs` (triggering terminal `OutcomeUnknown` / `ReconciliationRequired`) when a command spawns a detached background process inheriting stdout/stderr pipes and exits cleanly; the adapter now listens to `exit`, clears the timeout timer immediately, drains buffered stdio over a `250ms` grace window, and settles with the real exit status while preserving PGID cleanup on true timeouts and interruption.
+- **Recovery & UI Stability**: Hardened orphan verifier recovery, HalfOpen provider breaker slot reclamation, `RetryVerification` local child authority alignment, memoized Effect composite layers to prevent startup scope blowup, and Virtuoso/SSE streaming stability.
 
 ## [1.0.0] - 2026-12-02
 
@@ -36,6 +56,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Initial GitHub Release (`v0.1.0`, source-only tag; no downloadable binary artifacts).
 
-[Unreleased]: https://github.com/marcas-G/Arbor/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/marcas-G/Arbor/compare/v3.1.0...HEAD
+[3.1.0]: https://github.com/marcas-G/Arbor/compare/v1.0.0...v3.1.0
 [1.0.0]: https://github.com/marcas-G/Arbor/releases/tag/v1.0.0
 [0.1.0]: https://github.com/marcas-G/Arbor/releases/tag/v0.1.0
