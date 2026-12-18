@@ -34,6 +34,7 @@ import {
 } from "@arbor/ports";
 import { Effect, Layer, Option } from "effect";
 import {
+  explicitControlApprovalModeOf as explicitModeOf,
   intrinsicControlActions as intrinsic,
   controlApprovalModeOf as modeOf,
   mutatingControlActionsBlockedInPlan,
@@ -456,6 +457,10 @@ export const ControlActionAuthorizerLive: Layer.Layer<
                     rule.commandPattern === targetRef),
               )
             : undefined;
+        const explicitControlMode = explicitModeOf(
+          workspace.value.workspacePolicy,
+          stableActionId,
+        );
         const autoApproveAssignWorkBy =
           input.action._tag !== "AssignWork"
             ? undefined
@@ -464,7 +469,7 @@ export const ControlActionAuthorizerLive: Layer.Layer<
                   decidedBy: "workspace-permission-mode:bypass",
                   reason: "auto-approved by workspace Bypass permission mode",
                 }
-              : !currentWorkspaceAssignWork
+              : !currentWorkspaceAssignWork && explicitControlMode !== "Ask"
                 ? {
                     decidedBy: "workspace-intra-tree:direct-child",
                     reason:
