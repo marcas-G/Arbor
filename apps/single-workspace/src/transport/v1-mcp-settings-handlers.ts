@@ -12,7 +12,10 @@ import {
   sanitizeMcpDescription,
   sanitizeMcpQualifiedName,
 } from "@arbor/tool-runtime";
-import type { makeMcpConfigStore } from "../settings/mcp-and-plugins.js";
+import {
+  discoverPluginBundles,
+  type makeMcpConfigStore,
+} from "../settings/mcp-and-plugins.js";
 import { isWorkspaceRootTrusted } from "../settings/workspace-customization-loader.js";
 import { makeProblem } from "./errors.js";
 import { sendMethodNotAllowed } from "./http-standards.js";
@@ -226,9 +229,18 @@ export const handleMcpTestRoute = async (
   const candidate =
     body?.server !== undefined
       ? { ...body.server, id: serverId }
-      : mcpStore
+      : (mcpStore
           .read(wsCtx.trustedWorkspaceRoot)
-          .find((s) => s.id === serverId);
+          .find((s) => s.id === serverId) ??
+        discoverPluginBundles({
+          hostConfigDir: mcpStore.hostConfigDir,
+          ...(wsCtx.trustedWorkspaceRoot !== undefined
+            ? { workspaceRoot: wsCtx.trustedWorkspaceRoot }
+            : {}),
+        })
+          .filter((b) => b.dto.enabled)
+          .flatMap((b) => b.mcpServers)
+          .find((s) => s.id === serverId));
   if (candidate === undefined) {
     sendProblem(
       response,

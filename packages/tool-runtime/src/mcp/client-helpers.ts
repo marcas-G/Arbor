@@ -1,5 +1,17 @@
-import type { SandboxProcessRunner } from "@arbor/ports";
+import type {
+  SandboxProcessRunner,
+  SandboxProviderUnavailableOutcome,
+} from "@arbor/ports";
 import { Effect } from "effect";
+
+export class McpSandboxProviderUnavailableError extends Error {
+  constructor(readonly outcome: SandboxProviderUnavailableOutcome) {
+    super(
+      "required sandbox capability was unavailable or could not be verified; MCP stdio process did not start",
+    );
+    this.name = "McpSandboxProviderUnavailableError";
+  }
+}
 
 export interface McpJsonRpcRequest {
   readonly jsonrpc: "2.0";
@@ -42,6 +54,10 @@ export interface McpJsonRpcNotification {
 }
 
 export interface McpClientTransport {
+  /** True for stateless per-request transports (such as sandboxed one-shot
+   * `stdio` invocations) that send `initialize` + `notifications/initialized`
+   * ahead of each target request inside the same process invocation. */
+  readonly handlesHandshakePerRequest?: boolean;
   readonly send: (
     request: McpJsonRpcRequest,
     signal?: AbortSignal,
@@ -389,9 +405,21 @@ export const makeSandboxedStdioMcpTransport = (options: {
   readonly maxResponseBytes?: number;
   readonly env?: NodeJS.ProcessEnv;
 }): McpClientTransport => ({
-  send: async (request) => {
+  handlesHandshakePerRequest: true,
+  send: async (request, signal) => {
+    if (signal?.aborted) {
+      return {
+        jsonrpc: "2.0",
+        id: request.id,
+        error: {
+          code: -32001,
+          message: "MCP stdio request aborted before process start",
+        },
+      };
+    }
+    const isInitRequest = request.method === "initialize";
     const framesToSend: string[] = [];
-    if (request.method !== "initialize") {
+    if (!isInitRequest) {
       framesToSend.push(
         encodeJsonRpcNdjson({
           jsonrpc: "2.0",
@@ -442,6 +470,9 @@ export const makeSandboxedStdioMcpTransport = (options: {
         requestedTimeoutMs: timeoutMs,
       }),
     );
+    if (outcome._tag === "SandboxProviderUnavailable") {
+      throw new McpSandboxProviderUnavailableError(outcome);
+    }
     if (outcome._tag !== "Completed") {
       return {
         jsonrpc: "2.0",
@@ -456,11 +487,31 @@ export const makeSandboxedStdioMcpTransport = (options: {
       throw new Error(`MCP response exceeded ${maxResponseBytes} byte limit`);
     }
     const frames = parseJsonRpcFrames(outcome.stdout);
-    const matched =
-      frames.find((f) => f.id === request.id) ??
-      frames.find((f) => f.id !== "__arbor_init__") ??
-      frames[0];
-    if (matched !== undefined) return matched;
+    if (isInitRequest) {
+      const matched = frames.find((f) => f.id === request.id) ?? frames[0];
+      if (matched !== undefined) return matched;
+    } else {
+      const matched =
+        frames.find((f) => f.id === request.id) ??
+        frames.find(
+          (f) =>
+            f.id !== "__arbor_init__" && String(f.id) === String(request.id),
+        );
+      if (matched !== undefined) return matched;
+      const initError = frames.find(
+        (f) => f.id === "__arbor_init__" && f.error !== undefined,
+      );
+      if (initError?.error !== undefined) {
+        return {
+          jsonrpc: "2.0",
+          id: request.id,
+          error: {
+            code: initError.error.code,
+            message: `MCP stdio initialize handshake failed: ${initError.error.message}`,
+          },
+        };
+      }
+    }
     return {
       jsonrpc: "2.0",
       id: request.id,

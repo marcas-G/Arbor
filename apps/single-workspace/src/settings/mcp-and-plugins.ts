@@ -100,6 +100,7 @@ const stripMcpSecretFields = (
 };
 
 export interface McpConfigStore {
+  readonly hostConfigDir: string;
   readonly read: (workspaceRoot?: string) => ReadonlyArray<McpServerConfigDto>;
   readonly readSecrets: (serverId: string) => McpServerSecretEntry;
   readonly upsert: (
@@ -174,6 +175,7 @@ export const makeMcpConfigStore = (hostConfigDir: string): McpConfigStore => {
   };
 
   return {
+    hostConfigDir,
     read: readCombined,
     readSecrets: (serverId) => readSecretsMap().get(serverId) ?? {},
     upsert: (server, options) => {
