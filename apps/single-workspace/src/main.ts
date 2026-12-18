@@ -64,7 +64,7 @@ export const runDaemonForever = (config: ProductionDaemonRunConfig = {}) => {
     config.startupDiagnosticProbe,
     Effect.gen(function* () {
       const hasQualificationProbe = hasTestQualificationProbe(config);
-      const { deployment, schedulerTick, conversationTick } =
+      const { deployment, schedulerTick, cronTick, conversationTick } =
         yield* runProductionDaemon(config, {
           concurrentExecutions: !hasQualificationProbe,
         });
@@ -91,6 +91,7 @@ export const runDaemonForever = (config: ProductionDaemonRunConfig = {}) => {
       }
       yield* Effect.forever(
         Effect.gen(function* () {
+          yield* cronTick;
           yield* schedulerTick;
           yield* deployment.daemon.pollConsumers;
           yield* deployment.daemon.recoveryTick;

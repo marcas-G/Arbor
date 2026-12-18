@@ -125,6 +125,30 @@ export const isValidCronExpression = (cronExpression: string): boolean => {
   return true;
 };
 
+export const cronUtcMinuteBucket = (dateOrIso: Date | string): string => {
+  const date = dateOrIso instanceof Date ? dateOrIso : new Date(dateOrIso);
+  if (Number.isNaN(date.getTime())) return "";
+  return date.toISOString().slice(0, 16);
+};
+
+const isCronRuleDueInMinute = (
+  rule: CronScheduleRuleDto,
+  now: Date,
+): boolean => {
+  if (!rule.enabled || !matchesCronExpression(rule.cronExpression, now)) {
+    return false;
+  }
+  const currentBucket = cronUtcMinuteBucket(now);
+  if (currentBucket.length === 0) return false;
+  if (
+    typeof rule.lastRunAt === "string" &&
+    cronUtcMinuteBucket(rule.lastRunAt) === currentBucket
+  ) {
+    return false;
+  }
+  return true;
+};
+
 export interface CronScheduleStore {
   readonly list: () => ReadonlyArray<CronScheduleRuleDto>;
   readonly upsert: (input: {
@@ -139,6 +163,7 @@ export interface CronScheduleStore {
     id: string,
     ranAtIso: string,
   ) => CronScheduleRuleDto | null;
+  readonly claimDue: (now: Date) => ReadonlyArray<CronScheduleRuleDto>;
   readonly remove: (id: string) => ReadonlyArray<CronScheduleRuleDto>;
   readonly dueAt: (now: Date) => ReadonlyArray<CronScheduleRuleDto>;
 }
@@ -196,16 +221,28 @@ export const makeCronScheduleStore = (
       persist(existing.map((s) => (s.id === id ? updated : s)));
       return updated;
     },
+    claimDue: (now) => {
+      const existing = readAll();
+      const dueIds = new Set(
+        existing
+          .filter((rule) => isCronRuleDueInMinute(rule, now))
+          .map((rule) => rule.id),
+      );
+      if (dueIds.size === 0) return [];
+      const ranAtIso = now.toISOString();
+      const next = existing.map((rule) =>
+        dueIds.has(rule.id) ? { ...rule, lastRunAt: ranAtIso } : rule,
+      );
+      persist(next);
+      return next.filter((rule) => dueIds.has(rule.id));
+    },
     remove: (id) => {
       const next = readAll().filter((s) => s.id !== id);
       persist(next);
       return next;
     },
     dueAt: (now) =>
-      readAll().filter(
-        (rule) =>
-          rule.enabled && matchesCronExpression(rule.cronExpression, now),
-      ),
+      readAll().filter((rule) => isCronRuleDueInMinute(rule, now)),
   };
 };
 
