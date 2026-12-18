@@ -130,19 +130,23 @@ const readBoundedSkillFile = (
 
 export interface LoadSkillExecutorOptions {
   readonly extraSkillRoots?: ReadonlyArray<string>;
+  readonly resolveExtraSkillRoots?: (
+    workspaceRoot?: string,
+  ) => ReadonlyArray<string>;
   readonly isWorkspaceRootTrusted?: (workspaceRoot: string) => boolean;
+  readonly isSkillEnabled?: (skillId: string) => boolean;
 }
 
 const defaultGlobalSkillRoots = (): ReadonlyArray<string> => {
   const roots: string[] = [];
-  if (process.env.ARBOR_DATA_DIR && process.env.ARBOR_DATA_DIR.trim() !== "") {
-    roots.push(join(resolve(process.env.ARBOR_DATA_DIR), "skills"));
-  }
   const xdgConfig =
     process.env.XDG_CONFIG_HOME && process.env.XDG_CONFIG_HOME.trim() !== ""
       ? resolve(process.env.XDG_CONFIG_HOME)
       : join(homedir(), ".config");
   roots.push(join(xdgConfig, "arbor", "skills"));
+  if (process.env.ARBOR_DATA_DIR && process.env.ARBOR_DATA_DIR.trim() !== "") {
+    roots.push(join(resolve(process.env.ARBOR_DATA_DIR), "skills"));
+  }
   return roots;
 };
 
@@ -196,25 +200,47 @@ export const makeLoadSkillExecutor = (
         };
       }
 
+      if (options.isSkillEnabled?.(skillId) === false) {
+        const payload = {
+          error: `skill is disabled: ${skillId}`,
+          skillId,
+        };
+        return {
+          settlement: { _tag: "Success" },
+          observation: boundedJsonObservation(
+            () => ({ value: payload, truncated: false }),
+            { fullRawText: JSON.stringify(payload) },
+          ),
+          resultRef: null,
+        };
+      }
+
       const workspaceMount = sandbox.mounts?.find(
         (mount) => mount.ref === "workspace",
       );
       const workspaceRoot = workspaceMount?.rootPath ?? sandbox.rootPath;
-      const searchRoots: string[] = [];
-      if (
+      const trustedWorkspaceRoot =
         workspaceRoot !== undefined &&
         workspaceRoot.length > 0 &&
         options.isWorkspaceRootTrusted?.(workspaceRoot) === true
-      ) {
+          ? workspaceRoot
+          : undefined;
+      const searchRoots: string[] = [];
+      if (trustedWorkspaceRoot !== undefined) {
         searchRoots.push(
-          join(workspaceRoot, ".arbor", "skills"),
-          join(workspaceRoot, ".claude", "skills"),
+          join(trustedWorkspaceRoot, ".arbor", "skills"),
+          join(trustedWorkspaceRoot, ".claude", "skills"),
         );
       }
       if (options.extraSkillRoots !== undefined) {
         searchRoots.push(...options.extraSkillRoots);
       }
       searchRoots.push(...defaultGlobalSkillRoots());
+      if (options.resolveExtraSkillRoots !== undefined) {
+        searchRoots.push(
+          ...options.resolveExtraSkillRoots(trustedWorkspaceRoot),
+        );
+      }
 
       for (const rootDir of searchRoots) {
         if (!existsSync(rootDir)) continue;

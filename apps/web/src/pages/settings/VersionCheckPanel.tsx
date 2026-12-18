@@ -119,7 +119,8 @@ export function VersionCheckPanel({
         </div>
         <Button
           variant="secondary"
-          disabled={checking}
+          loading={checking}
+          disabled={checking || session.token === null}
           onClick={() => {
             void handleCheckForUpdates();
           }}
@@ -285,6 +286,24 @@ export function VersionCheckPanel({
               </Button>
             </div>
           </div>
+        ) : checkResult.checkStatus === "error" ? (
+          <p
+            role="alert"
+            className="m-0 border-t border-solid border-border/60 pt-ui-3 text-small text-destructive"
+          >
+            {checkResult.checkError ??
+              t("devtoolsOps.versionCheck.checkFailed")}
+          </p>
+        ) : checkResult.checkStatus === "unconfigured" ? (
+          <div
+            role="status"
+            className="flex flex-wrap items-center gap-2 border-t border-solid border-border/60 pt-ui-3 text-small text-muted-foreground"
+          >
+            <span>
+              {currentVersion ? `v${currentVersion}` : "—"} ·{" "}
+              {t("devtoolsOps.versionCheck.zeroPollingNote")}
+            </span>
+          </div>
         ) : (
           <div
             role="status"
@@ -301,8 +320,7 @@ export function VersionCheckPanel({
             </span>
             <span className="text-small text-foreground">
               {t("devtoolsOps.versionCheck.upToDateNote", {
-                version:
-                  checkResult.latestVersion ?? currentVersion ?? "v1.0.0",
+                version: checkResult.latestVersion ?? currentVersion ?? "—",
               })}
             </span>
           </div>

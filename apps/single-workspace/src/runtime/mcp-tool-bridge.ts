@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type {
   McpServerConfigDto,
+  McpServerStatusDto,
   McpToolDescriptorDto,
 } from "@arbor/api-contracts";
 import type { ProjectId, WorkspaceId } from "@arbor/domain";
@@ -33,12 +34,16 @@ import {
 } from "../settings/mcp-and-plugins.js";
 import { isSafeMcpHttpUrlWithDns } from "../transport/v1-mcp-ssrf.js";
 
-const DEFAULT_SYNC_TIMEOUT_MS = 3000;
+const DEFAULT_SYNC_TIMEOUT_MS = 5000;
+const TEST_SERVER_TIMEOUT_MS = 8000;
 
 export interface McpToolBridgeOptions {
   readonly hostConfigDir: string;
   readonly fetchImpl?: McpFetch;
-  readonly validateUrl?: (url: string | undefined) => Promise<boolean>;
+  readonly validateUrl?: (
+    url: string | undefined,
+    allowLoopback?: boolean,
+  ) => Promise<boolean>;
   readonly resolveHost?: (hostname: string) => Promise<ReadonlyArray<string>>;
   readonly timeoutMs?: number;
   readonly isWorkspaceRootTrusted?: (workspaceRoot: string) => boolean;
@@ -48,6 +53,9 @@ export interface McpBridgeRuntimeBindings {
   readonly registry: ProjectToolRegistryService;
   readonly tx: TransactionPortService;
   readonly listProjectIds: () => Effect.Effect<ReadonlyArray<ProjectId>>;
+  readonly listDefaultWorkspaceId?: () => Effect.Effect<
+    WorkspaceId | undefined
+  >;
   readonly processRunnerForWorkspace?: (
     workspaceId: WorkspaceId,
   ) => SandboxProcessRunner | undefined;
@@ -64,6 +72,12 @@ export interface McpSyncInput {
 export interface McpSyncResult {
   readonly servers: ReadonlyArray<McpServerConfigDto>;
   readonly discoveredTools: ReadonlyArray<McpToolDescriptorDto>;
+  readonly serverStatuses: ReadonlyArray<McpServerStatusDto>;
+}
+
+export interface McpTestResult {
+  readonly status: McpServerStatusDto;
+  readonly discoveredTools: ReadonlyArray<McpToolDescriptorDto>;
 }
 
 export interface McpToolBridge {
@@ -71,7 +85,12 @@ export interface McpToolBridge {
   readonly resolveExecutor: (toolName: string) => ToolExecutor | undefined;
   readonly isRegisteredToolActive: (tool: ToolDefinition) => boolean;
   readonly getDiscoveredDescriptors: () => ReadonlyArray<McpToolDescriptorDto>;
+  readonly getServerStatuses: () => ReadonlyArray<McpServerStatusDto>;
   readonly syncServers: (input?: McpSyncInput) => Promise<McpSyncResult>;
+  readonly testServer: (
+    server: McpServerConfigDto,
+    input?: Omit<McpSyncInput, "servers">,
+  ) => Promise<McpTestResult>;
   readonly bindRuntime: (bindings: McpBridgeRuntimeBindings) => void;
   readonly dispose: () => void;
 }
@@ -114,18 +133,21 @@ export const makeMcpToolBridge = (
   const inactivePrefixes = new Set<string>();
   const seenServerIds = new Set<string>();
   let descriptors: McpToolDescriptorDto[] = [];
+  let serverStatuses: McpServerStatusDto[] = [];
+  let hasSyncedOnce = false;
   let bindings: McpBridgeRuntimeBindings | undefined;
   let activeAbort: AbortController | undefined;
   const timeoutMs = options.timeoutMs ?? DEFAULT_SYNC_TIMEOUT_MS;
 
   const validateUrl =
     options.validateUrl ??
-    ((url: string | undefined) =>
+    ((url: string | undefined, allowLoopback?: boolean) =>
       isSafeMcpHttpUrlWithDns(url, {
         ...(options.resolveHost !== undefined
           ? { resolveHost: options.resolveHost }
           : {}),
         requireResolvedAddress: true,
+        allowLoopback: allowLoopback === true,
       }));
 
   const loadConfiguredServers = (
@@ -137,9 +159,10 @@ export const makeMcpToolBridge = (
         ? workspaceRoot
         : undefined;
     const byId = new Map<string, McpServerConfigDto>();
-    const plugins = discoverPluginBundles(
-      trustedWsRoot !== undefined ? { workspaceRoot: trustedWsRoot } : {},
-    );
+    const plugins = discoverPluginBundles({
+      hostConfigDir: options.hostConfigDir,
+      ...(trustedWsRoot !== undefined ? { workspaceRoot: trustedWsRoot } : {}),
+    });
     for (const bundle of plugins) {
       if (!bundle.dto.enabled) continue;
       for (const srv of bundle.mcpServers) {
@@ -153,6 +176,123 @@ export const makeMcpToolBridge = (
       byId.set(srv.id, srv);
     }
     return [...byId.values()];
+  };
+
+  const resolveRunner = async (
+    input: Omit<McpSyncInput, "servers"> | undefined,
+  ): Promise<SandboxProcessRunner | undefined> => {
+    if (input?.processRunner !== undefined) return input.processRunner;
+    const current = bindings;
+    if (current?.processRunnerForWorkspace === undefined) return undefined;
+    if (input?.workspaceId !== undefined) {
+      return current.processRunnerForWorkspace(input.workspaceId);
+    }
+    if (current.listDefaultWorkspaceId !== undefined) {
+      const defaultWsId = await Effect.runPromise(
+        current.listDefaultWorkspaceId(),
+      ).catch(() => undefined);
+      if (defaultWsId !== undefined) {
+        return current.processRunnerForWorkspace(defaultWsId);
+      }
+    }
+    return undefined;
+  };
+
+  const buildSessionForServer = async (
+    srv: McpServerConfigDto,
+    fallbackRunner: SandboxProcessRunner | undefined,
+    callTimeoutMs: number,
+  ): Promise<
+    | { readonly ok: true; readonly session: McpClientSession }
+    | {
+        readonly ok: false;
+        readonly state: "error" | "skipped";
+        readonly error: string;
+      }
+  > => {
+    const secrets = makeMcpConfigStore(options.hostConfigDir).readSecrets(
+      srv.id,
+    );
+    const mergedHeaders = {
+      ...(secrets.headers ?? {}),
+      ...(srv.headers ?? {}),
+    };
+    const mergedEnv = {
+      ...(secrets.env ?? {}),
+      ...(srv.env ?? {}),
+    };
+
+    if (srv.transport === "streamable-http" || srv.transport === "sse") {
+      if (typeof srv.url !== "string" || srv.url.trim().length === 0) {
+        return { ok: false, state: "error", error: "Missing MCP server URL" };
+      }
+      const safe = await validateUrl(
+        srv.url,
+        srv.allowLocalhost === true,
+      ).catch(() => false);
+      if (!safe) {
+        return {
+          ok: false,
+          state: "error",
+          error:
+            "Blocked URL: use https:// (or enable 'Allow localhost' for local loopback servers)",
+        };
+      }
+      return {
+        ok: true,
+        session: new McpClientSession(
+          srv.id,
+          makeStreamableHttpMcpTransport({
+            url: srv.url,
+            ...(Object.keys(mergedHeaders).length > 0
+              ? { headers: mergedHeaders }
+              : {}),
+            ...(options.fetchImpl !== undefined
+              ? { fetchImpl: options.fetchImpl }
+              : {}),
+            timeoutMs: callTimeoutMs,
+          }),
+          { timeoutMs: callTimeoutMs },
+        ),
+      };
+    }
+
+    if (srv.transport === "stdio") {
+      if (typeof srv.command !== "string" || srv.command.trim().length === 0) {
+        return { ok: false, state: "error", error: "Missing stdio command" };
+      }
+      if (fallbackRunner === undefined) {
+        return {
+          ok: false,
+          state: "skipped",
+          error:
+            "No sandboxed workspace process runner available (open or create a workspace to run stdio MCP servers)",
+        };
+      }
+      return {
+        ok: true,
+        session: new McpClientSession(
+          srv.id,
+          makeSandboxedStdioMcpTransport({
+            command: srv.command,
+            ...(srv.args !== undefined ? { args: srv.args } : {}),
+            ...(srv.cwd !== undefined && srv.cwd.trim().length > 0
+              ? { cwdPath: srv.cwd.trim() }
+              : {}),
+            ...(Object.keys(mergedEnv).length > 0 ? { env: mergedEnv } : {}),
+            runner: fallbackRunner,
+            timeoutMs: callTimeoutMs,
+          }),
+          { timeoutMs: callTimeoutMs },
+        ),
+      };
+    }
+
+    return {
+      ok: false,
+      state: "error",
+      error: `Unsupported transport: ${String(srv.transport)}`,
+    };
   };
 
   const persistServerTools = async (
@@ -191,12 +331,16 @@ export const makeMcpToolBridge = (
     listDefinitions: () => [...definitionsByName.values()],
     resolveExecutor: (toolName) => executorsByName.get(toolName),
     isRegisteredToolActive: (tool) => {
+      if (hasSyncedOnce && tool.name.startsWith("mcp__")) {
+        return definitionsByName.has(tool.name);
+      }
       for (const prefix of inactivePrefixes) {
         if (tool.name.startsWith(prefix)) return false;
       }
       return true;
     },
     getDiscoveredDescriptors: () => descriptors,
+    getServerStatuses: () => serverStatuses,
     bindRuntime: (nextBindings) => {
       bindings = nextBindings;
     },
@@ -204,6 +348,69 @@ export const makeMcpToolBridge = (
       activeAbort?.abort();
       activeAbort = undefined;
       bindings = undefined;
+    },
+    testServer: async (srv, input) => {
+      const started = Date.now();
+      const checkedAt = new Date().toISOString();
+      if (!srv.enabled) {
+        return {
+          status: {
+            serverId: srv.id,
+            state: "disabled",
+            toolCount: 0,
+            lastCheckedAt: checkedAt,
+          },
+          discoveredTools: [],
+        };
+      }
+      const runner = await resolveRunner(input);
+      const built = await buildSessionForServer(
+        srv,
+        runner,
+        TEST_SERVER_TIMEOUT_MS,
+      );
+      if (!built.ok) {
+        return {
+          status: {
+            serverId: srv.id,
+            state: built.state,
+            toolCount: 0,
+            error: built.error,
+            latencyMs: Date.now() - started,
+            lastCheckedAt: checkedAt,
+          },
+          discoveredTools: [],
+        };
+      }
+      try {
+        const remoteTools = await built.session.listTools(
+          AbortSignal.timeout(TEST_SERVER_TIMEOUT_MS),
+        );
+        const discoveredTools = remoteTools.map((t) => toDescriptor(srv.id, t));
+        return {
+          status: {
+            serverId: srv.id,
+            state: "connected",
+            toolCount: discoveredTools.length,
+            latencyMs: Date.now() - started,
+            lastCheckedAt: checkedAt,
+          },
+          discoveredTools,
+        };
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : String(error);
+        return {
+          status: {
+            serverId: srv.id,
+            state: "error",
+            toolCount: 0,
+            error: msg.slice(0, 300),
+            latencyMs: Date.now() - started,
+            lastCheckedAt: checkedAt,
+          },
+          discoveredTools: [],
+        };
+      }
     },
     syncServers: async (input) => {
       activeAbort?.abort();
@@ -232,54 +439,55 @@ export const makeMcpToolBridge = (
       const nextDefinitions = new Map<string, ToolDefinition>();
       const nextExecutors = new Map<string, ToolExecutor>();
       const nextDescriptors: McpToolDescriptorDto[] = [];
-      const fallbackRunner =
-        input?.processRunner ??
-        (input?.workspaceId !== undefined
-          ? bindings?.processRunnerForWorkspace?.(input.workspaceId)
-          : undefined);
+      const nextStatuses: McpServerStatusDto[] = [];
+      const fallbackRunner = await resolveRunner(input);
 
       for (const srv of servers) {
-        if (!srv.enabled || controller.signal.aborted) continue;
-        let session: McpClientSession | undefined;
-        if (srv.transport === "streamable-http" || srv.transport === "sse") {
-          const safe = await validateUrl(srv.url).catch(() => false);
-          if (!safe || typeof srv.url !== "string") continue;
-          session = new McpClientSession(
-            srv.id,
-            makeStreamableHttpMcpTransport({
-              url: srv.url,
-              ...(options.fetchImpl !== undefined
-                ? { fetchImpl: options.fetchImpl }
-                : {}),
-              timeoutMs,
-            }),
-            { timeoutMs },
-          );
-        } else if (
-          srv.transport === "stdio" &&
-          typeof srv.command === "string" &&
-          srv.command.trim().length > 0 &&
-          fallbackRunner !== undefined
-        ) {
-          session = new McpClientSession(
-            srv.id,
-            makeSandboxedStdioMcpTransport({
-              command: srv.command,
-              ...(srv.args !== undefined ? { args: srv.args } : {}),
-              runner: fallbackRunner,
-              timeoutMs,
-            }),
-            { timeoutMs },
-          );
+        const checkedAt = new Date().toISOString();
+        if (!srv.enabled) {
+          nextStatuses.push({
+            serverId: srv.id,
+            state: "disabled",
+            toolCount: 0,
+            lastCheckedAt: checkedAt,
+          });
+          continue;
         }
-        if (session === undefined) continue;
+        if (controller.signal.aborted) break;
+
+        const started = Date.now();
+        const built = await buildSessionForServer(
+          srv,
+          fallbackRunner,
+          timeoutMs,
+        );
+        if (!built.ok) {
+          nextStatuses.push({
+            serverId: srv.id,
+            state: built.state,
+            toolCount: 0,
+            error: built.error,
+            latencyMs: Date.now() - started,
+            lastCheckedAt: checkedAt,
+          });
+          continue;
+        }
 
         let remoteTools: ReadonlyArray<McpRemoteTool> = [];
         try {
           const timeoutSignal = AbortSignal.timeout(timeoutMs);
           const signal = AbortSignal.any([controller.signal, timeoutSignal]);
-          remoteTools = await session.listTools(signal);
-        } catch {
+          remoteTools = await built.session.listTools(signal);
+        } catch (error) {
+          const msg = error instanceof Error ? error.message : String(error);
+          nextStatuses.push({
+            serverId: srv.id,
+            state: "error",
+            toolCount: 0,
+            error: msg.slice(0, 300),
+            latencyMs: Date.now() - started,
+            lastCheckedAt: checkedAt,
+          });
           continue;
         }
         if (controller.signal.aborted) break;
@@ -289,12 +497,19 @@ export const makeMcpToolBridge = (
           const executor = makeMcpToolExecutor({
             serverId: srv.id,
             tool: remoteTool,
-            session,
+            session: built.session,
           });
           nextDefinitions.set(definition.name, definition);
           nextExecutors.set(executor.name, executor);
           nextDescriptors.push(toDescriptor(srv.id, remoteTool));
         }
+        nextStatuses.push({
+          serverId: srv.id,
+          state: "connected",
+          toolCount: remoteTools.length,
+          latencyMs: Date.now() - started,
+          lastCheckedAt: checkedAt,
+        });
         await persistServerTools(srv, remoteTools, input?.projectId);
       }
 
@@ -304,11 +519,17 @@ export const makeMcpToolBridge = (
         executorsByName.clear();
         for (const [k, v] of nextExecutors) executorsByName.set(k, v);
         descriptors = nextDescriptors;
+        serverStatuses = nextStatuses;
+        hasSyncedOnce = true;
       }
       if (activeAbort === controller) {
         activeAbort = undefined;
       }
-      return { servers, discoveredTools: nextDescriptors };
+      return {
+        servers,
+        discoveredTools: nextDescriptors,
+        serverStatuses: nextStatuses,
+      };
     },
   };
 };
@@ -323,6 +544,25 @@ export const listProjectIdsSafely = (
     {
       onFailure: () => [],
       onSuccess: (rows) => rows.map((row) => row.project_id as ProjectId),
+    },
+  );
+
+const listDefaultWorkspaceIdSafely = (
+  sql: import("effect/unstable/sql/SqlClient").SqlClient,
+): Effect.Effect<WorkspaceId | undefined> =>
+  Effect.match(
+    sql.unsafe<{ readonly workspace_id: string }>(
+      `SELECT workspace_id FROM workspaces
+        WHERE parent_workspace_id IS NULL
+        ORDER BY rowid DESC
+        LIMIT 1`,
+    ),
+    {
+      onFailure: () => undefined,
+      onSuccess: (rows) =>
+        rows[0]?.workspace_id !== undefined
+          ? (rows[0].workspace_id as WorkspaceId)
+          : undefined,
     },
   );
 
@@ -341,13 +581,18 @@ export const bindMcpToolBridgeEffect = (input: {
       registry,
       tx,
       listProjectIds: () => listProjectIdsSafely(sql),
+      listDefaultWorkspaceId: () => listDefaultWorkspaceIdSafely(sql),
       processRunnerForWorkspace: input.processRunnerForWorkspace,
     });
-    if (
-      makeMcpConfigStore(input.hostConfigDir)
-        .read()
-        .some((s) => s.enabled)
-    ) {
+    const configured = makeMcpConfigStore(input.hostConfigDir).read();
+    const pluginServers = discoverPluginBundles({
+      hostConfigDir: input.hostConfigDir,
+    }).flatMap((b) => (b.dto.enabled ? b.mcpServers : []));
+    if ([...configured, ...pluginServers].some((s) => s.enabled)) {
       void input.bridge.syncServers().catch(() => undefined);
+    } else {
+      // Mark empty sync so stale SQLite mcp__* rows from previously removed
+      // servers are suppressed on boot without waiting for an HTTP call.
+      void input.bridge.syncServers({ servers: [] }).catch(() => undefined);
     }
   });

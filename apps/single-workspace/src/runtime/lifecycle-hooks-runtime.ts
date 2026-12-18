@@ -67,9 +67,10 @@ export const makeLifecycleHooksRuntime = (
         ? workspaceRoot
         : undefined;
     const byId = new Map<string, LifecycleHookRule>();
-    const plugins = discoverPluginBundles(
-      trustedRoot !== undefined ? { workspaceRoot: trustedRoot } : {},
-    );
+    const plugins = discoverPluginBundles({
+      hostConfigDir: options.hostConfigDir,
+      ...(trustedRoot !== undefined ? { workspaceRoot: trustedRoot } : {}),
+    });
     for (const bundle of plugins) {
       if (!bundle.dto.enabled) continue;
       for (const hook of bundle.hooks) {

@@ -1,30 +1,31 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { dirname, join } from "node:path";
 import type {
+  LifecycleHookEvent,
   LifecycleHookRuleDto,
-  McpServerConfigDto,
-  McpToolDescriptorDto,
 } from "@arbor/api-contracts";
-import {
-  classifyMcpToolSemantics,
-  McpClientSession,
-  makeStreamableHttpMcpTransport,
-  sanitizeMcpDescription,
-  sanitizeMcpQualifiedName,
-} from "@arbor/tool-runtime";
+import { runLifecycleHooks } from "@arbor/tool-runtime";
 import {
   discoverPluginBundles,
   makeHooksConfigStore,
   makeMcpConfigStore,
+  makePluginStateStore,
 } from "../settings/mcp-and-plugins.js";
+import { isWorkspaceRootTrusted } from "../settings/workspace-customization-loader.js";
 import { makeProblem } from "./errors.js";
 import { sendMethodNotAllowed } from "./http-standards.js";
+import {
+  handleMcpCollectionRoute,
+  handleMcpImportRoute,
+  handleMcpItemRoute,
+  handleMcpTestRoute,
+  resolveTrustedWorkspaceContext,
+} from "./v1-mcp-settings-handlers.js";
 import {
   defaultResolveMcpHostname,
   isDisallowedPrivateIp,
   isSafeMcpHttpUrl,
   isSafeMcpHttpUrlWithDns,
-  validateMcpServerPayload,
 } from "./v1-mcp-ssrf.js";
 import {
   DEFAULT_MAX_BODY_BYTES,
@@ -52,6 +53,15 @@ export {
   stopAllSharedBackgroundProcesses,
 };
 
+const VALID_HOOK_EVENTS = new Set<LifecycleHookEvent>([
+  "UserPromptSubmit",
+  "PreToolUse",
+  "PostToolUse",
+  "PreCompact",
+  "PreClaimCompletion",
+  "OnStop",
+]);
+
 const resolveHostConfigDir = (config: V1TransportConfig): string => {
   if (config.modelSetup?.configPath !== undefined) {
     return dirname(config.modelSetup.configPath);
@@ -62,228 +72,78 @@ const resolveHostConfigDir = (config: V1TransportConfig): string => {
   return join(process.cwd(), ".arbor");
 };
 
-const handleMcpItemRoute = async (
+const handlePluginItemRoute = async (
   request: IncomingMessage,
   response: ServerResponse,
   method: string,
+  parsedUrl: URL,
   config: V1TransportConfig,
-  mcpStore: ReturnType<typeof makeMcpConfigStore>,
-  rawServerId: string,
+  hostDir: string,
+  rawPluginId: string,
 ): Promise<boolean> => {
-  const serverId = safeDecodePathSegment(rawServerId);
-  if (serverId === null || serverId.trim().length === 0) {
+  if (method !== "PUT") {
+    sendMethodNotAllowed(response, ["PUT"]);
+    return true;
+  }
+  const pluginId = safeDecodePathSegment(rawPluginId);
+  if (pluginId === null || pluginId.trim().length === 0) {
     sendProblem(
       response,
       makeProblem("transport/invalid-request", "validation", "non-retryable", {
-        detail: "invalid serverId",
+        detail: "invalid pluginId",
       }),
     );
     return true;
   }
-  if (method === "GET") {
-    const server = mcpStore.read().find((s) => s.id === serverId);
-    if (server === undefined) {
-      sendProblem(
-        response,
-        makeProblem("mcp/server-not-found", "not-found", "non-retryable", {
-          serverId,
-        }),
-      );
-      return true;
-    }
-    sendJson(response, 200, { ok: true, status: 200, body: { server } });
-    return true;
-  }
-  if (method === "PUT") {
-    const read = await readStrictJsonBody(
-      request,
+  const read = await readStrictJsonBody(
+    request,
+    response,
+    DEFAULT_MAX_BODY_BYTES,
+    { requireObject: true },
+  );
+  if (!read.ok) return true;
+  const body = read.body as {
+    readonly enabled?: unknown;
+    readonly workspaceId?: string;
+  };
+  if (typeof body.enabled !== "boolean") {
+    sendProblem(
       response,
-      DEFAULT_MAX_BODY_BYTES,
-      { requireObject: true },
-    );
-    if (!read.ok) return true;
-    const body = read.body as Partial<McpServerConfigDto> | undefined;
-    if (
-      !(await validateMcpServerPayload(body, serverId, config.resolveMcpHost))
-    ) {
-      sendProblem(
-        response,
-        makeProblem(
-          "transport/invalid-request",
-          "validation",
-          "non-retryable",
-          { detail: "invalid MCP server config payload or unsafe URL" },
-        ),
-      );
-      return true;
-    }
-    const servers = mcpStore.upsert({
-      ...(body as McpServerConfigDto),
-      id: serverId,
-    });
-    const synced =
-      config.mcpToolBridge !== undefined
-        ? await config.mcpToolBridge.syncServers({ servers })
-        : { servers, discoveredTools: [] };
-    sendJson(response, 200, {
-      ok: true,
-      status: 200,
-      body: synced,
-    });
-    return true;
-  }
-  if (method === "DELETE") {
-    const exists = mcpStore.read().some((s) => s.id === serverId);
-    if (!exists) {
-      sendProblem(
-        response,
-        makeProblem("mcp/server-not-found", "not-found", "non-retryable", {
-          serverId,
-        }),
-      );
-      return true;
-    }
-    const servers = mcpStore.remove(serverId);
-    const synced =
-      config.mcpToolBridge !== undefined
-        ? await config.mcpToolBridge.syncServers({ servers })
-        : { servers, discoveredTools: [] };
-    sendJson(response, 200, {
-      ok: true,
-      status: 200,
-      body: { deleted: true, serverId, ...synced },
-    });
-    return true;
-  }
-  sendMethodNotAllowed(response, ["GET", "PUT", "DELETE"]);
-  return true;
-};
-
-const handleMcpCollectionRoute = async (
-  request: IncomingMessage,
-  response: ServerResponse,
-  method: string,
-  config: V1TransportConfig,
-  mcpStore: ReturnType<typeof makeMcpConfigStore>,
-): Promise<boolean> => {
-  if (method === "GET") {
-    const servers = mcpStore.read();
-    if (config.mcpToolBridge !== undefined) {
-      const synced = await config.mcpToolBridge.syncServers({ servers });
-      sendJson(response, 200, {
-        ok: true,
-        status: 200,
-        body: synced,
-      });
-      return true;
-    }
-    const probeResults = await Promise.allSettled(
-      servers.map(async (srv) => {
-        if (
-          !srv.enabled ||
-          (srv.transport !== "streamable-http" && srv.transport !== "sse") ||
-          !(await isSafeMcpHttpUrlWithDns(srv.url, {
-            resolveHost: config.resolveMcpHost,
-            requireResolvedAddress: true,
-          }))
-        ) {
-          return [];
-        }
-        const session = new McpClientSession(
-          srv.id,
-          makeStreamableHttpMcpTransport({ url: srv.url as string }),
-        );
-        const tools = await session.listTools(AbortSignal.timeout(3000));
-        return tools.map((t): McpToolDescriptorDto => {
-          const c = classifyMcpToolSemantics(t);
-          return {
-            serverId: srv.id,
-            name: t.name,
-            qualifiedName: sanitizeMcpQualifiedName(srv.id, t.name),
-            description: sanitizeMcpDescription(t.description, ""),
-            inputSchemaJson: JSON.stringify(t.inputSchema ?? {}),
-            readOnly: c.readOnly,
-            destructive: c.destructive,
-            ...(t._meta?.ui?.resourceUri !== undefined
-              ? { uiResourceUri: t._meta.ui.resourceUri }
-              : {}),
-          };
-        });
+      makeProblem("transport/invalid-request", "validation", "non-retryable", {
+        detail: "enabled boolean is required",
       }),
     );
-    const discoveredTools: McpToolDescriptorDto[] = [];
-    for (const outcome of probeResults) {
-      if (outcome.status === "fulfilled") {
-        discoveredTools.push(...outcome.value);
-      }
-    }
-    sendJson(response, 200, {
-      ok: true,
-      status: 200,
-      body: { servers, discoveredTools },
-    });
     return true;
   }
-  if (method === "POST") {
-    const read = await readStrictJsonBody(
-      request,
-      response,
-      DEFAULT_MAX_BODY_BYTES,
-      { requireObject: true },
-    );
-    if (!read.ok) return true;
-    const body = read.body as
-      | {
-          readonly action?: "upsert" | "remove";
-          readonly server?: McpServerConfigDto;
-          readonly serverId?: string;
-        }
-      | undefined;
-    if (body === undefined) {
-      sendProblem(
-        response,
-        makeProblem("transport/invalid-request", "validation", "non-retryable"),
-      );
-      return true;
-    }
-    if (
-      body.action !== "remove" &&
-      body.server !== undefined &&
-      !(await validateMcpServerPayload(
-        body.server,
-        undefined,
-        config.resolveMcpHost,
-      ))
-    ) {
-      sendProblem(
-        response,
-        makeProblem(
-          "transport/invalid-request",
-          "validation",
-          "non-retryable",
-          { detail: "invalid MCP server config payload or unsafe URL" },
-        ),
-      );
-      return true;
-    }
-    const servers =
-      body.action === "remove" && typeof body.serverId === "string"
-        ? mcpStore.remove(body.serverId)
-        : body.server !== undefined
-          ? mcpStore.upsert(body.server)
-          : mcpStore.read();
-    const synced =
-      config.mcpToolBridge !== undefined
-        ? await config.mcpToolBridge.syncServers({ servers })
-        : { servers, discoveredTools: [] };
-    sendJson(response, 200, {
-      ok: true,
-      status: 200,
-      body: synced,
-    });
-    return true;
+  makePluginStateStore(hostDir).setEnabled(pluginId, body.enabled);
+  const wsCtx = await resolveTrustedWorkspaceContext(
+    config,
+    body.workspaceId ?? parsedUrl.searchParams.get("workspaceId") ?? undefined,
+  );
+  if (config.mcpToolBridge !== undefined) {
+    await config.mcpToolBridge
+      .syncServers({
+        ...(wsCtx.trustedWorkspaceRoot !== undefined
+          ? { workspaceRoot: wsCtx.trustedWorkspaceRoot }
+          : {}),
+        ...(wsCtx.workspaceId !== undefined
+          ? { workspaceId: wsCtx.workspaceId }
+          : {}),
+      })
+      .catch(() => undefined);
   }
-  sendMethodNotAllowed(response, ["GET", "POST"]);
+  const plugins = discoverPluginBundles({
+    hostConfigDir: hostDir,
+    ...(wsCtx.trustedWorkspaceRoot !== undefined
+      ? { workspaceRoot: wsCtx.trustedWorkspaceRoot }
+      : {}),
+  }).map((b) => b.dto);
+  const plugin = plugins.find((p) => p.id === pluginId) ?? null;
+  sendJson(response, 200, {
+    ok: true,
+    status: 200,
+    body: { plugin, plugins },
+  });
   return true;
 };
 
@@ -293,6 +153,7 @@ const handlePluginsRoute = async (
   method: string,
   parsedUrl: URL,
   config: V1TransportConfig,
+  hostDir: string,
 ): Promise<boolean> => {
   if (method !== "GET" && method !== "POST") {
     sendMethodNotAllowed(response, ["GET", "POST"]);
@@ -319,9 +180,21 @@ const handlePluginsRoute = async (
     requestedWorkspaceId.length > 0
   ) {
     try {
-      wsRoot =
+      const resolved =
         (await resolveWorkspaceInfo(config, requestedWorkspaceId)).root ??
         undefined;
+      const trustRegistryPath =
+        config.trustedProjectDirectories?.registryPath ??
+        config.trustRegistryPath;
+      if (
+        resolved !== undefined &&
+        isWorkspaceRootTrusted(
+          resolved,
+          trustRegistryPath !== undefined ? { trustRegistryPath } : undefined,
+        )
+      ) {
+        wsRoot = resolved;
+      }
     } catch {
       sendProblem(
         response,
@@ -332,10 +205,103 @@ const handlePluginsRoute = async (
       return true;
     }
   }
-  const plugins = discoverPluginBundles(
-    wsRoot !== undefined ? { workspaceRoot: wsRoot } : undefined,
-  ).map((b) => b.dto);
+  const plugins = discoverPluginBundles({
+    hostConfigDir: hostDir,
+    ...(wsRoot !== undefined ? { workspaceRoot: wsRoot } : {}),
+  }).map((b) => b.dto);
   sendJson(response, 200, { ok: true, status: 200, body: { plugins } });
+  return true;
+};
+
+const validateHookRules = (
+  rules: ReadonlyArray<LifecycleHookRuleDto>,
+): string | null => {
+  for (const rule of rules) {
+    if (typeof rule.id !== "string" || rule.id.trim().length === 0) {
+      return "Every hook rule must have a non-empty id";
+    }
+    if (!VALID_HOOK_EVENTS.has(rule.event)) {
+      return `Invalid hook event: ${String(rule.event)}`;
+    }
+    if (rule.kind !== "command" && rule.kind !== "webhook") {
+      return `Invalid hook kind for ${rule.id}`;
+    }
+    if (
+      rule.kind === "command" &&
+      (typeof rule.command !== "string" || rule.command.trim().length === 0)
+    ) {
+      return `Command hook ${rule.id} requires a non-empty command`;
+    }
+    if (rule.kind === "webhook") {
+      if (!isSafeMcpHttpUrl(rule.webhookUrl, { allowLoopback: false })) {
+        return `Webhook hook ${rule.id} requires a valid public https:// or http:// URL`;
+      }
+    }
+    if (
+      rule.timeoutMs !== undefined &&
+      (!Number.isFinite(rule.timeoutMs) ||
+        rule.timeoutMs < 500 ||
+        rule.timeoutMs > 60_000)
+    ) {
+      return `Hook ${rule.id} timeoutMs must be between 500 and 60000`;
+    }
+  }
+  return null;
+};
+
+const handleHooksTestRoute = async (
+  request: IncomingMessage,
+  response: ServerResponse,
+  config: V1TransportConfig,
+  hooksStore: ReturnType<typeof makeHooksConfigStore>,
+): Promise<boolean> => {
+  const read = await readStrictJsonBody(
+    request,
+    response,
+    DEFAULT_MAX_BODY_BYTES,
+    { requireObject: true },
+  );
+  if (!read.ok) return true;
+  const body = read.body as {
+    readonly rule?: LifecycleHookRuleDto;
+    readonly event?: LifecycleHookEvent;
+    readonly workspaceId?: string;
+    readonly toolName?: string;
+    readonly targetPath?: string;
+  };
+  const rules = body.rule !== undefined ? [body.rule] : hooksStore.read();
+  const validationError = validateHookRules(rules);
+  if (validationError !== null) {
+    sendProblem(
+      response,
+      makeProblem("hooks/invalid-rule", "validation", "non-retryable", {
+        detail: validationError,
+      }),
+    );
+    return true;
+  }
+  const event: LifecycleHookEvent =
+    body.event ?? body.rule?.event ?? "PreToolUse";
+  const workspaceId = body.workspaceId?.trim() || "test-workspace";
+  const processRunner =
+    body.workspaceId !== undefined && body.workspaceId.trim().length > 0
+      ? (config.terminalRunnerForWorkspace?.(body.workspaceId.trim()) ??
+        config.terminalRunner)
+      : config.terminalRunner;
+  const result = await runLifecycleHooks({
+    rules: rules.map((r) => ({ ...r, enabled: true })),
+    payload: {
+      event,
+      workspaceId,
+      ...(body.toolName !== undefined ? { toolName: body.toolName } : {}),
+      ...(body.targetPath !== undefined ? { targetPath: body.targetPath } : {}),
+    },
+    ...(processRunner !== undefined ? { processRunner } : {}),
+    ...(config.resolveMcpHost !== undefined
+      ? { resolveHost: config.resolveMcpHost }
+      : {}),
+  });
+  sendJson(response, 200, { ok: true, status: 200, body: result });
   return true;
 };
 
@@ -343,13 +309,19 @@ const handleHooksRoute = async (
   request: IncomingMessage,
   response: ServerResponse,
   method: string,
+  parsedUrl: URL,
+  config: V1TransportConfig,
   hooksStore: ReturnType<typeof makeHooksConfigStore>,
 ): Promise<boolean> => {
   if (method === "GET") {
+    const wsCtx = await resolveTrustedWorkspaceContext(
+      config,
+      parsedUrl.searchParams.get("workspaceId") ?? undefined,
+    );
     sendJson(response, 200, {
       ok: true,
       status: 200,
-      body: { hooks: hooksStore.read() },
+      body: { hooks: hooksStore.read(wsCtx.trustedWorkspaceRoot) },
     });
     return true;
   }
@@ -364,9 +336,25 @@ const handleHooksRoute = async (
     const body = read.body as
       | { readonly hooks?: ReadonlyArray<LifecycleHookRuleDto> }
       | undefined;
-    const hooks = Array.isArray(body?.hooks)
-      ? hooksStore.save(body.hooks)
-      : hooksStore.read();
+    if (!Array.isArray(body?.hooks)) {
+      sendJson(response, 200, {
+        ok: true,
+        status: 200,
+        body: { hooks: hooksStore.read() },
+      });
+      return true;
+    }
+    const validationError = validateHookRules(body.hooks);
+    if (validationError !== null) {
+      sendProblem(
+        response,
+        makeProblem("hooks/invalid-rule", "validation", "non-retryable", {
+          detail: validationError,
+        }),
+      );
+      return true;
+    }
+    const hooks = hooksStore.save(body.hooks);
     sendJson(response, 200, { ok: true, status: 200, body: { hooks } });
     return true;
   }
@@ -379,9 +367,13 @@ export const isMcpHooksTerminalRoute = (path: string): boolean =>
   path === "/host-config/plugins" ||
   path === "/host-config/hooks" ||
   path === "/api/v1/settings/mcp" ||
+  path === "/api/v1/settings/mcp/import" ||
+  /^\/api\/v1\/settings\/mcp\/[^/]+\/test$/u.test(path) ||
   /^\/api\/v1\/settings\/mcp\/[^/]+$/u.test(path) ||
   path === "/api/v1/settings/plugins" ||
+  /^\/api\/v1\/settings\/plugins\/[^/]+$/u.test(path) ||
   path === "/api/v1/settings/hooks" ||
+  path === "/api/v1/settings/hooks/test" ||
   path === "/host-workspace/code-intelligence" ||
   path === "/host-workspace/background-processes" ||
   path === "/host-workspace/terminal" ||
@@ -401,12 +393,35 @@ export const handleMcpHooksTerminalRoute = async (
   const hooksStore = makeHooksConfigStore(hostDir);
   const parsedUrl = new URL(request.url ?? path, "http://127.0.0.1");
 
+  if (path === "/api/v1/settings/mcp/import") {
+    if (method !== "POST") {
+      sendMethodNotAllowed(response, ["POST"]);
+      return true;
+    }
+    return handleMcpImportRoute(request, response, parsedUrl, config, mcpStore);
+  }
+  const mcpTestMatch = /^\/api\/v1\/settings\/mcp\/([^/]+)\/test$/u.exec(path);
+  if (mcpTestMatch !== null) {
+    if (method !== "POST") {
+      sendMethodNotAllowed(response, ["POST"]);
+      return true;
+    }
+    return handleMcpTestRoute(
+      request,
+      response,
+      parsedUrl,
+      config,
+      mcpStore,
+      mcpTestMatch[1] ?? "",
+    );
+  }
   const mcpItemMatch = /^\/api\/v1\/settings\/mcp\/([^/]+)$/u.exec(path);
   if (mcpItemMatch !== null) {
     return handleMcpItemRoute(
       request,
       response,
       method,
+      parsedUrl,
       config,
       mcpStore,
       mcpItemMatch[1] ?? "",
@@ -417,15 +432,49 @@ export const handleMcpHooksTerminalRoute = async (
       request,
       response,
       method,
+      parsedUrl,
       config,
       mcpStore,
     );
   }
+  const pluginItemMatch = /^\/api\/v1\/settings\/plugins\/([^/]+)$/u.exec(path);
+  if (pluginItemMatch !== null) {
+    return handlePluginItemRoute(
+      request,
+      response,
+      method,
+      parsedUrl,
+      config,
+      hostDir,
+      pluginItemMatch[1] ?? "",
+    );
+  }
   if (path === "/host-config/plugins" || path === "/api/v1/settings/plugins") {
-    return handlePluginsRoute(request, response, method, parsedUrl, config);
+    return handlePluginsRoute(
+      request,
+      response,
+      method,
+      parsedUrl,
+      config,
+      hostDir,
+    );
+  }
+  if (path === "/api/v1/settings/hooks/test") {
+    if (method !== "POST") {
+      sendMethodNotAllowed(response, ["POST"]);
+      return true;
+    }
+    return handleHooksTestRoute(request, response, config, hooksStore);
   }
   if (path === "/host-config/hooks" || path === "/api/v1/settings/hooks") {
-    return handleHooksRoute(request, response, method, hooksStore);
+    return handleHooksRoute(
+      request,
+      response,
+      method,
+      parsedUrl,
+      config,
+      hooksStore,
+    );
   }
   if (
     path === "/host-workspace/code-intelligence" ||

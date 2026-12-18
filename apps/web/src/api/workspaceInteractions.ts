@@ -201,14 +201,102 @@ export const fetchNotificationSettings = async (
   return unwrap<NotificationSettingsDto>(response);
 };
 
+export const saveNotificationSettingsResult = async (
+  input: UpsertNotificationSettingsInput,
+  token?: string | null,
+): Promise<
+  | { readonly ok: true; readonly data: NotificationSettingsDto }
+  | { readonly ok: false; readonly error: string; readonly code?: string }
+> => {
+  try {
+    const response = await fetch("/api/v1/settings/notifications", {
+      method: "POST",
+      headers: authHeaders(token),
+      body: JSON.stringify(input),
+    });
+    const json = (await response.json().catch(() => null)) as {
+      readonly ok?: boolean;
+      readonly body?: NotificationSettingsDto;
+      readonly problem?: {
+        readonly code?: string;
+        readonly message?: string;
+        readonly safeDetails?: { readonly detail?: string };
+      };
+    } | null;
+    if (!response.ok || json?.ok !== true || json.body === undefined) {
+      const code = json?.problem?.code;
+      return {
+        ok: false,
+        ...(code !== undefined ? { code } : {}),
+        error:
+          json?.problem?.safeDetails?.detail ??
+          json?.problem?.message ??
+          code ??
+          `HTTP ${response.status}`,
+      };
+    }
+    return { ok: true, data: json.body };
+  } catch (error) {
+    return {
+      ok: false,
+      error: error instanceof Error ? error.message : "Network error",
+    };
+  }
+};
+
 export const saveNotificationSettings = async (
   input: UpsertNotificationSettingsInput,
   token?: string | null,
 ): Promise<NotificationSettingsDto | null> => {
-  const response = await fetch("/api/v1/settings/notifications", {
-    method: "POST",
-    headers: authHeaders(token),
-    body: JSON.stringify(input),
-  });
-  return unwrap<NotificationSettingsDto>(response);
+  const res = await saveNotificationSettingsResult(input, token);
+  return res.ok ? res.data : null;
+};
+
+export const testNotificationWebhookResult = async (
+  webhookUrl: string | undefined,
+  token?: string | null,
+): Promise<
+  | {
+      readonly ok: true;
+      readonly sent: boolean;
+      readonly status?: number;
+      readonly error?: string;
+    }
+  | { readonly ok: false; readonly error: string }
+> => {
+  try {
+    const response = await fetch("/api/v1/settings/notifications/test", {
+      method: "POST",
+      headers: authHeaders(token),
+      body: JSON.stringify(
+        webhookUrl && webhookUrl.trim().length > 0
+          ? { webhookUrl: webhookUrl.trim() }
+          : {},
+      ),
+    });
+    const json = (await response.json().catch(() => null)) as {
+      readonly ok?: boolean;
+      readonly body?: {
+        readonly sent: boolean;
+        readonly status?: number;
+        readonly error?: string;
+      };
+      readonly problem?: { readonly message?: string; readonly code?: string };
+    } | null;
+    if (!response.ok || json?.ok !== true || json.body === undefined) {
+      return {
+        ok: false,
+        error:
+          json?.problem?.message ??
+          json?.problem?.code ??
+          `HTTP ${response.status}`,
+      };
+    }
+    return { ok: true, ...json.body };
+  } catch (error) {
+    return {
+      ok: false,
+      error: error instanceof Error ? error.message : "Network error",
+    };
+  }
 };

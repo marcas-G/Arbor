@@ -243,6 +243,9 @@ export const allowedMethodsForKnownV1Path = (
   if (
     path === "/api/v1/environment/recheck" ||
     path === "/api/v1/settings/migrate" ||
+    path === "/api/v1/settings/mcp/import" ||
+    path === "/api/v1/settings/hooks/test" ||
+    path === "/api/v1/settings/notifications/test" ||
     path === "/api/v1/maintenance/blobs/scan" ||
     path === "/api/v1/maintenance/blobs/recover" ||
     path === "/api/v1/maintenance/version-check"
@@ -252,6 +255,7 @@ export const allowedMethodsForKnownV1Path = (
   if (
     path === "/api/v1/settings/models" ||
     path === "/api/v1/settings/mcp" ||
+    path === "/api/v1/settings/skills" ||
     path === "/api/v1/settings/plugins" ||
     path === "/api/v1/settings/memory" ||
     path === "/api/v1/settings/schedules" ||
@@ -263,14 +267,24 @@ export const allowedMethodsForKnownV1Path = (
   if (path === "/api/v1/settings/trusted-directories") {
     return ["GET", "POST", "DELETE"];
   }
-  if (/^\/api\/v1\/settings\/models\/[^/]+\/test$/u.test(path)) {
+  if (
+    /^\/api\/v1\/settings\/models\/[^/]+\/test$/u.test(path) ||
+    /^\/api\/v1\/settings\/mcp\/[^/]+\/test$/u.test(path) ||
+    /^\/api\/v1\/settings\/schedules\/[^/]+\/run$/u.test(path)
+  ) {
     return ["POST"];
   }
   if (/^\/api\/v1\/settings\/models\/[^/]+$/u.test(path)) {
     return ["GET", "PUT", "DELETE"];
   }
-  if (/^\/api\/v1\/settings\/mcp\/[^/]+$/u.test(path)) {
+  if (
+    /^\/api\/v1\/settings\/mcp\/[^/]+$/u.test(path) ||
+    /^\/api\/v1\/settings\/skills\/[^/]+$/u.test(path)
+  ) {
     return ["GET", "PUT", "DELETE"];
+  }
+  if (/^\/api\/v1\/settings\/plugins\/[^/]+$/u.test(path)) {
+    return ["PUT"];
   }
   if (
     /^\/api\/v1\/settings\/memory\/[^/]+$/u.test(path) ||

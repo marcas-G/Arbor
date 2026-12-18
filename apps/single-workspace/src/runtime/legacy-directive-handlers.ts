@@ -34,6 +34,7 @@ import { Effect, Option } from "effect";
 import {
   defaultGlobalCustomizationRoots,
   discoverSubagentProfilesFromRoots,
+  isWorkspaceRootTrusted,
 } from "../settings/workspace-customization-loader.js";
 
 const driverError = (cause: unknown): ExecutionDriverError => ({
@@ -320,7 +321,8 @@ export const makeSpawnReadOnlySubagentHandler = (
           rootAddress && "path" in rootAddress ? rootAddress.path : undefined;
         const profileRoots = [
           ...defaultGlobalCustomizationRoots().agentRoots,
-          ...(workspaceRoot !== undefined
+          ...(workspaceRoot !== undefined &&
+          isWorkspaceRootTrusted(workspaceRoot)
             ? [join(workspaceRoot, ".arbor", "agents")]
             : []),
         ];

@@ -26,6 +26,7 @@ import { Effect, Option } from "effect";
 import {
   defaultGlobalCustomizationRoots,
   discoverSubagentProfilesFromRoots,
+  isWorkspaceRootTrusted,
 } from "../../settings/workspace-customization-loader.js";
 import { actionOperationalFailure } from "./command-receipts.js";
 
@@ -186,7 +187,8 @@ export const spawnAgentHandler = (
           rootAddress && "path" in rootAddress ? rootAddress.path : undefined;
         const profileRoots = [
           ...defaultGlobalCustomizationRoots().agentRoots,
-          ...(workspaceRoot !== undefined
+          ...(workspaceRoot !== undefined &&
+          isWorkspaceRootTrusted(workspaceRoot)
             ? [join(workspaceRoot, ".arbor", "agents")]
             : []),
         ];

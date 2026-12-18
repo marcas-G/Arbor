@@ -18,6 +18,7 @@ import { Effect } from "effect";
 import type { SqlClient } from "effect/unstable/sql/SqlClient";
 import type { MaintenanceService } from "../maintenance/maintenance-service.js";
 import type { AttentionAcknowledgmentStore } from "../runtime/attention-acknowledgment-store.js";
+import type { LifecycleHooksRuntime } from "../runtime/lifecycle-hooks-runtime.js";
 import type { McpToolBridge } from "../runtime/mcp-tool-bridge.js";
 import type { RuntimeInfo } from "../runtime/runtime-info.js";
 import type { WorkspaceDreamingServiceApi } from "../runtime/workspace-dreaming-service.js";
@@ -97,6 +98,7 @@ export interface V1TransportConfig {
     | ((hostname: string) => Promise<ReadonlyArray<string>>)
     | undefined;
   readonly mcpToolBridge?: McpToolBridge | undefined;
+  readonly lifecycleHooksRuntime?: LifecycleHooksRuntime | undefined;
   readonly sseResponses?: Set<ServerResponse> | undefined;
   readonly invalidationFanout?: InvalidationFanout | undefined;
   readonly projectDirectory?: ProjectDirectoryService | undefined;

@@ -430,6 +430,60 @@ export const startWebTransport = async (
           if (!read.ok) return;
           body = read.body;
         }
+        if (
+          method === "POST" &&
+          path === "/commands" &&
+          runtimeConfig.lifecycleHooksRuntime !== undefined &&
+          typeof body === "object" &&
+          body !== null &&
+          (body as { readonly commandType?: unknown }).commandType ===
+            "SubmitHumanMessage"
+        ) {
+          const cmdBody = body as {
+            readonly payload?: {
+              readonly rootWorkspaceId?: unknown;
+              readonly workspaceId?: unknown;
+              readonly content?: unknown;
+              readonly text?: unknown;
+            };
+          };
+          const wsId =
+            typeof cmdBody.payload?.rootWorkspaceId === "string"
+              ? cmdBody.payload.rootWorkspaceId
+              : typeof cmdBody.payload?.workspaceId === "string"
+                ? cmdBody.payload.workspaceId
+                : "";
+          if (wsId.length > 0) {
+            const hookOutcome = await runtimeConfig.lifecycleHooksRuntime.run({
+              payload: {
+                event: "UserPromptSubmit",
+                workspaceId: wsId,
+                ...(typeof cmdBody.payload?.content === "string"
+                  ? { promptPreview: cmdBody.payload.content.slice(0, 500) }
+                  : typeof cmdBody.payload?.text === "string"
+                    ? { promptPreview: cmdBody.payload.text.slice(0, 500) }
+                    : {}),
+              },
+            });
+            if (!hookOutcome.allowed) {
+              sendProblem(
+                response,
+                makeProblem(
+                  "lifecycle/hook-blocked",
+                  "validation",
+                  "non-retryable",
+                  {
+                    hookId: hookOutcome.blockedByHookId ?? "unknown",
+                    detail:
+                      hookOutcome.feedbackToModel ??
+                      "Blocked by UserPromptSubmit lifecycle hook",
+                  },
+                ),
+              );
+              return;
+            }
+          }
+        }
         const authorization = request.headers.authorization;
         const shellRequest: HttpTransportRequest = {
           method,

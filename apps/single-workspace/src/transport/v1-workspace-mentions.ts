@@ -18,6 +18,8 @@ import type {
   WorkspaceCustomizationsResponse,
   WorkspaceMentionCandidate,
 } from "@arbor/api-contracts";
+import { discoverEnabledPluginSkillRoots } from "../settings/mcp-and-plugins.js";
+import { makeSkillStateStore } from "../settings/skills-store.js";
 import {
   defaultGlobalCustomizationRoots,
   discoverCustomSlashCommandsFromRoots,
@@ -357,6 +359,7 @@ export const buildWorkspaceCustomizations = (
   workspaceId: string,
   workspaceRoot: string | undefined,
   trustOptions?: WorkspaceTrustOptions,
+  hostConfigDir?: string,
 ): WorkspaceCustomizationsResponse => {
   const defaults = defaultGlobalCustomizationRoots();
   const trustedWorkspaceRoot =
@@ -364,7 +367,21 @@ export const buildWorkspaceCustomizations = (
     isWorkspaceRootTrusted(workspaceRoot, trustOptions)
       ? workspaceRoot
       : undefined;
+  const pluginSkillRoots = discoverEnabledPluginSkillRoots({
+    ...(hostConfigDir !== undefined ? { hostConfigDir } : {}),
+    ...(trustedWorkspaceRoot !== undefined
+      ? { workspaceRoot: trustedWorkspaceRoot }
+      : {}),
+  }).map((entry) => ({
+    rootDir: entry.rootDir,
+    scope: "global" as const,
+  }));
+  const disabledSkills =
+    hostConfigDir !== undefined
+      ? makeSkillStateStore(hostConfigDir).disabledIds()
+      : new Set<string>();
   const skills = discoverSkillsFromRoots([
+    ...pluginSkillRoots,
     ...defaults.skillRoots.map((rootDir) => ({
       rootDir,
       scope: "global" as const,
@@ -381,7 +398,7 @@ export const buildWorkspaceCustomizations = (
           },
         ]
       : []),
-  ]);
+  ]).filter((skill) => !disabledSkills.has(skill.skillId));
   const customCommands = discoverCustomSlashCommandsFromRoots([
     ...defaults.commandRoots.map((rootDir) => ({
       rootDir,

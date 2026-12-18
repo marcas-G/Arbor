@@ -248,6 +248,7 @@ export const buildCommandAndToolFoundation = <
             config.testOnlyToolReconciliation?.executors ??
               makeProductionToolExecutors({
                 isWorkspaceRootTrusted: trustCheck,
+                hostConfigDir,
               }),
             {
               processExecutionMode: config.processExecutionMode ?? "Disabled",

@@ -52,6 +52,10 @@ import {
   isWave2V1Route,
 } from "./v1-runtime-preview-handlers.js";
 import {
+  handleSkillsSettingsRoute,
+  isSkillsSettingsRoute,
+} from "./v1-skills-handlers.js";
+import {
   authorizeV1,
   bearerToken,
   isLoopbackListenerHost,
@@ -461,6 +465,7 @@ export const handleV1Request = async (
       path,
       dispatchMethod,
       config,
+      String(principal),
     );
     if (handled) return;
   }
@@ -616,6 +621,17 @@ export const handleV1Request = async (
 
   if (isWorkspaceMemoryOrBlobRoute(path)) {
     const handled = await handleWorkspaceMemoryOrBlobRoute(
+      request,
+      response,
+      path,
+      dispatchMethod,
+      config,
+    );
+    if (handled) return;
+  }
+
+  if (isSkillsSettingsRoute(path)) {
+    const handled = await handleSkillsSettingsRoute(
       request,
       response,
       path,

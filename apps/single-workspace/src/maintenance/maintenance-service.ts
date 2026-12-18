@@ -7,7 +7,6 @@ import {
   fsyncSync,
   mkdirSync,
   openSync,
-  readFileSync,
   readSync,
   renameSync,
   rmSync,
@@ -69,6 +68,19 @@ import {
 } from "./backup-manager.js";
 import { dispatchWave5CommandWithReceipt } from "./maintenance-command-dispatch.js";
 import { referencedBlobs } from "./user-data-backup.js";
+import {
+  checkVersionManual,
+  type VersionCheckResult,
+  type VersionFetcher,
+  type VersionManifestPayload,
+} from "./version-check.js";
+
+export {
+  checkVersionManual,
+  type VersionCheckResult,
+  type VersionFetcher,
+  type VersionManifestPayload,
+};
 
 const CAS_HEX_PATTERN = /^[a-f0-9]{64}$/u;
 
@@ -83,28 +95,6 @@ export interface RecoverMissingBlobsResult {
   readonly recoveredBlobRefs: ReadonlyArray<string>;
   readonly backupIdUsed: string | null;
 }
-
-export interface VersionManifestPayload {
-  readonly latestVersion: string;
-  readonly releaseUrl?: string;
-}
-
-export interface VersionCheckResult {
-  readonly currentVersion: string;
-  readonly latestVersion: string;
-  readonly updateAvailable: boolean;
-  readonly releaseUrl?: string;
-  readonly checkedAt: string;
-  readonly manualOnly: true;
-}
-
-export type VersionFetcher = (
-  url: string,
-  init?: { readonly signal?: AbortSignal },
-) => Promise<{
-  readonly ok: boolean;
-  readonly json: () => Promise<unknown>;
-}>;
 
 const syncDirectory = (dir: string): void => {
   const fd = openSync(dir, constants.O_RDONLY | constants.O_DIRECTORY);
@@ -285,123 +275,6 @@ export const recoverMissingBlobs = (input: {
   return { recoveredBlobRefs, backupIdUsed };
 };
 
-const readPackageVersion = (): string => {
-  try {
-    const pkgPath = resolve(import.meta.dirname, "../../../../package.json");
-    if (existsSync(pkgPath)) {
-      const parsed = JSON.parse(readFileSync(pkgPath, "utf8")) as {
-        readonly version?: unknown;
-      };
-      if (typeof parsed.version === "string" && parsed.version.length > 0) {
-        return parsed.version;
-      }
-    }
-  } catch {
-    // Fallback below if package.json is absent in a bundled layout.
-  }
-  return "1.0.0";
-};
-
-const compareSemver = (left: string, right: string): number => {
-  const parseParts = (v: string) =>
-    (v.replace(/^v/iu, "").split("-")[0] ?? "")
-      .split(".")
-      .map((n) => Number.parseInt(n, 10) || 0);
-  const a = parseParts(left);
-  const b = parseParts(right);
-  const len = Math.max(a.length, b.length);
-  for (let i = 0; i < len; i += 1) {
-    const av = a[i] ?? 0;
-    const bv = b[i] ?? 0;
-    if (av !== bv) return av > bv ? 1 : -1;
-  }
-  return 0;
-};
-
-const isAllowedManifestUrl = (rawUrl: string): boolean => {
-  try {
-    const parsed = new URL(rawUrl);
-    if (parsed.protocol === "https:") return true;
-    return (
-      parsed.protocol === "http:" &&
-      (parsed.hostname === "127.0.0.1" || parsed.hostname === "localhost")
-    );
-  } catch {
-    return false;
-  }
-};
-
-export const checkVersionManual = async (
-  input: {
-    readonly currentVersion?: string;
-    readonly manifestUrl?: string;
-    readonly fetcher?: VersionFetcher;
-  } = {},
-): Promise<VersionCheckResult> => {
-  const currentVersion = input.currentVersion ?? readPackageVersion();
-  const checkedAt = new Date().toISOString();
-  const manifestUrl =
-    input.manifestUrl ?? process.env.ARBOR_RELEASE_MANIFEST_URL;
-
-  if (
-    manifestUrl === undefined ||
-    manifestUrl.trim().length === 0 ||
-    !isAllowedManifestUrl(manifestUrl)
-  ) {
-    return {
-      currentVersion,
-      latestVersion: currentVersion,
-      updateAvailable: false,
-      checkedAt,
-      manualOnly: true,
-    };
-  }
-
-  const doFetch: VersionFetcher =
-    input.fetcher ?? ((url, init) => fetch(url, init));
-
-  try {
-    const response = await doFetch(manifestUrl, {
-      signal: AbortSignal.timeout(5000),
-    });
-    if (!response.ok) {
-      return {
-        currentVersion,
-        latestVersion: currentVersion,
-        updateAvailable: false,
-        checkedAt,
-        manualOnly: true,
-      };
-    }
-    const body = (await response.json()) as Partial<VersionManifestPayload>;
-    const latestVersion =
-      typeof body.latestVersion === "string" &&
-      body.latestVersion.trim().length > 0
-        ? body.latestVersion.trim()
-        : currentVersion;
-    const updateAvailable = compareSemver(latestVersion, currentVersion) > 0;
-    return {
-      currentVersion,
-      latestVersion,
-      updateAvailable,
-      ...(typeof body.releaseUrl === "string" &&
-      body.releaseUrl.trim().length > 0
-        ? { releaseUrl: body.releaseUrl.trim() }
-        : {}),
-      checkedAt,
-      manualOnly: true,
-    };
-  } catch {
-    return {
-      currentVersion,
-      latestVersion: currentVersion,
-      updateAvailable: false,
-      checkedAt,
-      manualOnly: true,
-    };
-  }
-};
-
 export interface MaintenanceService {
   readonly listBackups: () => ReadonlyArray<ManagedBackupRecord>;
   readonly createBackup: (label?: string) => Promise<ManagedBackupRecord>;
@@ -460,6 +333,8 @@ export const makeMaintenanceService = (config: {
   readonly tx?: TransactionPortService;
   readonly projectDirectories?: HostProjectDirectories;
   readonly currentVersion?: string;
+  readonly commitSha?: string;
+  readonly sandboxQualification?: string;
   readonly releaseManifestUrl?: string;
   readonly fetcher?: VersionFetcher;
 }): MaintenanceService => {
@@ -521,6 +396,12 @@ export const makeMaintenanceService = (config: {
       checkVersionManual({
         ...(config.currentVersion !== undefined
           ? { currentVersion: config.currentVersion }
+          : {}),
+        ...(config.commitSha !== undefined
+          ? { commitSha: config.commitSha }
+          : {}),
+        ...(config.sandboxQualification !== undefined
+          ? { sandboxQualification: config.sandboxQualification }
           : {}),
         ...(config.releaseManifestUrl !== undefined
           ? { manifestUrl: config.releaseManifestUrl }

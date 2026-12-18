@@ -140,23 +140,82 @@ export const triggerWorkspaceDreaming = async (
   return json.body;
 };
 
-export const fetchDreamingPolicy = async (
+export const fetchDreamingPolicyResult = async (
   token?: string | null,
-): Promise<DreamingGuardrailPolicyDto | null> => {
+): Promise<
+  | { readonly ok: true; readonly data: DreamingGuardrailPolicyDto }
+  | { readonly ok: false; readonly error: string }
+> => {
   try {
     const res = await fetch("/api/v1/settings/dreaming-policy", {
       headers: authHeaders(token),
     });
-    if (!res.ok) return null;
-    const json = (await res.json()) as {
+    const json = (await res.json().catch(() => null)) as {
       readonly ok?: boolean;
       readonly body?: { readonly policy: DreamingGuardrailPolicyDto };
+      readonly problem?: { readonly message?: string; readonly code?: string };
+    } | null;
+    if (!res.ok || json?.ok !== true || json.body?.policy === undefined) {
+      return {
+        ok: false,
+        error:
+          json?.problem?.message ?? json?.problem?.code ?? `HTTP ${res.status}`,
+      };
+    }
+    return { ok: true, data: json.body.policy };
+  } catch (error) {
+    return {
+      ok: false,
+      error: error instanceof Error ? error.message : "Network error",
     };
-    return json.ok === true && json.body?.policy !== undefined
-      ? json.body.policy
-      : null;
-  } catch {
-    return null;
+  }
+};
+
+export const fetchDreamingPolicy = async (
+  token?: string | null,
+): Promise<DreamingGuardrailPolicyDto | null> => {
+  const res = await fetchDreamingPolicyResult(token);
+  return res.ok ? res.data : null;
+};
+
+export const saveDreamingPolicyResult = async (
+  patch: Partial<DreamingGuardrailPolicyDto>,
+  token?: string | null,
+): Promise<
+  | { readonly ok: true; readonly data: DreamingGuardrailPolicyDto }
+  | { readonly ok: false; readonly error: string }
+> => {
+  try {
+    const res = await fetch("/api/v1/settings/dreaming-policy", {
+      method: "PUT",
+      headers: authHeaders(token, true),
+      body: JSON.stringify(patch),
+    });
+    const json = (await res.json().catch(() => null)) as {
+      readonly ok?: boolean;
+      readonly body?: { readonly policy: DreamingGuardrailPolicyDto };
+      readonly problem?: {
+        readonly safeDetails?: { readonly detail?: string };
+        readonly message?: string;
+        readonly code?: string;
+      };
+    } | null;
+    if (!res.ok || json?.ok !== true || json.body?.policy === undefined) {
+      return {
+        ok: false,
+        error:
+          json?.problem?.safeDetails?.detail ??
+          json?.problem?.message ??
+          json?.problem?.code ??
+          `HTTP ${res.status}`,
+      };
+    }
+    return { ok: true, data: json.body.policy };
+  } catch (error) {
+    return {
+      ok: false,
+      error: error instanceof Error ? error.message : "Network error",
+    };
   }
 };
 
@@ -164,23 +223,8 @@ export const saveDreamingPolicy = async (
   patch: Partial<DreamingGuardrailPolicyDto>,
   token?: string | null,
 ): Promise<DreamingGuardrailPolicyDto | null> => {
-  try {
-    const res = await fetch("/api/v1/settings/dreaming-policy", {
-      method: "PUT",
-      headers: authHeaders(token, true),
-      body: JSON.stringify(patch),
-    });
-    if (!res.ok) return null;
-    const json = (await res.json()) as {
-      readonly ok?: boolean;
-      readonly body?: { readonly policy: DreamingGuardrailPolicyDto };
-    };
-    return json.ok === true && json.body?.policy !== undefined
-      ? json.body.policy
-      : null;
-  } catch {
-    return null;
-  }
+  const res = await saveDreamingPolicyResult(patch, token);
+  return res.ok ? res.data : null;
 };
 
 export const fetchBlobTextPreview = async (

@@ -22,6 +22,7 @@ import {
   type SubagentRoleProfile,
 } from "@arbor/ports";
 import { Effect, Layer } from "effect";
+import { discoverEnabledPluginSkillRoots } from "./mcp-and-plugins.js";
 
 const SAFE_ID_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/u;
 const MAX_INSTRUCTION_FILE_BYTES = 32 * 1024;
@@ -581,6 +582,8 @@ export interface FilesystemCustomizationOptions extends WorkspaceTrustOptions {
   ) => Effect.Effect<string | undefined>;
   readonly globalSkillRoots?: ReadonlyArray<string>;
   readonly globalAgentRoots?: ReadonlyArray<string>;
+  readonly hostConfigDir?: string;
+  readonly isSkillEnabled?: (skillId: string) => boolean;
 }
 
 const toSkillRef = (
@@ -617,21 +620,47 @@ export const buildFilesystemSkillRegistryLayer = (
   ): ReadonlyArray<{
     readonly rootDir: string;
     readonly scope: "global" | "workspace";
-  }> => [
-    ...globalRoots.map((rootDir) => ({ rootDir, scope: "global" as const })),
-    ...(workspaceRoot !== undefined && trusted
-      ? [
-          {
-            rootDir: join(workspaceRoot, ".claude", "skills"),
-            scope: "workspace" as const,
-          },
-          {
-            rootDir: join(workspaceRoot, ".arbor", "skills"),
-            scope: "workspace" as const,
-          },
-        ]
-      : []),
-  ];
+  }> => {
+    const pluginRoots =
+      options.globalSkillRoots !== undefined
+        ? []
+        : discoverEnabledPluginSkillRoots({
+            ...(options.hostConfigDir !== undefined
+              ? { hostConfigDir: options.hostConfigDir }
+              : {}),
+            ...(workspaceRoot !== undefined && trusted
+              ? { workspaceRoot }
+              : {}),
+          }).map((entry) => ({
+            rootDir: entry.rootDir,
+            scope: "global" as const,
+          }));
+    return [
+      ...pluginRoots,
+      ...globalRoots.map((rootDir) => ({ rootDir, scope: "global" as const })),
+      ...(workspaceRoot !== undefined && trusted
+        ? [
+            {
+              rootDir: join(workspaceRoot, ".claude", "skills"),
+              scope: "workspace" as const,
+            },
+            {
+              rootDir: join(workspaceRoot, ".arbor", "skills"),
+              scope: "workspace" as const,
+            },
+          ]
+        : []),
+    ];
+  };
+
+  const filterEnabled = (
+    discovered: ReadonlyArray<DiscoveredSkill>,
+  ): ReadonlyArray<DiscoveredSkill> =>
+    options.isSkillEnabled === undefined
+      ? discovered
+      : discovered.filter(
+          (skill) => options.isSkillEnabled?.(skill.skillId) !== false,
+        );
 
   return Layer.succeed(SkillRegistry, {
     available: (_binding, workspaceId) =>
@@ -644,8 +673,8 @@ export const buildFilesystemSkillRegistryLayer = (
           const trusted =
             workspaceRoot !== undefined &&
             isWorkspaceRootTrusted(workspaceRoot, options);
-          const discovered = discoverSkillsFromRoots(
-            rootsForWorkspace(workspaceRoot, trusted),
+          const discovered = filterEnabled(
+            discoverSkillsFromRoots(rootsForWorkspace(workspaceRoot, trusted)),
           );
           fiberDiscovered.set(
             fiber,
@@ -660,8 +689,8 @@ export const buildFilesystemSkillRegistryLayer = (
           const scoped = fiberDiscovered.get(fiber);
           let found = scoped?.get(skillId);
           if (found === undefined && scoped === undefined) {
-            const fallback = discoverSkillsFromRoots(
-              rootsForWorkspace(undefined, false),
+            const fallback = filterEnabled(
+              discoverSkillsFromRoots(rootsForWorkspace(undefined, false)),
             );
             found = fallback.find((skill) => skill.skillId === skillId);
           }

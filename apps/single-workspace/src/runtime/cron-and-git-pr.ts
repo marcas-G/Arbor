@@ -75,6 +75,56 @@ export const matchesCronExpression = (
   );
 };
 
+const CRON_PART_RE = /^(?:\*|\d+(?:-\d+)?)(?:\/\d+)?$/u;
+
+export const isValidCronExpression = (cronExpression: string): boolean => {
+  const fields = cronExpression.trim().split(/\s+/u);
+  if (fields.length !== 5) return false;
+  const bounds: ReadonlyArray<readonly [number, number]> = [
+    [0, 59],
+    [0, 23],
+    [1, 31],
+    [1, 12],
+    [0, 6],
+  ];
+  for (let i = 0; i < 5; i += 1) {
+    const field = fields[i] ?? "";
+    const [min, max] = bounds[i] as readonly [number, number];
+    const parts = field.split(",");
+    if (parts.length === 0) return false;
+    for (const rawPart of parts) {
+      const part = rawPart.trim();
+      if (!CRON_PART_RE.test(part)) return false;
+      const [base, stepStr] = part.split("/");
+      if (stepStr !== undefined) {
+        const step = Number.parseInt(stepStr, 10);
+        if (!Number.isInteger(step) || step <= 0) return false;
+      }
+      if (base === "*") continue;
+      const range = (base ?? "").split("-");
+      if (range.length === 1) {
+        const val = Number.parseInt(range[0] ?? "", 10);
+        if (!Number.isInteger(val) || val < min || val > max) return false;
+      } else if (range.length === 2) {
+        const lo = Number.parseInt(range[0] ?? "", 10);
+        const hi = Number.parseInt(range[1] ?? "", 10);
+        if (
+          !Number.isInteger(lo) ||
+          !Number.isInteger(hi) ||
+          lo < min ||
+          hi > max ||
+          lo > hi
+        ) {
+          return false;
+        }
+      } else {
+        return false;
+      }
+    }
+  }
+  return true;
+};
+
 export interface CronScheduleStore {
   readonly list: () => ReadonlyArray<CronScheduleRuleDto>;
   readonly upsert: (input: {
@@ -85,6 +135,10 @@ export interface CronScheduleStore {
     readonly prompt: string;
     readonly enabled?: boolean;
   }) => CronScheduleRuleDto;
+  readonly markRan: (
+    id: string,
+    ranAtIso: string,
+  ) => CronScheduleRuleDto | null;
   readonly remove: (id: string) => ReadonlyArray<CronScheduleRuleDto>;
   readonly dueAt: (now: Date) => ReadonlyArray<CronScheduleRuleDto>;
 }
@@ -133,6 +187,14 @@ export const makeCronScheduleStore = (
       };
       persist([...existing.filter((s) => s.id !== id), nextRule]);
       return nextRule;
+    },
+    markRan: (id, ranAtIso) => {
+      const existing = readAll();
+      const target = existing.find((s) => s.id === id);
+      if (target === undefined) return null;
+      const updated: CronScheduleRuleDto = { ...target, lastRunAt: ranAtIso };
+      persist(existing.map((s) => (s.id === id ? updated : s)));
+      return updated;
     },
     remove: (id) => {
       const next = readAll().filter((s) => s.id !== id);

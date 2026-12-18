@@ -24,6 +24,7 @@ export interface BuildSemanticCpuLayersInput {
   readonly executableInvocation: Layer.Layer<never, unknown, never>;
   readonly toolCatalog: Layer.Layer<never, unknown, never>;
   readonly blobStore: Layer.Layer<never, unknown, never>;
+  readonly skills?: Layer.Layer<never, unknown, never>;
   readonly finOpsBudgetRead: Layer.Layer<never, unknown, never>;
   readonly infra: Layer.Layer<never, unknown, never>;
   readonly repos: Layer.Layer<never, unknown, never>;
@@ -63,6 +64,8 @@ export const buildSemanticCpuRuntimeLayers = (
       input.executableInvocation as never,
       input.toolCatalog as never,
       input.blobStore as never,
+      input.finOpsBudgetRead as never,
+      ...(input.skills !== undefined ? [input.skills as never] : []),
       input.infra as never,
       input.repos as never,
       roleModelResolver,

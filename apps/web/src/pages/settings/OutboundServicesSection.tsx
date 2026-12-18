@@ -6,7 +6,11 @@ import type {
   HostWebsearchSnapshot,
   WebsearchProviderId,
 } from "../../api/hostConfig.js";
-import { mutateHostWebsearchConfig } from "../../api/hostConfig.js";
+import {
+  deleteHostGitCredential,
+  mutateHostWebsearchConfig,
+  upsertHostGitCredential,
+} from "../../api/hostConfig.js";
 import { Badge } from "../../components/Badge.js";
 import { Icon } from "../../components/Icon.js";
 import { MonoText } from "../../components/MonoText.js";
@@ -37,12 +41,14 @@ const isValidHttpsEndpoint = (raw: string): boolean => {
 };
 
 export function OutboundServicesSection({
+  projectId,
   models,
   websearch,
   externalServices,
   requestOptions,
   onMutated,
 }: {
+  readonly projectId?: string | undefined;
   readonly models: HostModelsSnapshot | undefined;
   readonly websearch: HostWebsearchSnapshot | undefined;
   readonly externalServices: HostExternalServicesSnapshot | undefined;
@@ -58,6 +64,12 @@ export function OutboundServicesSection({
   const [busy, setBusy] = useState(false);
   const [banner, setBanner] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [gitHost, setGitHost] = useState("");
+  const [gitUsername, setGitUsername] = useState("");
+  const [gitToken, setGitToken] = useState("");
+  const [gitBusy, setGitBusy] = useState(false);
+  const [gitError, setGitError] = useState<string | null>(null);
+  const [gitNotice, setGitNotice] = useState<string | null>(null);
 
   useEffect(() => {
     if (websearch?.ok === true && websearch.provider !== null) {
@@ -331,6 +343,13 @@ export function OutboundServicesSection({
               </Button>
             </div>
           </form>
+        ) : error !== null ? (
+          <p
+            role="alert"
+            className="m-0 rounded-sm border border-solid border-destructive bg-surface-subtle p-ui-2 text-small text-destructive"
+          >
+            {error}
+          </p>
         ) : null}
       </div>
 
@@ -467,6 +486,160 @@ export function OutboundServicesSection({
               </tbody>
             </table>
           </div>
+
+          {projectId ? (
+            <div className="mt-4 flex flex-col gap-2.5 border-t border-border/60 pt-3">
+              <span className="font-sans text-caption font-semibold text-foreground">
+                {t("settings.ext.gitCredentials.title")}
+              </span>
+              {gitError !== null ? (
+                <p
+                  role="alert"
+                  className="m-0 rounded border border-destructive/40 bg-destructive/10 px-2.5 py-1.5 text-caption text-destructive"
+                >
+                  {gitError}
+                </p>
+              ) : null}
+              {gitNotice !== null ? (
+                <p
+                  role="status"
+                  className="m-0 rounded border border-border bg-secondary/40 px-2.5 py-1.5 text-caption text-foreground"
+                >
+                  {gitNotice}
+                </p>
+              ) : null}
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-4">
+                <Input
+                  aria-label={t("settings.ext.gitCredentials.hostLabel")}
+                  placeholder="github.com"
+                  value={gitHost}
+                  disabled={gitBusy}
+                  onChange={(e) => setGitHost(e.target.value)}
+                />
+                <Input
+                  aria-label={t(
+                    "settings.ext.gitCredentials.usernamePlaceholder",
+                  )}
+                  placeholder={t(
+                    "settings.ext.gitCredentials.usernamePlaceholder",
+                  )}
+                  value={gitUsername}
+                  disabled={gitBusy}
+                  onChange={(e) => setGitUsername(e.target.value)}
+                />
+                <Input
+                  type="password"
+                  autoComplete="off"
+                  aria-label={t("settings.ext.gitCredentials.tokenPlaceholder")}
+                  placeholder={t(
+                    "settings.ext.gitCredentials.tokenPlaceholder",
+                  )}
+                  value={gitToken}
+                  disabled={gitBusy}
+                  onChange={(e) => setGitToken(e.target.value)}
+                />
+                <Button
+                  type="button"
+                  variant="secondary"
+                  loading={gitBusy}
+                  disabled={
+                    gitHost.trim().length === 0 || gitToken.trim().length === 0
+                  }
+                  onClick={() => {
+                    void (async () => {
+                      setGitBusy(true);
+                      setGitError(null);
+                      setGitNotice(null);
+                      const outcome = await upsertHostGitCredential(
+                        {
+                          projectId,
+                          host: gitHost.trim(),
+                          ...(gitUsername.trim().length > 0
+                            ? { username: gitUsername.trim() }
+                            : {}),
+                          token: gitToken.trim(),
+                        },
+                        requestOptions,
+                      );
+                      setGitBusy(false);
+                      if (!outcome.ok) {
+                        setGitError(
+                          t("settings.ext.gitCredentials.saveFailed", {
+                            code: outcome.code,
+                          }),
+                        );
+                        return;
+                      }
+                      setGitHost("");
+                      setGitUsername("");
+                      setGitToken("");
+                      setGitNotice(
+                        t("settings.ext.gitCredentials.savedNotice"),
+                      );
+                      onMutated();
+                    })();
+                  }}
+                >
+                  {t("settings.ext.gitCredentials.saveAction")}
+                </Button>
+              </div>
+              {(externalServices?.gitCredentials ?? []).length > 0 ? (
+                <ul className="m-0 flex list-none flex-col gap-1 p-0">
+                  {(externalServices?.gitCredentials ?? []).map((cred) => (
+                    <li
+                      key={`${cred.projectId}:${cred.host}`}
+                      className="flex items-center justify-between gap-2 rounded border border-border/60 bg-background/60 px-2.5 py-1.5 text-caption"
+                    >
+                      <div className="flex items-center gap-2">
+                        <MonoText>{cred.host}</MonoText>
+                        {cred.username ? (
+                          <span className="text-muted-foreground">
+                            ({cred.username})
+                          </span>
+                        ) : null}
+                      </div>
+                      <Button
+                        type="button"
+                        variant="quiet"
+                        disabled={gitBusy}
+                        onClick={() => {
+                          void (async () => {
+                            setGitBusy(true);
+                            setGitError(null);
+                            setGitNotice(null);
+                            const outcome = await deleteHostGitCredential(
+                              {
+                                projectId: cred.projectId || projectId,
+                                host: cred.host,
+                              },
+                              requestOptions,
+                            );
+                            setGitBusy(false);
+                            if (!outcome.ok) {
+                              setGitError(
+                                t("settings.ext.gitCredentials.deleteFailed", {
+                                  code: outcome.code,
+                                }),
+                              );
+                              return;
+                            }
+                            setGitNotice(
+                              t("settings.ext.gitCredentials.deletedNotice", {
+                                host: cred.host,
+                              }),
+                            );
+                            onMutated();
+                          })();
+                        }}
+                      >
+                        {t("settings.ext.common.remove")}
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+            </div>
+          ) : null}
         </div>
       </details>
     </div>

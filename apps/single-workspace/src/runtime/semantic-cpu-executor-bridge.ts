@@ -12,7 +12,6 @@ import { newUuid7 } from "@arbor/application";
 import {
   ContextEpochNumber,
   type Execution,
-  type ExecutorDispatchMode,
   ProviderTurnId,
   parse,
   responsibilityBound,
@@ -26,6 +25,7 @@ import {
   CpuBlobPinStore,
   EnvironmentRevisionStore,
   ExecutableApprovalStore,
+  FinOpsBudgetReadPort,
   IdGenerator,
   ModelCapabilityPort,
   type ModelFacingToolDefinition,
@@ -33,6 +33,7 @@ import {
   ProjectRepository,
   ProviderRuntime,
   type SecretRef,
+  SkillRegistry,
   sha256Hex,
   ToolCatalogPort,
   ToolInvocationStore,
@@ -54,6 +55,10 @@ import {
   SemanticCpuRoleModelResolver,
   type SemanticCpuRoleModelTarget,
 } from "./semantic-cpu-bridge-port.js";
+import {
+  buildWarmExecutorSystemInstructions,
+  makeWarmExecutorBudgetChecker,
+} from "./semantic-cpu-executor-context.js";
 import { makeInnerToolIndexAllocator } from "./semantic-cpu-helpers.js";
 
 export {
@@ -96,37 +101,6 @@ const summarizeApprovalRequest = (
   return `${toolName}(${argumentsJson.slice(0, 120)})`;
 };
 
-const buildExecutorSystemPrompt = (mode: ExecutorDispatchMode): string => {
-  if (mode === "PureExtract") {
-    return [
-      "You are Arbor Semantic Executor (PureExtract mode).",
-      "No tools are available. Extract and return strictly valid structured output matching the requested goal and JSON schema.",
-    ].join("\n");
-  }
-  if (mode === "ParallelReadOnly") {
-    return [
-      "You are Arbor Semantic Executor (ParallelReadOnly mode).",
-      "Perform focused read-only investigation using admitted inspection tools; never attempt edits or shell execution.",
-      "Execution discipline:",
-      "- Batch independent read/glob/grep/list calls in parallel in the same turn instead of one tiny lookup per turn.",
-      "- Omit narration prose while calling tools; emit tool calls directly.",
-      "- If a tool returns a BlobRef, inspect it with `read_blob` or `transform` (`grep`/`slice`/`jq`) instead of re-reading.",
-      "- Return one compact, factual report (<= 2500 chars) citing exact paths, symbols, and line ranges.",
-    ].join("\n");
-  }
-  return [
-    "You are Arbor Semantic Executor (WarmMain mode).",
-    "Execute the Planner's self-contained semantic objective end-to-end inside this Workspace using your admitted tools (file tools, shell, transform, read_blob, assert).",
-    "Execution discipline:",
-    "- Batch independent read/search calls (`read`, `glob`, `grep`, `list`) in parallel in one turn, or combine independent read-only shell diagnostics into a single command rather than issuing one tiny check per turn.",
-    "- Prefer dedicated file tools (`read` with line ranges, `grep`, `glob`, `edit`, `multi_edit`, `patch`, `write`) over ad-hoc shell pipelines for reading and editing files.",
-    "- When any tool returns a `BlobRef`, inspect it via `read_blob` (up to 16 KiB/call) or `transform` (zero-AI `grep`/`slice`/`jq`/`diff`) instead of re-running the command.",
-    "- Keep intermediate tool-calling turns terse (omit explanatory essays; emit tool calls directly).",
-    "- Autonomously close routine recoverable bumps inside the same chunk (fix compile/type/lint errors, iterate failing tests, resolve clear merge/edit conflicts) and run targeted verification once cleanly before returning; do not abort and bounce back to Planner over routine recoverable failures, and do not re-verify unchanged state repeatedly.",
-    "- Return one compact, high-density factual handoff summary (target <= 2500 chars so it fits cleanly inline): exact files changed, root cause / key findings, verification commands with observed results, and any real unresolved blockers.",
-  ].join("\n");
-};
-
 export interface SemanticCpuExecutorBridgeConfig {
   readonly resolveSecretRef?: () => SecretRef | undefined;
   readonly isWorkspaceNetworkEnabled?: (
@@ -164,6 +138,8 @@ export const makeSemanticCpuExecutorBridgeLayer = (
       const roleResolverOpt = yield* Effect.serviceOption(
         SemanticCpuRoleModelResolver,
       );
+      const skillRegistryOpt = yield* Effect.serviceOption(SkillRegistry);
+      const finOpsBudgetOpt = yield* Effect.serviceOption(FinOpsBudgetReadPort);
 
       const resolveNetworkEnabled = (
         projectId: Execution["projectId"],
@@ -706,6 +682,20 @@ export const makeSemanticCpuExecutorBridgeLayer = (
                 };
               });
 
+            const systemInstructions =
+              yield* buildWarmExecutorSystemInstructions({
+                mode: input.mode,
+                workspaceId: execution.workspaceId,
+                ...(Option.isSome(skillRegistryOpt)
+                  ? { skillRegistry: skillRegistryOpt.value }
+                  : {}),
+              });
+            const checkBudgetAllowsContinue = makeWarmExecutorBudgetChecker({
+              execution,
+              ...(Option.isSome(finOpsBudgetOpt)
+                ? { finOpsBudget: finOpsBudgetOpt.value }
+                : {}),
+            });
             const stepOutcome = yield* runSemanticExecutorStep({
               request: {
                 mode: input.mode,
@@ -734,19 +724,14 @@ export const makeSemanticCpuExecutorBridgeLayer = (
                 maxOutputTokens: target.maxOutputTokens,
                 permissionMode: input.permissionMode,
                 networkEnabled,
-                systemInstructions: [
-                  {
-                    slotId: "semantic-executor-role",
-                    authorityRole: "A0",
-                    text: buildExecutorSystemPrompt(input.mode),
-                    trust: "CanonicalInstruction",
-                    cacheClass: "Stable",
-                  },
-                ],
+                systemInstructions,
                 availableTools,
                 promptCacheKey: `arbor:warm:${execution.workspaceId}:f${input.frontierEpoch}:w${input.warmState.warmEpoch}`,
                 ...(Option.isSome(assertionCheckerOpt)
                   ? { assertionChecker: assertionCheckerOpt.value }
+                  : {}),
+                ...(checkBudgetAllowsContinue !== undefined
+                  ? { checkBudgetAllowsContinue }
                   : {}),
                 invokeModel,
                 invokeTool,

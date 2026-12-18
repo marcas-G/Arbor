@@ -1,5 +1,6 @@
 import type { SettingsMessages } from "../../types.js";
 import { modelServicesEn } from "./modelServices.js";
+import { settingsExtEn } from "./settingsExt.js";
 
 export const settingsEn: SettingsMessages = {
   eyebrow: "Project Configuration",
@@ -98,7 +99,7 @@ export const settingsEn: SettingsMessages = {
   },
   budget: {
     title: "Budget Limits",
-    desc: "Set optional per-work and daily USD or token caps.",
+    desc: "Set optional per-work and daily USD or token caps and warning threshold.",
     configureAction: "Configure",
     collapseAction: "Collapse",
     perWorkUsdLabel: "Per-work cap (USD)",
@@ -138,7 +139,7 @@ export const settingsEn: SettingsMessages = {
     mcpRemovedNotice: 'MCP server "{id}" removed.',
     pluginsHeading: "Plugin Bundles ({count})",
     pluginsEmptyHint:
-      "Place arbor-plugin.json in .arbor/plugins/ or ~/.arbor/plugins/ for auto-discovery.",
+      "Place arbor-plugin.json in .arbor/plugins/, ~/.arbor/plugins/, or ~/.config/arbor/plugins/ for auto-discovery.",
     pluginMetaLine:
       "Skills {skills} · Agents {agents} · Hooks {hooks} · MCP {mcp}",
     hooksHeading: "Lifecycle Hooks ({count})",
@@ -187,4 +188,5 @@ export const settingsEn: SettingsMessages = {
     },
   },
   modelServices: modelServicesEn,
+  ext: settingsExtEn,
 };

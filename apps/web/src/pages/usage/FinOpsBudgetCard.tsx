@@ -1,7 +1,7 @@
 import { useEffect, useId, useState } from "react";
 import {
   fetchFinOpsBudgetSettings,
-  saveFinOpsBudgetSettings,
+  saveFinOpsBudgetSettingsResult,
 } from "../../api/workspaceFilesFinops.js";
 import { Button } from "../../components/Button.js";
 import { Input } from "../../components/ui/input.js";
@@ -9,22 +9,27 @@ import { useI18n } from "../../i18n/I18nProvider.js";
 
 export function FinOpsBudgetCard({
   token,
+  defaultExpanded = false,
 }: {
   readonly token?: string | null;
+  readonly defaultExpanded?: boolean;
 }) {
   const { t } = useI18n();
   const workCostId = useId();
   const dailyCostId = useId();
   const workTokensId = useId();
-  const [expanded, setExpanded] = useState(false);
+  const warningPctId = useId();
+  const [expanded, setExpanded] = useState(defaultExpanded);
   const [maxWorkCostUsd, setMaxWorkCostUsd] = useState("");
   const [maxDailyCostUsd, setMaxDailyCostUsd] = useState("");
   const [maxWorkTokens, setMaxWorkTokens] = useState("");
+  const [warningPercent, setWarningPercent] = useState("80");
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!expanded) return;
+    if (!expanded || !token) return;
     const controller = new AbortController();
     void fetchFinOpsBudgetSettings(token, controller.signal)
       .then((dto) => {
@@ -38,6 +43,7 @@ export function FinOpsBudgetCard({
         setMaxWorkTokens(
           dto.maxWorkTokens !== null ? String(dto.maxWorkTokens) : "",
         );
+        setWarningPercent(String(Math.round((dto.warningRatio ?? 0.8) * 100)));
       })
       .catch(() => undefined);
     return () => controller.abort();
@@ -45,6 +51,7 @@ export function FinOpsBudgetCard({
 
   const parseCapInput = (
     raw: string,
+    requireInteger = false,
   ):
     | { readonly valid: true; readonly value: number | null }
     | { readonly valid: false } => {
@@ -56,39 +63,43 @@ export function FinOpsBudgetCard({
     if (!Number.isFinite(num) || num <= 0) {
       return { valid: false };
     }
+    if (requireInteger && !Number.isInteger(num)) {
+      return { valid: false };
+    }
     return { valid: true, value: num };
   };
 
   const handleSave = async (): Promise<void> => {
+    setFeedback(null);
+    setErrorMsg(null);
     const workCost = parseCapInput(maxWorkCostUsd);
     const dailyCost = parseCapInput(maxDailyCostUsd);
-    const workTokens = parseCapInput(maxWorkTokens);
+    const workTokens = parseCapInput(maxWorkTokens, true);
+    const warnNum = Number(warningPercent.trim());
     if (!workCost.valid || !dailyCost.valid || !workTokens.valid) {
-      setFeedback(t("settings.budget.invalidPositiveNotice"));
+      setErrorMsg(t("settings.budget.invalidPositiveNotice"));
+      return;
+    }
+    if (!Number.isFinite(warnNum) || warnNum < 10 || warnNum > 100) {
+      setErrorMsg(t("settings.ext.budget.invalidWarningThreshold"));
       return;
     }
     setSaving(true);
-    setFeedback(null);
-    try {
-      const saved = await saveFinOpsBudgetSettings(
-        {
-          maxWorkCostUsd: workCost.value,
-          maxDailyCostUsd: dailyCost.value,
-          maxWorkTokens: workTokens.value,
-          warningRatio: 0.8,
-        },
-        token,
-      );
-      setFeedback(
-        saved !== null
-          ? t("settings.budget.savedNotice")
-          : t("settings.budget.saveFailedNotice"),
-      );
-    } catch {
-      setFeedback(t("settings.budget.saveFailedNotice"));
-    } finally {
-      setSaving(false);
+    const res = await saveFinOpsBudgetSettingsResult(
+      {
+        maxWorkCostUsd: workCost.value,
+        maxDailyCostUsd: dailyCost.value,
+        maxWorkTokens: workTokens.value,
+        warningRatio: Math.round(warnNum) / 100,
+      },
+      token,
+    );
+    setSaving(false);
+    if (!res.ok) {
+      setErrorMsg(res.error);
+      return;
     }
+    setFeedback(t("settings.budget.savedNotice"));
   };
 
   return (
@@ -115,7 +126,15 @@ export function FinOpsBudgetCard({
       </div>
       {expanded ? (
         <div className="mt-4 border-t border-solid border-border/55 pt-4">
-          <div className="grid grid-cols-1 gap-3 text-caption md:grid-cols-3">
+          {errorMsg !== null ? (
+            <div
+              role="alert"
+              className="mb-3 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-caption text-destructive"
+            >
+              {errorMsg}
+            </div>
+          ) : null}
+          <div className="grid grid-cols-1 gap-3 text-caption md:grid-cols-4">
             <label
               htmlFor={workCostId}
               className="flex flex-col gap-1 text-foreground"
@@ -127,7 +146,7 @@ export function FinOpsBudgetCard({
                 id={workCostId}
                 type="number"
                 step="0.5"
-                min="0"
+                min="0.01"
                 placeholder={t("settings.budget.unlimitedPlaceholder")}
                 value={maxWorkCostUsd}
                 onChange={(e) => setMaxWorkCostUsd(e.target.value)}
@@ -145,7 +164,7 @@ export function FinOpsBudgetCard({
                 id={dailyCostId}
                 type="number"
                 step="1"
-                min="0"
+                min="0.01"
                 placeholder={t("settings.budget.unlimitedPlaceholder")}
                 value={maxDailyCostUsd}
                 onChange={(e) => setMaxDailyCostUsd(e.target.value)}
@@ -163,10 +182,28 @@ export function FinOpsBudgetCard({
                 id={workTokensId}
                 type="number"
                 step="10000"
-                min="0"
+                min="1"
                 placeholder={t("settings.budget.unlimitedPlaceholder")}
                 value={maxWorkTokens}
                 onChange={(e) => setMaxWorkTokens(e.target.value)}
+                className="h-8 min-h-8 text-small"
+              />
+            </label>
+            <label
+              htmlFor={warningPctId}
+              className="flex flex-col gap-1 text-foreground"
+            >
+              <span className="text-caption text-muted-foreground">
+                {t("settings.ext.budget.warningThresholdLabel")}
+              </span>
+              <Input
+                id={warningPctId}
+                type="number"
+                step="5"
+                min="10"
+                max="100"
+                value={warningPercent}
+                onChange={(e) => setWarningPercent(e.target.value)}
                 className="h-8 min-h-8 text-small"
               />
             </label>
@@ -184,7 +221,7 @@ export function FinOpsBudgetCard({
                 : t("settings.budget.saveAction")}
             </Button>
             {feedback !== null ? (
-              <span role="status" className="text-muted-foreground">
+              <span role="status" className="text-primary">
                 {feedback}
               </span>
             ) : null}

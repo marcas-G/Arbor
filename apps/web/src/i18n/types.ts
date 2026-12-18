@@ -1,6 +1,7 @@
 import type { DevtoolsOpsMessages } from "./devtoolsOpsTypes.js";
 import type { ModelServicesMessages } from "./modelServicesTypes.js";
 import type { PermissionsSelfHealMessages } from "./permissionsSelfHealTypes.js";
+import type { SettingsExtMessages } from "./settingsExtTypes.js";
 import type { StudioMessages } from "./studioTypes.js";
 import type { ViewsMessages } from "./viewsTypes.js";
 
@@ -674,6 +675,7 @@ export interface SettingsMessages {
     };
   };
   readonly modelServices: ModelServicesMessages;
+  readonly ext: SettingsExtMessages;
 }
 
 export interface Messages {

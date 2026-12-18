@@ -160,6 +160,11 @@ export class McpClientSession {
       signal,
     );
     this.initialized = true;
+    if (this.transport.notify !== undefined) {
+      await this.transport
+        .notify({ jsonrpc: "2.0", method: "notifications/initialized" }, signal)
+        .catch(() => undefined);
+    }
     return result ?? {};
   }
 
