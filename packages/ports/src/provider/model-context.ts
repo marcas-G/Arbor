@@ -31,6 +31,7 @@ export interface ModelCapabilityPortService {
     readonly binding: AgentBinding;
     readonly cognitiveMode: string;
     readonly requiredCapabilities: ReadonlyArray<string>;
+    readonly modelRef?: string | undefined;
   }) => Effect.Effect<ModelCapability, ModelCapabilityError>;
 }
 

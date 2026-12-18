@@ -360,7 +360,7 @@ export function MemoryRoutingSchedulesPanel({
   const modelCandidates = Array.from(
     new Set([
       ...deployments.map((d) => d.model),
-      ...ollamaModels.map((m) => m.name),
+      ...ollamaModels.map((m) => `ollama/${m.name}`),
     ]),
   ).filter((m) => m.trim().length > 0);
 

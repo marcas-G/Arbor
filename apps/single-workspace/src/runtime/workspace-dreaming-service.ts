@@ -1,16 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { newUuid7 } from "@arbor/application";
 import {
-  ContextEpochNumber,
   DEFAULT_DREAMING_GUARDRAIL_POLICY,
   type DreamingGuardrailPolicy,
   type DreamingIneligibilityReason,
-  ExecutionId,
   evaluateDreamingEligibility,
   ProviderTurnId,
   parse,
   responsibilityBound,
-  SessionId,
   WorkspaceId,
 } from "@arbor/domain";
 import {
@@ -21,13 +18,11 @@ import {
   FinOpsBudgetReadPort,
   IdGenerator,
   ModelCapabilityPort,
-  type PortableModelRequestV2,
   ProviderAdmission,
   ProviderPort,
   ProviderRuntime,
   type SecretRef,
   SecretStorePort,
-  sha256Hex,
   TransactionPort,
   type WorkspaceDreamRunRecord,
   WorkspaceDreamRunStore,
@@ -37,14 +32,16 @@ import {
 } from "@arbor/ports";
 import { Context, Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/unstable/sql/SqlClient";
-import { collectProviderPortWithAdmission } from "./provider-port-admission.js";
-import { SemanticCpuRoleModelResolver } from "./semantic-cpu-bridge-port.js";
+import {
+  SemanticCpuRoleModelResolver,
+  type SemanticCpuRoleModelTarget,
+} from "./semantic-cpu-bridge-port.js";
 import {
   applyDreamingTopicUpdates,
   buildDreamingModelRequest,
   DREAMING_STALE_RUN_TIMEOUT_MS,
-  DREAMING_TURN_TIMEOUT_MS,
   formatDreamError,
+  invokeDreamingModelTurn,
   parseDreamingPlan,
 } from "./workspace-dreaming-helpers.js";
 
@@ -161,171 +158,22 @@ export const makeWorkspaceDreamingServiceLayer = (
       );
       const sqlOpt = yield* Effect.serviceOption(SqlClient);
 
-      const invokeDreamingModel = (params: {
-        readonly providerTurnId: ProviderTurnId;
-        readonly workspaceId: WorkspaceId;
-        readonly dreamRunId: string;
-        readonly triggerKind: "AUTO" | "MANUAL";
-        readonly modelRef: string;
-        readonly secretRef?: SecretRef;
-        readonly request: PortableModelRequestV2;
-        readonly nowMs: number;
-      }): Effect.Effect<
-        | { readonly ok: true; readonly rawText: string }
-        | {
-            readonly ok: false;
-            readonly skippedNoAnchor?: true;
-            readonly errorDetail?: string;
-          }
-      > =>
-        Effect.gen(function* () {
-          if (Option.isSome(providerPortOpt)) {
-            const secretMaterial =
-              params.secretRef !== undefined && Option.isSome(secretStoreOpt)
-                ? yield* Effect.match(
-                    secretStoreOpt.value.resolve(params.secretRef),
-                    {
-                      onSuccess: (resolved) => resolved,
-                      onFailure: () => undefined,
-                    },
-                  )
-                : undefined;
-            const admissionTarget = config.resolveAdmissionTarget?.();
-            const controller = new AbortController();
-            let timer: ReturnType<typeof setTimeout> | undefined;
-            const collected = yield* collectProviderPortWithAdmission({
-              admission: Option.isSome(providerAdmissionOpt)
-                ? providerAdmissionOpt.value
-                : undefined,
-              deploymentKey: admissionTarget?.deploymentKey ?? params.modelRef,
-              isLocalEndpoint: admissionTarget?.isLocalEndpoint ?? false,
-              lane: "background",
-              fairKey: String(params.workspaceId),
-              cancellationSignal: controller.signal,
-              runStream: () => {
-                const startMs = Date.now();
-                const deadlineIso = new Date(
-                  startMs + DREAMING_TURN_TIMEOUT_MS,
-                ).toISOString();
-                timer = setTimeout(
-                  () => controller.abort(),
-                  DREAMING_TURN_TIMEOUT_MS,
-                );
-                return providerPortOpt.value.runTurn({
-                  request: params.request,
-                  context: {
-                    providerTurnId: params.providerTurnId,
-                    attemptNo: 0,
-                    ...(params.secretRef !== undefined
-                      ? { secretRef: params.secretRef }
-                      : {}),
-                    ...(secretMaterial !== undefined ? { secretMaterial } : {}),
-                    cancellationSignal: controller.signal,
-                    turnDeadlineAt: deadlineIso,
-                  },
-                });
-              },
-            }).pipe(
-              Effect.ensuring(
-                Effect.sync(() => {
-                  if (timer !== undefined) clearTimeout(timer);
-                }),
-              ),
-              Effect.result,
-            );
-            if (collected._tag === "Failure") {
-              return {
-                ok: false as const,
-                errorDetail: formatDreamError(collected.failure),
-              };
-            }
-            const rawText = Array.from(collected.success)
-              .filter(
-                (ev) =>
-                  ev._tag === "Canonical" && ev.event._tag === "TextDelta",
-              )
-              .map((ev) =>
-                ev._tag === "Canonical" && ev.event._tag === "TextDelta"
-                  ? ev.event.text
-                  : "",
-              )
-              .join("");
-            return { ok: true as const, rawText };
-          }
-          if (Option.isNone(providerRuntimeOpt)) {
-            return { ok: false as const, errorDetail: "Provider unavailable" };
-          }
-          const anchor = Option.isSome(sqlOpt)
-            ? yield* Effect.match(
-                sqlOpt.value.unsafe<{
-                  readonly execution_id: string;
-                  readonly session_id: string;
-                }>(
-                  "SELECT execution_id, session_id FROM executions WHERE workspace_id = ? ORDER BY admitted_at DESC LIMIT 1",
-                  [String(params.workspaceId)],
-                ),
-                {
-                  onSuccess: (rows) =>
-                    rows[0] !== undefined
-                      ? {
-                          executionId: parse(ExecutionId)(rows[0].execution_id),
-                          sessionId: parse(SessionId)(rows[0].session_id),
-                        }
-                      : undefined,
-                  onFailure: () => undefined,
-                },
-              )
-            : undefined;
-          if (anchor === undefined) {
-            return { ok: false as const, skippedNoAnchor: true as const };
-          }
-          const dreamingEpoch = parse(ContextEpochNumber)(0);
-          const turnOutcome = yield* Effect.match(
-            providerRuntimeOpt.value.runTurn({
-              providerTurnId: params.providerTurnId,
-              executionId: anchor.executionId,
-              sessionId: anchor.sessionId,
-              contextEpoch: dreamingEpoch,
-              modelRef: params.modelRef,
-              outputContractRef: params.request.outputContractRef,
-              manifestJson: JSON.stringify({
-                kind: "workspace-dreaming",
-                providerTurnId: params.providerTurnId,
-                executionId: anchor.executionId,
-                sessionId: anchor.sessionId,
-                contextEpoch: dreamingEpoch,
-                modelRef: params.modelRef,
-                outputContractRef: params.request.outputContractRef,
-                compiledRequestHash: sha256Hex(JSON.stringify(params.request)),
-                dreamRunId: params.dreamRunId,
-                workspaceId: params.workspaceId,
-                triggerKind: params.triggerKind,
-              }),
-              request: params.request,
-              admissionHint: {
-                lane: "background",
-                fairKey: String(params.workspaceId),
-              },
-              ...(params.secretRef === undefined
-                ? {}
-                : { secretRef: params.secretRef }),
-            }),
-            {
-              onSuccess: (res) => ({
-                ok: true as const,
-                rawText: res.events
-                  .filter((e) => e._tag === "TextDelta")
-                  .map((e) => e.text)
-                  .join(""),
-              }),
-              onFailure: (error) => ({
-                ok: false as const,
-                errorDetail: formatDreamError(error),
-              }),
-            },
-          );
-          return turnOutcome;
-        });
+      const invokeDreamingModel = (
+        params: Parameters<typeof invokeDreamingModelTurn>[1],
+      ) =>
+        invokeDreamingModelTurn(
+          {
+            providerPortOpt,
+            providerAdmissionOpt,
+            secretStoreOpt,
+            providerRuntimeOpt,
+            sqlOpt,
+            ...(config.resolveAdmissionTarget === undefined
+              ? {}
+              : { resolveAdmissionTarget: config.resolveAdmissionTarget }),
+          },
+          params,
+        );
 
       const getPolicy = (): DreamingGuardrailPolicy =>
         config.readPolicy?.() ?? DEFAULT_DREAMING_GUARDRAIL_POLICY;
@@ -478,24 +326,49 @@ export const makeWorkspaceDreamingServiceLayer = (
             const currentMemory = yield* longTermMemory.loadIndex(
               input.workspaceId,
             );
-            const cap = yield* capabilityOpt.value.resolve({
-              binding: responsibilityBound(input.workspaceId),
-              cognitiveMode: "execute",
-              requiredCapabilities: [],
-            });
-            const roleTarget = Option.isSome(roleResolverOpt)
+            const roleTarget: SemanticCpuRoleModelTarget = Option.isSome(
+              roleResolverOpt,
+            )
               ? yield* roleResolverOpt.value.resolveForRole(
                   "Dreaming",
                   input.workspaceId,
                 )
-              : {
-                  modelRef: cap.modelRef,
-                  contextWindowTokens: cap.contextWindow,
-                  maxOutputTokens: Math.min(cap.outputCeiling, 4096),
-                  ...(config.resolveSecretRef?.() !== undefined
-                    ? { secretRef: config.resolveSecretRef() }
-                    : {}),
-                };
+              : yield* Effect.map(
+                  capabilityOpt.value.resolve({
+                    binding: responsibilityBound(input.workspaceId),
+                    cognitiveMode: "execute",
+                    requiredCapabilities: [],
+                  }),
+                  (cap): SemanticCpuRoleModelTarget => {
+                    const fallbackSecretRef = config.resolveSecretRef?.();
+                    return {
+                      modelRef: cap.modelRef,
+                      contextWindowTokens: cap.contextWindow,
+                      maxOutputTokens: Math.min(cap.outputCeiling, 4096),
+                      ...(fallbackSecretRef !== undefined
+                        ? { secretRef: fallbackSecretRef }
+                        : {}),
+                    };
+                  },
+                );
+
+            if (roleTarget.routingError !== undefined) {
+              const finishedAt = yield* clock.now();
+              yield* tx.transact(
+                dreamRuns.finish({
+                  dreamRunId,
+                  status: "FAILED",
+                  errorDetail: roleTarget.routingError,
+                  finishedAt,
+                }),
+              );
+              runFinished = true;
+              return {
+                executed: false,
+                dreamRunId,
+                errorDetail: roleTarget.routingError,
+              };
+            }
 
             const request = buildDreamingModelRequest({
               workspaceId: input.workspaceId,
@@ -519,8 +392,30 @@ export const makeWorkspaceDreamingServiceLayer = (
               ...(roleTarget.secretRef === undefined
                 ? {}
                 : { secretRef: roleTarget.secretRef }),
+              ...(roleTarget.executionPolicyOverrides === undefined
+                ? {}
+                : {
+                    executionPolicyOverrides:
+                      roleTarget.executionPolicyOverrides,
+                  }),
+              ...(roleTarget.admissionDeploymentKey === undefined
+                ? {}
+                : {
+                    admissionDeploymentKey: roleTarget.admissionDeploymentKey,
+                  }),
+              ...(roleTarget.admissionIsLocalEndpoint === undefined
+                ? {}
+                : {
+                    admissionIsLocalEndpoint:
+                      roleTarget.admissionIsLocalEndpoint,
+                  }),
+              ...(roleTarget.providerPort === undefined
+                ? {}
+                : { providerPort: roleTarget.providerPort }),
+              ...(roleTarget.secretStore === undefined
+                ? {}
+                : { secretStore: roleTarget.secretStore }),
               request,
-              nowMs,
             });
             const finishedAt = yield* clock.now();
             if (!turnOutcome.ok) {

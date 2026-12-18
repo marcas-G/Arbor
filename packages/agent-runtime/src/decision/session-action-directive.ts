@@ -8,6 +8,7 @@ import type {
   AgentLoopStepRecord,
   ConversationCheckpointOwner,
   ConversationResponseJob,
+  ModelCapability,
   PortableInputItem,
 } from "@arbor/ports";
 import { Effect } from "effect";
@@ -19,6 +20,11 @@ import type {
   WorkspaceSessionActionDirective,
 } from "./contract.js";
 import type { ConversationDecisionContextError } from "./errors.js";
+import {
+  compactionTargetFields,
+  resolveEffectiveRoleTarget,
+  routingFailureOf,
+} from "./preparation/turn-context-helpers.js";
 
 export const partitionSessionActionCutoff = (input: {
   readonly sessionAction: WorkspaceSessionActionDirective | undefined;
@@ -139,7 +145,7 @@ export const maybeRunSessionActionCompaction = (input: {
   readonly activeSessionAction: WorkspaceSessionActionDirective | undefined;
   readonly claimedMessageId: string;
   readonly execution: Execution;
-  readonly capabilityModelRef: string;
+  readonly capability: ModelCapability;
   readonly currentBindingFingerprint: string;
   readonly turn: number;
   readonly loopStep: AgentLoopStepRecord | undefined;
@@ -195,6 +201,17 @@ export const maybeRunSessionActionCompaction = (input: {
     const responseLanguageInstruction = resolveResponseLanguageInstruction(
       input.options.loadAgentPreferences?.(),
     );
+    const compactionTarget = resolveEffectiveRoleTarget({
+      role: "Compaction",
+      baseCapability: input.capability,
+      defaultBindingFingerprint: input.currentBindingFingerprint,
+      options: input.options,
+    });
+    if (compactionTarget.routingError !== undefined) {
+      return yield* Effect.fail<ConversationDecisionContextError>(
+        routingFailureOf(compactionTarget.routingError),
+      );
+    }
     const compacted = yield* runConversationCheckpointCompaction(
       {
         execution: input.execution,
@@ -217,15 +234,8 @@ export const maybeRunSessionActionCompaction = (input: {
         ...(responseLanguageInstruction === undefined
           ? {}
           : { responseLanguageInstruction }),
-        bindingFingerprint: input.currentBindingFingerprint,
-        modelRef:
-          input.options.resolveModelForRole?.(
-            "Compaction",
-            input.capabilityModelRef,
-          ) ?? input.capabilityModelRef,
-        ...(input.options.secretRef === undefined
-          ? {}
-          : { secretRef: input.options.secretRef }),
+        bindingFingerprint: compactionTarget.bindingFingerprint,
+        ...compactionTargetFields(compactionTarget),
         fence: input.loopStepFence,
         updatedAt: yield* input.now(),
         ...(input.options.qualificationProbe === undefined

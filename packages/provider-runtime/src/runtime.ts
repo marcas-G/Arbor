@@ -66,7 +66,9 @@ export type { ProviderRuntimeConfig } from "./runtime/config.js";
 export { decodeContinuationPrefix } from "./runtime/continuation-evidence.js";
 
 export const ProviderRuntimeLive = (
-  configInput: ProviderRuntimeConfig | (() => ProviderRuntimeConfig) = {},
+  configInput:
+    | ProviderRuntimeConfig
+    | ((input: ProviderRunInput) => ProviderRuntimeConfig) = {},
 ): Layer.Layer<
   ProviderRuntime,
   never,
@@ -97,7 +99,20 @@ export const ProviderRuntimeLive = (
       ) =>
         Effect.gen(function* () {
           const config =
-            typeof configInput === "function" ? configInput() : configInput;
+            typeof configInput === "function"
+              ? configInput(input)
+              : configInput;
+          const activeProvider = config.providerPort ?? provider;
+          const activeSecretStore = config.secretStore ?? secretStore;
+          const effectiveSecretRef =
+            config.overrideSecretRef === true
+              ? config.secretRef
+              : input.secretRef;
+          const effectiveExecutionPolicyOverrides =
+            config.overrideExecutionPolicyOverrides === true
+              ? config.executionPolicyOverrides
+              : (input.executionPolicyOverrides ??
+                config.executionPolicyOverrides);
           const callExecutionRepo =
             yield* Effect.serviceOption(ExecutionRepository);
           const executionRepoOption = Option.isSome(callExecutionRepo)
@@ -114,10 +129,10 @@ export const ProviderRuntimeLive = (
             ...(config.providerDefault === undefined
               ? {}
               : { providerDefault: config.providerDefault }),
-            ...(input.executionPolicyOverrides === undefined
+            ...(effectiveExecutionPolicyOverrides === undefined
               ? {}
               : {
-                  modelDeploymentOverride: input.executionPolicyOverrides,
+                  modelDeploymentOverride: effectiveExecutionPolicyOverrides,
                 }),
           });
           let turnDeadlineAtMs =
@@ -279,8 +294,9 @@ export const ProviderRuntimeLive = (
 
             const auth = yield* resolveTurnSecretMaterial({
               input,
+              secretRefOverride: { secretRef: effectiveSecretRef },
               turnDeadlineAtMs,
-              secretStore,
+              secretStore: activeSecretStore,
               clock,
               runtimeClock,
               tx,
@@ -364,9 +380,9 @@ export const ProviderRuntimeLive = (
                       const context: ProviderExecutionContext = {
                         providerTurnId: input.providerTurnId,
                         attemptNo,
-                        ...(input.secretRef === undefined
+                        ...(effectiveSecretRef === undefined
                           ? {}
-                          : { secretRef: input.secretRef }),
+                          : { secretRef: effectiveSecretRef }),
                         ...(secretMaterial === undefined
                           ? {}
                           : { secretMaterial }),
@@ -378,7 +394,7 @@ export const ProviderRuntimeLive = (
                       };
                       const result = yield* Effect.result(
                         consumeAttempt(
-                          provider,
+                          activeProvider,
                           input,
                           context,
                           externalSignal,

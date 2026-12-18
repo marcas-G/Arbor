@@ -46,6 +46,22 @@ export interface SemanticCpuPromptContext {
   readonly pendingIrqs: ReadonlyArray<PlannerIrqTailItem>;
 }
 
+export interface ResolvedRoleModelTarget {
+  readonly modelRef: string;
+  readonly capability?: ModelCapability | undefined;
+  readonly providerRef?: string | undefined;
+  readonly protocolFamily?: string | undefined;
+  readonly secretRef?: SecretRef | undefined;
+  readonly overrideSecretRef?: boolean | undefined;
+  readonly executionPolicyOverrides?:
+    | ProviderExecutionPolicyOverrides
+    | undefined;
+  readonly overrideExecutionPolicyOverrides?: boolean | undefined;
+  readonly admissionDeploymentKey?: string | undefined;
+  readonly admissionIsLocalEndpoint?: boolean | undefined;
+  readonly routingError?: string | undefined;
+}
+
 export interface ModelDecisionOptions {
   readonly cancellationSignal?: ProviderCancellationSignal;
   readonly secretRef?: SecretRef;
@@ -83,6 +99,18 @@ export interface ModelDecisionOptions {
       | "IndependentVerifier",
     fallbackModelRef: string,
   ) => string;
+  /** Optional full multi-deployment role target resolver returning target
+   * capability, credentials, protocol, policy overrides, and admission bucket
+   * (or a fail-closed `routingError`). Takes precedence over `resolveModelForRole`. */
+  readonly resolveTargetForRole?: (
+    role:
+      | "Planning"
+      | "Execution"
+      | "Subagent"
+      | "Compaction"
+      | "IndependentVerifier",
+    fallbackModelRef: string,
+  ) => ResolvedRoleModelTarget | undefined;
   readonly loadWorkspaceSessionAction?: (
     workspaceId: Execution["workspaceId"],
   ) => WorkspaceSessionActionDirective | undefined;

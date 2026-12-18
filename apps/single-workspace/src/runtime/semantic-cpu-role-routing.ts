@@ -21,6 +21,8 @@ import {
   WorkspaceLongTermMemoryPort,
 } from "@arbor/ports";
 import { Effect, Layer, Option } from "effect";
+import type { MultiDeploymentRegistry } from "../composition/config.js";
+import { resolveConfiguredRoleBinding } from "../composition/deployment-registry.js";
 import { makeModelRoutingStore } from "../settings/model-routing.js";
 import {
   SemanticCpuRoleModelResolver,
@@ -31,6 +33,9 @@ import {
 export const makeSemanticCpuRoleModelResolverLayer = (input: {
   readonly hostConfigDir?: string;
   readonly resolveSecretRef?: () => SecretRef | undefined;
+  readonly resolveDeploymentRegistry?:
+    | (() => MultiDeploymentRegistry | undefined)
+    | undefined;
 }) =>
   Layer.effect(
     SemanticCpuRoleModelResolver,
@@ -43,30 +48,60 @@ export const makeSemanticCpuRoleModelResolverLayer = (input: {
       return SemanticCpuRoleModelResolver.of({
         resolveForRole: (role, workspaceId) =>
           Effect.gen(function* () {
+            const configuredRef = resolveConfiguredRoleBinding(
+              routingStore,
+              role,
+            );
+            const registry = input.resolveDeploymentRegistry?.();
+            if (registry !== undefined) {
+              const ollamaBaseUrl = routingStore?.read().ollamaBaseUrl;
+              const resolved = registry.resolve(configuredRef, {
+                ollamaBaseUrl,
+              });
+              if (!resolved.ok) {
+                return {
+                  modelRef: configuredRef ?? registry.defaultEntry.modelRef,
+                  contextWindowTokens:
+                    registry.defaultEntry.capability.contextWindow,
+                  maxOutputTokens: Math.min(
+                    registry.defaultEntry.capability.outputCeiling,
+                    32768,
+                  ),
+                  routingError: resolved.reason,
+                };
+              }
+              const entry = resolved.entry;
+              const effectiveModelRef = configuredRef ?? entry.modelRef;
+              return {
+                modelRef: effectiveModelRef,
+                contextWindowTokens: entry.capability.contextWindow,
+                maxOutputTokens: Math.min(
+                  entry.capability.outputCeiling,
+                  32768,
+                ),
+                ...(entry.secretRef === undefined
+                  ? {}
+                  : { secretRef: entry.secretRef }),
+                ...(entry.executionPolicyOverrides === undefined
+                  ? {}
+                  : {
+                      executionPolicyOverrides: entry.executionPolicyOverrides,
+                    }),
+                admissionDeploymentKey: entry.admissionDeploymentKey,
+                admissionIsLocalEndpoint: entry.isLocalEndpoint,
+                providerPort: entry.provider,
+                secretStore: entry.secretStore,
+              };
+            }
             const cap = yield* capability.resolve({
               binding: responsibilityBound(workspaceId),
               cognitiveMode: role === "Planner" ? "plan" : "execute",
               requiredCapabilities: [],
+              ...(configuredRef !== undefined
+                ? { modelRef: configuredRef }
+                : {}),
             });
-            let modelRef = cap.modelRef;
-            if (routingStore !== undefined) {
-              if (role === "Planner") {
-                modelRef = routingStore.resolveModelForRole(
-                  "Planner",
-                  routingStore.resolveModelForRole("Planning", cap.modelRef),
-                );
-              } else if (role === "Executor") {
-                modelRef = routingStore.resolveModelForRole(
-                  "Executor",
-                  routingStore.resolveModelForRole("Execution", cap.modelRef),
-                );
-              } else {
-                modelRef = routingStore.resolveModelForRole(
-                  "Dreaming",
-                  cap.modelRef,
-                );
-              }
-            }
+            const modelRef = configuredRef ?? cap.modelRef;
             const secretRef = input.resolveSecretRef?.();
             const target: SemanticCpuRoleModelTarget = {
               modelRef,

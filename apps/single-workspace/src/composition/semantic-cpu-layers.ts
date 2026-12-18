@@ -8,7 +8,10 @@ import {
 import { makeSemanticCpuRoleModelResolverLayer } from "../runtime/semantic-cpu-role-routing.js";
 import { makeWorkspaceDreamingServiceLayer } from "../runtime/workspace-dreaming-service.js";
 import { makeDreamingSettingsStore } from "../settings/dreaming-settings.js";
-import type { SingleWorkspaceConfig } from "./config.js";
+import type {
+  MultiDeploymentRegistry,
+  SingleWorkspaceConfig,
+} from "./config.js";
 import { memoizeLayer, provideMemo } from "./memoize-layer.js";
 
 export interface BuildSemanticCpuLayersInput {
@@ -16,6 +19,9 @@ export interface BuildSemanticCpuLayersInput {
   readonly hostConfigDir: string;
   readonly deploymentBinding: ResolvedModelBinding | undefined;
   readonly keylessLoopback: boolean | undefined;
+  readonly resolveDeploymentRegistry?:
+    | (() => MultiDeploymentRegistry | undefined)
+    | undefined;
   readonly provider: Layer.Layer<never, unknown, never>;
   readonly providerAdmission: Layer.Layer<never, unknown, never>;
   readonly providerRuntime: Layer.Layer<never, unknown, never>;
@@ -51,6 +57,9 @@ export const buildSemanticCpuRuntimeLayers = (
     makeSemanticCpuRoleModelResolverLayer({
       hostConfigDir: input.hostConfigDir,
       resolveSecretRef,
+      ...(input.resolveDeploymentRegistry !== undefined
+        ? { resolveDeploymentRegistry: input.resolveDeploymentRegistry }
+        : {}),
     }),
     input.capability as never,
   );

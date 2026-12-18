@@ -12,7 +12,12 @@ import type {
   WorkspaceId,
   WorkspacePermissionMode,
 } from "@arbor/domain";
-import type { SecretRef } from "@arbor/ports";
+import type {
+  ProviderExecutionPolicyOverrides,
+  ProviderPortService,
+  SecretRef,
+  SecretStorePortService,
+} from "@arbor/ports";
 import { Context, type Effect, Layer } from "effect";
 
 export interface WarmExecutorStateRegistry {
@@ -64,6 +69,12 @@ export interface SemanticCpuRoleModelTarget {
   readonly contextWindowTokens: number;
   readonly maxOutputTokens: number;
   readonly secretRef?: SecretRef;
+  readonly executionPolicyOverrides?: ProviderExecutionPolicyOverrides;
+  readonly admissionDeploymentKey?: string;
+  readonly admissionIsLocalEndpoint?: boolean;
+  readonly providerPort?: ProviderPortService;
+  readonly secretStore?: SecretStorePortService;
+  readonly routingError?: string;
 }
 
 export interface SemanticCpuRoleModelResolverService {
