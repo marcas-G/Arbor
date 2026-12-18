@@ -23,6 +23,7 @@ concurrency:
 
 permissions:
   contents: read
+  pull-requests: read
 
 defaults:
   run:
@@ -30,47 +31,16 @@ defaults:
 
 jobs:
   gate:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 120
-    steps:
-      - name: Checkout full history
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-
-      - name: Setup Node 24.21.0
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24.21.0
-
-      - name: Setup Arbor environment
-        uses: ./.github/actions/setup-arbor
-        with:
-          is-hosted: "true"
-          pnpm-store-dir: /home/runner/.local/share/pnpm/store
-
-      - name: Install Playwright Chromium for UI functional gate
-        run: pnpm exec playwright install --with-deps chromium
-
-      - name: Lint, typecheck, and architecture checks
-        run: |
-          pnpm lint
-          pnpm typecheck
-          pnpm architecture
-
-      - name: Governance and release-script checks
-        run: |
-          pnpm test:manifest
-          node --test scripts/release/*.test.mjs scripts/cli/*.test.mjs
-          node scripts/governance/check-design-chain.mjs
-          node scripts/governance/audit-imports.mjs
-          node scripts/governance/check-source-lines.mjs
-          NAMING_BASE="$(node -p 'JSON.parse(require("node:fs").readFileSync("scripts/governance/naming-baseline.json","utf8")).inventoryBase')"
-          node scripts/governance/check-semantic-naming.mjs --baseline "$NAMING_BASE"
-
-      - name: Full release check (unit, web, and functional suite)
-        run: pnpm check:release
+    # Reuse the parallelized full CI pipeline (build once -> static + 4-way
+    # unit shards + web + 10-way LPT functional shards + Playwright UI +
+    # health + merge-gate) instead of running `pnpm check:release` serially on
+    # a single runner (~64m -> ~8-10m wall clock).
+    uses: ./.github/workflows/ci.yml
+    with:
+      mode: full
+      runner_pool: hosted
+      collect_coverage: false
+      run_naming_full: false
 
   package:
     needs: [gate]

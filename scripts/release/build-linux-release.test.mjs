@@ -698,6 +698,8 @@ test("release workflow pins all actions to 40-char SHAs and wires SLSA provenanc
     workflow,
     /gh attestation verify arbor-\$\{version\}-linux-x64\.tar\.gz --repo marcas-G\/Arbor/u,
   );
+  assert.match(workflow, /uses:\s*\.\/\.github\/workflows\/ci\.yml/u);
+  assert.match(workflow, /mode:\s*full/u);
   assert.match(workflow, /warm_dir="\$\{warm_root\}\/deployed"/u);
 });
 
