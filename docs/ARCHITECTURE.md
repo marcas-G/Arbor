@@ -1,15 +1,16 @@
 # Architecture
 
-Updated: 2026-12-03
-Authoritative sources: `docs/design/00-problem-goals.md` v2.0, `docs/design/01-scenarios.md` v2.0, `docs/design/02-system-design.md` v2.0, `docs/design/03-detailed-implementation-design.md` v2.0, and `docs/design/implementation/domains/*`.
-This document serves as a navigational map of the current implementation and does not alter frozen design contracts. Convergence items aligning legacy remnants to `v2.0` are tracked in `docs/design/03-detailed-implementation-design.md` §9 (`CONV-01`–`CONV-06`).
+Updated: 2026-12-18
+Authoritative sources: `docs/design/00-problem-goals.md` v3.1, `docs/design/01-scenarios.md` v3.1, `docs/design/02-system-design.md` v3.1, `docs/design/03-detailed-implementation-design.md` v3.1, and `docs/design/implementation/domains/*` (verified against `docs/design/v3-baseline-manifest.json`).
+This document serves as a navigational map of the current implementation and does not alter frozen design contracts.
 
 ---
 
-## Sandbox Initialization & Independent Verification Notes
+## Semantic-CPU, Sandbox Initialization & Independent Verification Notes
 
-- **Workspace Sandbox Baseline**: On qualified Linux hosts passing exact qualification checks, Project/Workspace initialization establishes the bounded `WorkspaceWrite × Enabled` capability inside the Workspace's resource boundary (default `Ask` mode) so routine Work and daemon restarts do not re-prompt. Unqualified hosts fail closed in `Disabled` mode. This baseline is never a second human identity and does not bypass per-Execution policy binding.
-- **Independent Verification Temporary Copy**: Independent Verification uses an isolated temporary copy under `${ARBOR_DATA_DIR}/verification-runs` with read-only tools plus test `shell` only (never source-write tools). `adapters/sandbox-local/src/verification-input-copy.ts` handles descriptor-anchored input capture, source re-validation, hashing, and cleanup; `verification-command-environment.ts` binds canonical identity, full authorization provenance, read-only tool boundaries, and host qualification material under scoped lifecycle management. Safe-stop reads enforce canonical execution-bound identity checks while preserving workspace-scoped Attention, and `HumanIntervention` consumption clears stale self-verification waits on the same Work without mutating prior Verification ownership or verdicts.
+- **Dual-LLM Semantic-CPU & Dreaming Memory (`v3.0`–`v3.1`)**: Workspaces execute through a `Planner` + `WarmMain` Semantic-CPU kernel backed by durable `cpu_warm_sessions` state, content-addressed `.blobs` registers, Two-Tier Dreaming Memory consolidation (`WorkspaceDreamingService`), and structured Parent-controlled `merge_child` integration.
+- **Workspace Sandbox Baseline**: On qualified Linux hosts passing exact qualification checks (including bounded internal Linux sandbox auto-self-heal on startup), Project/Workspace initialization establishes the bounded `WorkspaceWrite × Enabled` capability inside the Workspace's resource boundary (default `Ask` mode) so routine Work and daemon restarts do not re-prompt. Unqualified hosts fail closed in `Disabled` mode. This baseline is never a second human identity and does not bypass per-Execution policy binding.
+- **Independent Verification & OS Delivery Gate**: Both Work-level Independent Verification and the OS-enforced External Independent Verifier Delivery Gate (`changeset_digest` dedup, bounded auto-rework) use an isolated temporary copy under `${ARBOR_DATA_DIR}/verification-runs` with read-only tools plus test `shell` only (never source-write tools). `adapters/sandbox-local/src/verification-input-copy.ts` handles descriptor-anchored input capture, source re-validation, hashing, and cleanup; `verification-command-environment.ts` binds canonical identity, full authorization provenance, read-only tool boundaries, and host qualification material under scoped lifecycle management. Safe-stop reads enforce canonical execution-bound identity checks while preserving workspace-scoped Attention, and `HumanIntervention` consumption clears stale self-verification waits on the same Work without mutating prior Verification ownership or verdicts.
 
 ---
 
@@ -45,7 +46,7 @@ This document serves as a navigational map of the current implementation and doe
 
 ## Local Launcher & Web UI Architecture
 
-`scripts/cli/start-user.mjs` is the user-facing background launcher. Standard `arbor` / `arbor open` invocations store the database in the OS user data directory automatically. When no database exists yet, the launcher invokes an isolated offline `schema-upgrade` subprocess (`fresh`) before starting the daemon. Project directories are selected inside the Web UI rather than inherited from the launcher's working directory. `ARBOR_DB`, `--data-dir`, `ARBOR_PROJECT_ROOT`, and `--project-root` are intended for advanced deployments, presets, or tests. Initialization reports and manifests remain alongside the database; the `v1.0.0` daemon requires exact Schema `59` (`arbor_release_lineage`). Foreground development startup (`scripts/dev/start-local.mjs` / `pnpm start`) requires a pre-initialized database.
+`scripts/cli/start-user.mjs` is the user-facing background launcher. Standard `arbor` / `arbor open` invocations store the database in the OS user data directory automatically. When no database exists yet, the launcher invokes an isolated offline `schema-upgrade` subprocess (`fresh`) before starting the daemon. Project directories are selected inside the Web UI rather than inherited from the launcher's working directory. `ARBOR_DB`, `--data-dir`, `ARBOR_PROJECT_ROOT`, and `--project-root` are intended for advanced deployments, presets, or tests. Initialization reports and manifests remain alongside the database; the `v3.1.0` daemon requires exact Schema `61` (non-destructively upgraded from the `arbor_release_lineage` `v1.0.0` Schema `59` and `v3.0.0` Schema `60` baselines). Foreground development startup (`scripts/dev/start-local.mjs` / `pnpm start`) requires a pre-initialized database.
 
 The launcher verifies source/build digests to decide whether a rebuild is needed and queries `/runtime` to verify Arbor identity, database fingerprint, build digest, and process identity (diagnostic metadata only, not business authority or readiness). On Linux, stop operations also verify `/proc` start ticks and entrypoint paths to reject reused PIDs. First-run model setup uses a dedicated host write boundary limited strictly to live connectivity verification, private credential persistence, and controlled reload (historical decision: `git:0a6b0e39:docs/decisions/2026-11-14-first-run-model-setup.md`; arbitrary config writes are rejected).
 
@@ -197,7 +198,7 @@ The `backup.json` manifest records relative paths, byte lengths, and SHA-256 dig
 - **Repository Ports**: `ProjectRepository`, `WorkspaceRepository`, `WorkRepository`, `ExecutionRepository`, `SessionRepository`, `CommandStore`, approval stores, and verification stores shared across application, runtimes, projections, and composition.
 - **`api-contracts`**: Stable product boundary between backend DTOs, `Problem` payloads, command receipts, and `@arbor/web`.
 - **`ActionCall` / `ControlTool` / `ToolInvocation`**: Identity (`callRef`, `invocationId`) and observation bindings shared across model context, runtimes, providers, and recovery replay.
-- **SQLite Schema & Migration Descriptors**: Runtime startup, offline upgrader, manifests, test database factories, and functional tests require exact schema version and descriptor hashes (`Schema 59` / `arbor_release_lineage` `v1.0.0` public baseline).
+- **SQLite Schema & Migration Descriptors**: Runtime startup, offline upgrader, manifests, test database factories, and functional tests require exact schema version and descriptor hashes (`Schema 61` in `v3.1.0`; `Schema 59` / `arbor_release_lineage` `v1.0.0` public upgrade baseline).
 
 ---
 

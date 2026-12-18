@@ -14,10 +14,10 @@ system contracts.
 
 The frozen design chain owns product and implementation semantics:
 
-- `docs/design/00-problem-goals.md` (v3.0) — purpose, goals and success criteria.
-- `docs/design/01-scenarios.md` (v3.0) — observable end-to-end scenarios.
-- `docs/design/02-system-design.md` (v3.0) — domain semantics and invariants.
-- `docs/design/03-detailed-implementation-design.md` (v3.0) and `docs/design/implementation/domains/*` — executable contracts, ports, persistence, package DAG and transport boundaries.
+- `docs/design/00-problem-goals.md` (v3.1) — purpose, goals and success criteria.
+- `docs/design/01-scenarios.md` (v3.1) — observable end-to-end scenarios.
+- `docs/design/02-system-design.md` (v3.1) — domain semantics and invariants.
+- `docs/design/03-detailed-implementation-design.md` (v3.1) and `docs/design/implementation/domains/*` — executable contracts, ports, persistence, package DAG and transport boundaries.
 
 For the current executable state and release limits, use:
 
@@ -42,8 +42,10 @@ the proposal hash, decision record and consistency review must remain auditable.
 
 These are constraints for the current Linux single-user release target:
 
-- Runtime schema is 59 (`arbor_release_lineage` `v1.0.0` public baseline). Pre-release development schemas (1–58) are historical artifacts outside public user auto-migration commitments; post-`v1.0.0` upgrades create consistent SQLite + `.blobs` backups before migration and abort non-destructively on failure.
+- Runtime schema is 61 (`v3.1.0`; `arbor_release_lineage` `v1.0.0` Schema 59 is the public upgrade baseline). Pre-release development schemas (1–58) are historical artifacts outside public user auto-migration commitments; post-`v1.0.0` upgrades (`59 → 60 → 61`) create consistent SQLite + `.blobs` backups before migration and abort non-destructively on failure.
+- Workspaces execute on the Dual-LLM Semantic-CPU kernel (`Planner` + `WarmMain`) with durable `cpu_warm_sessions` state, content-addressed `.blobs` registers, Two-Tier Dreaming Memory consolidation, and structured Parent-controlled `merge_child` integration.
 - A qualified Linux release defaults process execution to `NativeOsSupportedOnly`
+  (including bounded internal Linux sandbox auto-self-heal on startup with fail-closed blocking when qualification fails)
   and initializes each new Workspace with its bounded `WorkspaceWrite × Enabled`
   baseline and default `Ask` permission mode; `Disabled` is reserved for explicit stop/rollback or an unavailable
   qualified environment. No ordinary production composition may claim a Native
@@ -52,8 +54,8 @@ These are constraints for the current Linux single-user release target:
   persist across tasks and restarts. A Parent may allocate only within its own
   current ceiling; a user revocation remains in force until the user reverses
   it.
-- Independent verification uses the accepted temporary-copy design (`${ARBOR_DATA_DIR}/verification-runs`) with read-only tools + test `shell` only (never source-write tools). `AcceptWorkOutcome` atomically completes the `Work` in a single transaction (Human-only for Root Work, Parent-accepted with changeset scope guard for Child Work).
-- The first-run model setup surface accepts a real provider configuration,
+- Independent verification and the OS-enforced External Independent Verifier Delivery Gate (`changeset_digest` dedup, bounded auto-rework) use the accepted temporary-copy design (`${ARBOR_DATA_DIR}/verification-runs`) with read-only tools + test `shell` only (never source-write tools). `AcceptWorkOutcome` atomically completes the `Work` in a single transaction (Human-only for Root Work, Parent-accepted with changeset scope guard for Child Work).
+- The first-run model setup surface accepts a real provider configuration across the 3 supported native protocol families (`openai-responses`, `anthropic-messages`, `gemini-generate-content`; legacy `openai-chat-completions` fails closed),
   checks the connection, saves it locally and reloads into the workbench.
   Missing or failed model configuration must not start a task.
 - The Web UI uses Tailwind utilities, project-owned shadcn-style primitives

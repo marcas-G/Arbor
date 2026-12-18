@@ -30,11 +30,21 @@ function walk(directory) {
   }
   const paths = [];
   for (const entry of entries) {
-    if ([".git", "node_modules", "dist", ".test-results"].includes(entry.name))
+    if (
+      [
+        ".git",
+        "node_modules",
+        "dist",
+        ".test-results",
+        ".arbor",
+        ".dev-data",
+      ].includes(entry.name)
+    )
       continue;
     const absolute = join(directory, entry.name);
-    if (entry.isDirectory()) paths.push(...walk(absolute));
-    else if (entry.isFile())
+    if (entry.isDirectory()) {
+      for (const childPath of walk(absolute)) paths.push(childPath);
+    } else if (entry.isFile())
       paths.push(relative(root, absolute).split(sep).join("/"));
   }
   return paths;

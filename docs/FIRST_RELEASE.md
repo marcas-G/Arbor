@@ -14,7 +14,7 @@ Arbor is a local, single-user coding agent targeting Linux first. End users must
 6. Resume work cleanly across permissions, approvals, stops, provider interruptions, and daemon restarts;
 7. Upgrade Arbor across public versions while preserving projects, history, verification records, and durable attachments.
 
-`v1.0.0` is published on GitHub Releases with Linux `x64` and `arm64` bundles, CycloneDX SBOMs, `install.sh`, checksums, and SLSA provenance. Remaining clean-host E2E qualification items are tracked in [`docs/reports/RELEASE_PROGRESS.md`](reports/RELEASE_PROGRESS.md) and GitHub Issues.
+`v1.0.0` established the public release lineage and `v3.1.0` is the current official release on GitHub Releases with Linux `x64` and `arm64` bundles, CycloneDX SBOMs, `install.sh`, checksums, and SLSA provenance. Remaining clean-host E2E qualification items are tracked in [`docs/reports/RELEASE_PROGRESS.md`](reports/RELEASE_PROGRESS.md) and GitHub Issues.
 
 ## 2. Release Artifacts & Installation
 
@@ -32,11 +32,11 @@ End users must never need to configure `ARBOR_DB`, `ARBOR_PROJECT_ROOT`, `ARBOR_
 
 Without a configured real provider, the workbench exposes only model setup and diagnostics and refuses to start conversations, `Work`, or tool execution. Fake and test-echo providers are strictly excluded from production compositions and reserved for automated tests.
 
-The first-release protocol matrix covers OpenAI (`openai-responses` and `openai-chat-completions`), Anthropic (`anthropic-messages`), Google Gemini (`gemini-generate-content`), and OpenAI-compatible services (DeepSeek, Qwen, OpenRouter, self-hosted gateways). Qualified flagship combinations are recorded in `apps/single-workspace/src/qualified-models.manifest.json` and surfaced as **Verified**; protocol compatibility alone is never presented as L3 qualification proof.
+The active production protocol matrix (`v3.1.0`) covers **three native protocol families**: OpenAI Responses (`openai-responses`, including Responses-compatible endpoints), Anthropic Messages (`anthropic-messages`, including Anthropic-compatible gateways such as DeepSeek, Qwen, GLM, Kimi, MiniMax, and OpenRouter), and Google Gemini (`gemini-generate-content`); legacy `openai-chat-completions` / `openai-compatible` configs are retired and fail closed on load. Qualified flagship combinations are recorded in `apps/single-workspace/src/qualified-models.manifest.json` and surfaced as **Verified**; protocol compatibility alone is never presented as L3 qualification proof.
 
 ## 4. User Data, Blobs & Database Upgrades
 
-SQLite Schema `59` is the `v1.0.0` public format baseline (recorded in `arbor_release_lineage`). End users never need to inspect or manipulate schema numbers manually.
+SQLite Schema `59` is the `v1.0.0` public format baseline (recorded in `arbor_release_lineage`), upgraded non-destructively to Schema `60` in `v3.0.0` and Schema `61` in `v3.1.0`. End users never need to inspect or manipulate schema numbers manually.
 
 The user data directory consolidates:
 

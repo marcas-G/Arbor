@@ -1,6 +1,6 @@
 # Product Decisions & Resolved Open Questions (Archived)
 
-Updated: 2026-12-03
+Updated: 2026-12-18
 Status: **All product questions (`Q-001` through `Q-019`), `v2.0` design-chain convergence decisions (`D1`–`D8`), and Design Gaps (`R1-01`, `R1-02`) have been formally decided and closed (`0` open Design Gaps).**
 
 Canonical decision records:
@@ -34,7 +34,7 @@ Legacy Projects default to **read-only**, never silently restoring old directory
 
 ## Resolved: Q-004 Public Provider Support Matrix Granularity (2026-11-29)
 
-`v1.0.0` provides four native adapters: OpenAI Responses, OpenAI Chat Completions-compatible endpoints (DeepSeek, Qwen, OpenRouter, etc.), Anthropic Messages, and Google Gemini. Each protocol family qualifies at least one flagship model with real L3 evidence labeled **Verified**; custom or newly released models that pass live connectivity checks outside the official L3 list are clearly marked **Experimental** and permitted after explicit user confirmation. See the backend and frontend decision records §1 and §4.
+`v1.0.0` initially shipped four native adapters; starting in `v3.0` (`v3.1.0` current), Arbor consolidated production support onto **three native protocol families**: **OpenAI Responses** (`openai-responses`), **Anthropic Messages** (`anthropic-messages`, also serving Anthropic-compatible endpoints such as DeepSeek, Qwen, GLM, Kimi, MiniMax, and OpenRouter), and **Google Gemini** (`gemini-generate-content`), while legacy `openai-chat-completions` / `openai-compatible` was removed and fails closed on config load. Each protocol family qualifies at least one flagship model with real L3 evidence labeled **Verified**; custom or newly released models that pass live connectivity checks outside the official L3 list are clearly marked **Experimental** and permitted after explicit user confirmation. See the backend and frontend decision records §1 and §4 and [`docs/CURRENT_STATE.md`](CURRENT_STATE.md).
 
 ## Resolved: Q-005 Installer Auto-Update Policy (2026-11-29)
 
