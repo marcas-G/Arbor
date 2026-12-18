@@ -539,7 +539,6 @@ export function StudioSettingsModal({
                     {...(projectId ? { projectId } : {})}
                     defaultExpanded
                   />
-                  <FinOpsBudgetCard token={token} defaultExpanded />
                 </div>
               ) : effectiveSection === "maintenance" ? (
                 <div className="flex flex-col gap-ui-4">
@@ -700,6 +699,7 @@ export function StudioSettingsModal({
                   </div>
 
                   <NotificationSettingsPanel token={token} />
+                  <FinOpsBudgetCard token={token} />
 
                   {projectId !== null && token !== null ? (
                     <CurrentProjectBlock
