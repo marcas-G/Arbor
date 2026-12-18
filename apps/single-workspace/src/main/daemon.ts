@@ -395,20 +395,7 @@ export const runProductionDaemon = (
         "web-transport.bind.after",
       );
       yield* Effect.addFinalizer(() => Effect.promise(handle.close));
-      const hostConfigDirForRunners = dirname(settingsConfigPath);
       const dataDirForWebhooks = dirname(databaseFile);
-      const cronRunner = startCronScheduleRunner({
-        hostConfigDir: hostConfigDirForRunners,
-        sql,
-        http: boundary.http,
-        principal: String(principal),
-        onDispatched: async () => {
-          await Effect.runPromise(
-            Effect.provide(deployment.daemon.pollConsumers, daemonContext),
-          ).catch(() => undefined);
-          await handle.pollNow().catch(() => undefined);
-        },
-      });
       const webhookDispatcher = startNotificationWebhookDispatcher({
         dataDir: dataDirForWebhooks,
         sql,
@@ -416,11 +403,67 @@ export const runProductionDaemon = (
       });
       yield* Effect.addFinalizer(() =>
         Effect.sync(() => {
-          cronRunner.stop();
           webhookDispatcher.stop();
         }),
       );
     }
+    const skipHostCronConfig =
+      config.databaseFile === ":memory:" &&
+      config.explicitConfigPath === undefined &&
+      config.modelSetup?.configPath === undefined;
+    const cronSettingsConfigPath =
+      config.modelSetup?.configPath ??
+      defaultArborConfigPath(config.databaseFile, config.explicitConfigPath);
+    const hostConfigDirForCron = skipHostCronConfig
+      ? undefined
+      : dirname(cronSettingsConfigPath);
+    const cronSqlOpt = yield* Effect.serviceOption(SqlClient);
+    const cronGatewayOpt = yield* Effect.serviceOption(CommandGateway);
+    const cronClockOpt = yield* Effect.serviceOption(Clock);
+    const cronDaemonContext = yield* Effect.context<ProductionDaemonServices>();
+    const isModelConfiguredForCron = (): boolean =>
+      config.modelSetup === undefined
+        ? true
+        : config.modelSetup.configured && config.modelSetup.status().configured;
+    const cronRunner =
+      hostConfigDirForCron !== undefined &&
+      Option.isSome(cronSqlOpt) &&
+      Option.isSome(cronGatewayOpt)
+        ? startCronScheduleRunner(
+            {
+              hostConfigDir: hostConfigDirForCron,
+              sql: cronSqlOpt.value,
+              gateway: cronGatewayOpt.value,
+              isModelConfigured: isModelConfiguredForCron,
+              onDispatched: async () => {
+                await Effect.runPromise(
+                  Effect.provide(
+                    deployment.daemon.pollConsumers,
+                    cronDaemonContext,
+                  ),
+                ).catch(() => undefined);
+                if (webTransportHandle !== undefined) {
+                  await webTransportHandle.pollNow().catch(() => undefined);
+                }
+              },
+            },
+            { enableTimer: config.webTransport !== undefined },
+          )
+        : undefined;
+    if (cronRunner !== undefined) {
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => {
+          cronRunner.stop();
+        }),
+      );
+    }
+    const cronTick = Effect.gen(function* () {
+      if (cronRunner === undefined) return;
+      const now = Option.isSome(cronClockOpt)
+        ? new Date(yield* cronClockOpt.value.now())
+        : new Date();
+      yield* Effect.promise(() => cronRunner.tickNow(now));
+    });
     let lastBroadcastWatermark: number | undefined;
     let lastBroadcastConversationAt: string | undefined;
     let lastBroadcastProjectionSig: string | undefined;
@@ -468,21 +511,23 @@ export const runProductionDaemon = (
     return {
       deployment,
       schedulerTick,
+      cronTick,
       conversationTick: conversationTickWithRefresh,
       ...(previewLifecycle !== undefined ? { previewLifecycle } : {}),
     };
   });
 
-/** One bounded daemon cycle: start -> scheduler/loop -> consumer polls ->
+/** One bounded daemon cycle: start -> cron -> scheduler/loop -> consumer polls ->
  * recovery sweep. Used by the smoke test and `--once`. */
 export const runDaemonOnce = (config: ProductionDaemonRunConfig = {}) =>
   withRuntimeWriterPermit(
     resolveDaemonRuntimePaths(config.databaseFile).databaseFile,
     config.startupDiagnosticProbe,
     Effect.gen(function* () {
-      const { deployment, schedulerTick, conversationTick } =
+      const { deployment, schedulerTick, cronTick, conversationTick } =
         yield* runProductionDaemon(config);
       if (config.modelSetup?.configured === false) return;
+      yield* cronTick;
       yield* schedulerTick;
       yield* deployment.daemon.pollConsumers;
       yield* deployment.daemon.recoveryTick;

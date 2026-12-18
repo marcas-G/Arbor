@@ -521,7 +521,10 @@ export const handleScheduleRunNowRoute = async (
     );
     return true;
   }
-  if (config.sql === undefined || config.http === undefined) {
+  if (
+    config.sql === undefined ||
+    (config.gateway === undefined && config.http === undefined)
+  ) {
     sendProblem(
       response,
       makeProblem("schedules/runtime-unavailable", "unavailable", "retryable", {
@@ -530,19 +533,41 @@ export const handleScheduleRunNowRoute = async (
     );
     return true;
   }
+  const isModelConfigured = (): boolean =>
+    config.modelSetup === undefined
+      ? true
+      : config.modelSetup.configured && config.modelSetup.status().configured;
+  if (!isModelConfigured()) {
+    sendProblem(
+      response,
+      makeProblem(
+        "schedules/model-not-configured",
+        "validation",
+        "non-retryable",
+        {
+          detail: "Model is not configured; refusing to start scheduled task",
+        },
+      ),
+    );
+    return true;
+  }
   const outcome = await runCronScheduleNow(
     {
       hostConfigDir: hostDir,
       sql: config.sql,
-      http: config.http,
+      ...(config.gateway !== undefined ? { gateway: config.gateway } : {}),
+      ...(config.http !== undefined ? { http: config.http } : {}),
       ...(config.principal !== undefined
         ? { principal: String(config.principal) }
         : {}),
+      isModelConfigured,
       ...(config.triggerVerifySpawn !== undefined
         ? { onDispatched: config.triggerVerifySpawn }
         : {}),
     },
     rule,
+    new Date(),
+    { triggerMode: "manual" },
   );
   if (!outcome.ok) {
     sendProblem(
