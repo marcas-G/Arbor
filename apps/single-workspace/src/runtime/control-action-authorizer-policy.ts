@@ -163,10 +163,10 @@ export const intrinsicControlActions = new Set<AgentAction["_tag"]>([
 
 export type ControlApprovalMode = "Deny" | "Ask" | "AllowWithinGrant";
 
-export const controlApprovalModeOf = (
+export const explicitControlApprovalModeOf = (
   policy: WorkspacePolicy,
   stableId: string,
-): ControlApprovalMode => {
+): ControlApprovalMode | undefined => {
   const raw = (policy as Readonly<Record<string, unknown>>)
     .controlApprovalPolicy;
   if (typeof raw === "object" && raw !== null) {
@@ -175,6 +175,15 @@ export const controlApprovalModeOf = (
       return value;
     }
   }
+  return undefined;
+};
+
+export const controlApprovalModeOf = (
+  policy: WorkspacePolicy,
+  stableId: string,
+): ControlApprovalMode => {
+  const explicit = explicitControlApprovalModeOf(policy, stableId);
+  if (explicit !== undefined) return explicit;
   return stableId === "core.control.assign-work" ||
     stableId === "core.control.spawn-specialist" ||
     stableId === "core.control.merge-child"

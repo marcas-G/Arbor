@@ -370,6 +370,9 @@ export const runConversationResponseTrigger = (
       ) {
         const baselineDigest = yield* dependencies.captureBaselineDigest(job);
         if (baselineDigest !== null) {
+          // Stamp the pre-execution baseline digest in-place without consuming
+          // a lifecycle revision so admission/running/answered revision
+          // contracts (0 -> 1 -> 2) remain invariant.
           const stamped = yield* dependencies.tx.transact(
             dependencies.jobs.transition({
               messageId: job.messageId,
@@ -378,7 +381,7 @@ export const runConversationResponseTrigger = (
               next: {
                 ...job,
                 baselineChangesetDigest: baselineDigest,
-                revision: job.revision + 1,
+                revision: job.revision,
                 updatedAt: now,
               },
             }),

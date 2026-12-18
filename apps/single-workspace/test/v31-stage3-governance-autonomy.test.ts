@@ -86,7 +86,15 @@ describe("Arbor v3.1 Stage 3A — Governance & Autonomy Boundaries (V3.1-D4)", (
     const runAuthorize = async (
       mode: WorkspacePermissionMode,
       targetWorkspaceRef: string | undefined,
+      rootPolicyOverride?: Readonly<Record<string, unknown>>,
     ) => {
+      const effectiveRootWs =
+        rootPolicyOverride === undefined
+          ? rootWs
+          : {
+              ...rootWs,
+              workspacePolicy: makeWorkspacePolicy(rootPolicyOverride),
+            };
       const approvals = new Map<string, ControlApprovalRecord>();
       const deps = Layer.mergeAll(
         Layer.succeed(TransactionPort, {
@@ -99,7 +107,7 @@ describe("Arbor v3.1 Stage 3A — Governance & Autonomy Boundaries (V3.1-D4)", (
           findById: (id: WorkspaceId) =>
             Effect.succeed(
               id === ROOT_WS
-                ? Option.some(rootWs)
+                ? Option.some(effectiveRootWs)
                 : id === CHILD_WS
                   ? Option.some(childWs)
                   : Option.none(),
@@ -280,6 +288,12 @@ describe("Arbor v3.1 Stage 3A — Governance & Autonomy Boundaries (V3.1-D4)", (
     // Plan mode still denies assign_work even for direct children!
     const childPlan = await runAuthorize("Plan", "wref_child_1");
     expect(childPlan.outcome._tag).toBe("Denied");
+
+    // Explicit controlApprovalPolicy override ("Ask") must still gate direct-child assign_work!
+    const childExplicitAsk = await runAuthorize("Ask", "wref_child_1", {
+      controlApprovalPolicy: { "core.control.assign-work": "Ask" },
+    });
+    expect(childExplicitAsk.outcome._tag).toBe("ApprovalRequired");
   });
 
   it("enforces strict Human gate on L0 -> L1 propose_workspace even when L0 is in Bypass mode", async () => {
