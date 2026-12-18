@@ -1,6 +1,6 @@
 {
   "name": "arbor",
-  "version": "3.1.0",
+  "version": "3.2.0",
   "description": "Linux-first, single-user coding agent organized around long-lived Workspaces, Work items, sandboxed execution, and independent verification.",
   "license": "MIT",
   "private": true,

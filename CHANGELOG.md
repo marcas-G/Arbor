@@ -6,6 +6,29 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [3.2.0] - 2026-12-19
+
+> Official Linux public release (`v3.2.0`) delivering a full backend and Web UI overhaul of Arbor's Settings & Extension System (MCP, Skills, Lifecycle Hooks, Plugins, Project Memory, Role Model Routing, Cron Schedules, FinOps Budgets, Notification Webhooks, Trusted Directories, and Maintenance), scheduled online auto-backups, global Attention/Inbox resolution closure, and parallelized Release CI (retaining SQLite Schema `61`).
+
+### Added
+
+- **Full Settings & Extension System Overhaul (`#340`)**:
+  - **MCP Servers**: Streamable HTTP, SSE, and Stdio server management with SSRF protection, live connectivity test & tool discovery (`POST /api/v1/settings/mcp/:id/test`), JSON bulk import, header/env editing, and live hot-reload registration into the Semantic-CPU tool registry.
+  - **Skills System**: Full global and workspace `SKILL.md` CRUD (`/api/v1/settings/skills`), automatic Planner/WarmMain skill catalog summary injection, and in-conversation `/skill-id` invocation.
+  - **Lifecycle Hooks & Plugins**: Real execution wiring for `PreToolUse`, `PostToolUse`, and `UserPromptSubmit` hooks plus plugin bundle discovery, persistent enable/disable state, and reload (`/api/v1/settings/hooks`, `/api/v1/settings/plugins`).
+  - **Memory, Role Routing, Schedules, FinOps & Notifications**: Runtime injection of saved `.arbor/MEMORY.md` into model instructions, `.claude`/`.cursor`/`.codex` rule migration, per-role model routing, daemon-managed Cron schedule execution with on-demand trigger (`POST /api/v1/settings/schedules/:id/run`), WarmMain FinOps budget enforcement, outbound notification webhook dispatching, manual version check (`POST /api/v1/maintenance/version-check`), and full `StudioSettingsModal` ↔ `SettingsPage` 5-tab parity.
+- **Scheduled Online Auto-Backups (`#339`, `#86`)**: Automated background online SQLite + `.blobs` backup scheduling with retention pruning alongside manual backup, verify, and restore controls.
+
+### Changed
+
+- **Parallelized Release CI Gate (`#341`)**: Replaced the serial single-runner `pnpm check:release` job in `.github/workflows/release.yml` with reusable full-mode `.github/workflows/ci.yml` shards, cutting release validation wall-clock time from ~64m to ~10m.
+- **v3.1 Convergence & Evaluation Harness (`#338`)**: Retired dead `V2RunStore` and superseded tests, aligned SSOT documentation, and checked in the SWE-bench Pro V2 evaluation harness.
+
+### Fixed
+
+- **Global Inbox, Attention, Queue & Work Closure (`#337`)**: Closed every Attention category across Inbox, Queue, and Work surfaces with clear, directly actionable resolution flows and backend authority alignment.
+- **Functional Takeover Reliability (`#339`)**: Hardened SQLite timeout handling and failure evidence capture in functional takeover suites.
+
 ## [3.1.0] - 2026-12-18
 
 > Official Linux public release (`v3.1.0`) introducing the Dual-LLM Semantic-CPU Kernel, Two-Tier Dreaming Memory, Long-Horizon Autonomy, External Independent Verifier Delivery Gate, and SQLite Schema `61` (automatic non-destructive upgrade from `v1.0.0` Schema `59`).
@@ -56,7 +79,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Initial GitHub Release (`v0.1.0`, source-only tag; no downloadable binary artifacts).
 
-[Unreleased]: https://github.com/marcas-G/Arbor/compare/v3.1.0...HEAD
+[Unreleased]: https://github.com/marcas-G/Arbor/compare/v3.2.0...HEAD
+[3.2.0]: https://github.com/marcas-G/Arbor/compare/v3.1.0...v3.2.0
 [3.1.0]: https://github.com/marcas-G/Arbor/compare/v1.0.0...v3.1.0
 [1.0.0]: https://github.com/marcas-G/Arbor/releases/tag/v1.0.0
 [0.1.0]: https://github.com/marcas-G/Arbor/releases/tag/v0.1.0

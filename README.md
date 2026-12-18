@@ -94,14 +94,14 @@ Permission grants persist across tasks and restarts, and a child workspace can n
 
 ### Install the Linux Release *(Recommended)*
 
-**Prerequisites:** **Linux** (`x64` or `arm64`) with **`bwrap`** (Bubblewrap). Prebuilt [GitHub Releases](https://github.com/marcas-G/Arbor/releases/latest) (`v3.1.0`) bundle their own Node.js runtime and verify SHA-256 checksums automatically.
+**Prerequisites:** **Linux** (`x64` or `arm64`) with **`bwrap`** (Bubblewrap). Prebuilt [GitHub Releases](https://github.com/marcas-G/Arbor/releases/latest) (`v3.2.0`) bundle their own Node.js runtime and verify SHA-256 checksums automatically.
 
 ```bash
 curl -fsSL https://github.com/marcas-G/Arbor/releases/latest/download/install.sh | bash
 arbor open
 ```
 
-Prefer manual verification? Download `arbor-3.1.0-linux-x64.tar.gz` or `arbor-3.1.0-linux-arm64.tar.gz` together with `SHA256SUMS` from the [latest release](https://github.com/marcas-G/Arbor/releases/latest), then pass `--archive` to `install.sh`.
+Prefer manual verification? Download `arbor-3.2.0-linux-x64.tar.gz` or `arbor-3.2.0-linux-arm64.tar.gz` together with `SHA256SUMS` from the [latest release](https://github.com/marcas-G/Arbor/releases/latest), then pass `--archive` to `install.sh`.
 
 > [!TIP]
 > On first launch, Arbor opens a local browser setup wizard to connect a real model provider (**OpenAI**, **Anthropic**, **Google Gemini**, or any **OpenAI-compatible** endpoint such as DeepSeek, Qwen, or OpenRouter), verifies connectivity, and saves credentials privately before opening the workbench.
