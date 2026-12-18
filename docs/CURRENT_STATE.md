@@ -1,6 +1,6 @@
 # Current State (Factual Snapshot)
 
-Updated: 2026-12-18
+Updated: 2026-12-19
 
 > This document records executable implementation facts and release boundaries on `master`. Historical day-by-day verification logs and pre-`v2.0` phase archives live in Git history (tag `v0.1.0`) and Release Notes. Active defects and roadmap items are tracked in **GitHub Issues** and **GitHub Milestones** (`11` open issues across Milestones M#1–M#3); historical ID mappings are indexed in [`docs/KNOWN_PROBLEMS.md`](KNOWN_PROBLEMS.md).
 
@@ -13,7 +13,7 @@ Updated: 2026-12-18
 | Frozen Design Chain | `docs/design/00`–`03` (`v3.1`) and `docs/design/implementation/domains/01..08`, SHA-256 verified by `scripts/governance/check-design-chain.mjs` against `docs/design/v3-baseline-manifest.json` (`V3-S1`–`V3-S3`, internal Linux sandbox auto-self-heal, and `V3.1-S1`–`V3.1-S3` long-horizon autonomy, external Independent Verifier Delivery Gate & Workspace autonomy slices all landed on `master`) |
 | SQLite Schema | **Schema `61`** (`arbor_release_lineage` `v3.1.0`, upgraded non-destructively from `v1.0.0` Schema `59` and `v3.0.0` Schema `60`) |
 | Public Upgrade Commitment | Automatic migration applies to public releases from `v1.0.0` onward (creating consistent SQLite + `.blobs` pre-migration backups and aborting non-destructively on failure); pre-release development schemas `1–58` are outside public user auto-migration commitments |
-| GitHub Releases | Official Linux releases (`v3.1.0` and `v1.0.0` baseline) distributed with **11 release assets** (`x64` & `arm64` self-contained `.tar.gz` bundles + `.sha256`, CycloneDX SBOMs + `.sha256`, `install.sh`, `release-manifest.json`, `SHA256SUMS`) and SLSA provenance attestation |
+| GitHub Releases | Official Linux releases (`v3.2.0`, `v3.1.0`, and `v1.0.0` baseline) distributed with **11 release assets** (`x64` & `arm64` self-contained `.tar.gz` bundles + `.sha256`, CycloneDX SBOMs + `.sha256`, `install.sh`, `release-manifest.json`, `SHA256SUMS`) and SLSA provenance attestation |
 | Security & Issue Posture | **`0`** open CodeQL alerts, **`0`** open Dependabot alerts, **`0`** Secret Scanning alerts; **`0`** open Design Gaps; **`11`** open GitHub Issues across Milestones M#1–M#3 (`Engineering & Governance Convergence`: 2, `Runtime & Product Hardening`: 6, `Release Qualification & Packaging`: 3) |
 
 ---
@@ -31,7 +31,8 @@ Updated: 2026-12-18
 - **Independent Verification & Atomic Acceptance**: Independent verification runs in an isolated temporary copy under `${ARBOR_DATA_DIR}/verification-runs` with read-only tools and test `shell` only (never source-write tools), cleaning up the copy on completion while retaining durable evidence. `AcceptWorkOutcome` atomically completes the `Work` in a single transaction (Human-only for Root Work; Parent-accepted with changeset scope guard for Child Work).
 - **Crash Recovery & Readmission Control**: Non-cancelled terminal provider failures write to durable `WorkReadmissionGateStore`, preventing infinite re-entry on the same `Work` revision across executions. `OutcomeUnknown` is never replayed silently—it always suspends and raises an Attention item for human confirmation.
 - **Web Workbench & CLI**: Bilingual (English / Simplified Chinese), dual-theme Web workbench (React 19, TanStack Query, Tailwind CSS v4, Radix Primitives) covering project switching, Workspace tree, conversations, inline approval cards, Attention triage, Diff review, and Settings. Unified CLI supports `open`, `start`, `stop`, `doctor`, `sandbox`, `models`, `backup`, `verify-backup`, `restore`, and `upgrade`.
-- **Backup & Restore**: Offline and online consistent backups (SQLite online backup API + `.blobs` + `.project-directories` + workspace memory), SHA-256 verification, automatic retention pruning, and clean-directory restore (see [`docs/guides/BACKUP_RESTORE.md`](guides/BACKUP_RESTORE.md)).
+- **Settings & Extension System (`v3.2`)**: End-to-end backend and Web UI management for MCP servers (Streamable HTTP, SSE, Stdio, live discovery, SSRF protection), global/workspace Skills (`SKILL.md` CRUD + planner/executor catalog injection), Lifecycle Hooks (`PreToolUse`/`PostToolUse`/`UserPromptSubmit`), Plugins, Project Memory (`.arbor/MEMORY.md` runtime injection + `.claude`/`.cursor`/`.codex` import), Role Model Routing, daemon-scheduled Cron jobs, WarmMain FinOps budget enforcement, Notification Webhooks, and manual Version Checks.
+- **Backup & Restore**: Offline, online, and scheduled automatic consistent backups (SQLite online backup API + `.blobs` + `.project-directories` + workspace memory), SHA-256 verification, automatic retention pruning, and clean-directory restore (see [`docs/guides/BACKUP_RESTORE.md`](guides/BACKUP_RESTORE.md)).
 - **Continuous Execution & Anti-Stall Policy**: Work anti-stall nudges, bounded auto-continuation, unified `WorkspaceRunPolicy`, and redacted `safeDiagnostic` passthrough keep long-horizon Workspace runs moving without silent loops.
 
 ---
