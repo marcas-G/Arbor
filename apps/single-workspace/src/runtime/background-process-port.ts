@@ -176,9 +176,8 @@ export const makeWorkspaceProcessRunnerResolver = (
     };
 
     return (workspaceId: WorkspaceId): SandboxProcessRunner | undefined =>
-      sandboxRunnerFactory !== undefined
-        ? sandboxRunnerFactory(String(workspaceId))
-        : makeTrustedLocalRunner(workspaceId);
+      makeTrustedLocalRunner(workspaceId) ??
+      sandboxRunnerFactory?.(String(workspaceId));
   });
 
 /** Exposes managed workspace background processes to `background_process@1` via

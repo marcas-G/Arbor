@@ -2,7 +2,9 @@ import { createHash, randomBytes } from "node:crypto";
 import type { PluginId, PluginVersion, ProjectId } from "@arbor/domain";
 import type {
   ProjectToolRegistryService,
+  SandboxProcessRunner,
   ToolDefinition,
+  ToolExecutionContext,
   TransactionScope,
 } from "@arbor/ports";
 import { Effect } from "effect";
@@ -14,6 +16,7 @@ import {
   type McpClientTransport,
   type McpFetch,
   type McpJsonRpcResponse,
+  McpSandboxProviderUnavailableError,
   raceWithAbort,
   readBoundedMcpResponseText,
   SAFE_MCP_SEGMENT,
@@ -159,7 +162,9 @@ export class McpClientSession {
       },
       signal,
     );
-    this.initialized = true;
+    if (this.transport.handlesHandshakePerRequest !== true) {
+      this.initialized = true;
+    }
     if (this.transport.notify !== undefined) {
       await this.transport
         .notify({ jsonrpc: "2.0", method: "notifications/initialized" }, signal)
@@ -169,7 +174,10 @@ export class McpClientSession {
   }
 
   async listTools(signal?: AbortSignal): Promise<ReadonlyArray<McpRemoteTool>> {
-    if (!this.initialized) {
+    if (
+      this.transport.handlesHandshakePerRequest !== true &&
+      !this.initialized
+    ) {
       await this.initialize(signal).catch(() => undefined);
     }
     const res = await this.rpc<{
@@ -193,7 +201,10 @@ export class McpClientSession {
       signalOrOptions !== undefined && !("aborted" in signalOrOptions)
         ? signalOrOptions.timeoutMs
         : undefined;
-    if (!this.initialized) {
+    if (
+      this.transport.handlesHandshakePerRequest !== true &&
+      !this.initialized
+    ) {
       await this.initialize(callSignal).catch(() => undefined);
     }
     const res = await this.rpc<McpToolCallResult>(
@@ -362,7 +373,12 @@ export const bindMcpServerToolsToProjectRegistry = (input: {
 export const makeMcpToolExecutor = (options: {
   readonly serverId: string;
   readonly tool: McpRemoteTool;
-  readonly session: McpClientSession;
+  readonly session?: McpClientSession;
+  readonly resolveSession?: (input: {
+    readonly context: ToolExecutionContext;
+    readonly runProcess?: SandboxProcessRunner;
+  }) => McpClientSession | undefined;
+  readonly processCapability?: "SandboxProcess";
 }): ToolExecutor => {
   const qualifiedName = sanitizeMcpQualifiedName(
     options.serverId,
@@ -371,8 +387,11 @@ export const makeMcpToolExecutor = (options: {
   return {
     name: qualifiedName,
     write: true,
+    ...(options.processCapability !== undefined
+      ? { processCapability: options.processCapability }
+      : {}),
     requiresApproval: () => true,
-    execute: ({ intent }) =>
+    execute: ({ intent, context, runProcess }) =>
       Effect.promise(async () => {
         let parsedArgs: Record<string, unknown> = {};
         try {
@@ -391,8 +410,29 @@ export const makeMcpToolExecutor = (options: {
             resultRef: null,
           };
         }
+        const activeSession =
+          options.resolveSession !== undefined
+            ? options.resolveSession({
+                context,
+                ...(runProcess !== undefined ? { runProcess } : {}),
+              })
+            : options.session;
+        if (activeSession === undefined) {
+          return {
+            settlement: {
+              _tag: "ExpectedFailure" as const,
+              code: "mcp_sandbox_unavailable",
+              summary:
+                "No authorized sandbox process runner bound for the calling workspace",
+            },
+            observation: bounded(
+              "No authorized sandbox process runner bound for the calling workspace",
+            ),
+            resultRef: null,
+          };
+        }
         try {
-          const result = await options.session.callTool(
+          const result = await activeSession.callTool(
             options.tool.name,
             parsedArgs,
           );
@@ -421,6 +461,16 @@ export const makeMcpToolExecutor = (options: {
             resultRef: null,
           };
         } catch (error) {
+          if (error instanceof McpSandboxProviderUnavailableError) {
+            return {
+              settlement: {
+                _tag: "ExpectedFailure" as const,
+              },
+              observation: bounded(error.message),
+              resultRef: null,
+              sandboxProviderUnavailable: error.outcome,
+            };
+          }
           const message =
             error instanceof Error ? error.message : String(error);
           return {

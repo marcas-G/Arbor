@@ -56,6 +56,7 @@ export interface McpBridgeRuntimeBindings {
   readonly listDefaultWorkspaceId?: () => Effect.Effect<
     WorkspaceId | undefined
   >;
+  readonly listDefaultWorkspaceRoot?: () => Effect.Effect<string | undefined>;
   readonly processRunnerForWorkspace?: (
     workspaceId: WorkspaceId,
   ) => SandboxProcessRunner | undefined;
@@ -150,13 +151,23 @@ export const makeMcpToolBridge = (
         allowLoopback: allowLoopback === true,
       }));
 
-  const loadConfiguredServers = (
-    workspaceRoot: string | undefined,
-  ): ReadonlyArray<McpServerConfigDto> => {
+  const resolveDefaultWorkspaceRoot = async (): Promise<string | undefined> => {
+    const current = bindings;
+    if (current?.listDefaultWorkspaceRoot === undefined) return undefined;
+    return Effect.runPromise(current.listDefaultWorkspaceRoot()).catch(
+      () => undefined,
+    );
+  };
+
+  const loadConfiguredServers = async (
+    explicitWorkspaceRoot: string | undefined,
+  ): Promise<ReadonlyArray<McpServerConfigDto>> => {
+    const candidateRoot =
+      explicitWorkspaceRoot ?? (await resolveDefaultWorkspaceRoot());
     const trustedWsRoot =
-      workspaceRoot !== undefined &&
-      options.isWorkspaceRootTrusted?.(workspaceRoot) === true
-        ? workspaceRoot
+      candidateRoot !== undefined &&
+      options.isWorkspaceRootTrusted?.(candidateRoot) === true
+        ? candidateRoot
         : undefined;
     const byId = new Map<string, McpServerConfigDto>();
     const plugins = discoverPluginBundles({
@@ -176,6 +187,41 @@ export const makeMcpToolBridge = (
       byId.set(srv.id, srv);
     }
     return [...byId.values()];
+  };
+
+  const buildStdioSessionForRunner = (
+    srv: McpServerConfigDto,
+    runner: SandboxProcessRunner,
+    callTimeoutMs: number,
+  ): McpClientSession | undefined => {
+    if (
+      srv.transport !== "stdio" ||
+      typeof srv.command !== "string" ||
+      srv.command.trim().length === 0
+    ) {
+      return undefined;
+    }
+    const secrets = makeMcpConfigStore(options.hostConfigDir).readSecrets(
+      srv.id,
+    );
+    const mergedEnv = {
+      ...(secrets.env ?? {}),
+      ...(srv.env ?? {}),
+    };
+    return new McpClientSession(
+      srv.id,
+      makeSandboxedStdioMcpTransport({
+        command: srv.command,
+        ...(srv.args !== undefined ? { args: srv.args } : {}),
+        ...(srv.cwd !== undefined && srv.cwd.trim().length > 0
+          ? { cwdPath: srv.cwd.trim() }
+          : {}),
+        ...(Object.keys(mergedEnv).length > 0 ? { env: mergedEnv } : {}),
+        runner,
+        timeoutMs: callTimeoutMs,
+      }),
+      { timeoutMs: callTimeoutMs },
+    );
   };
 
   const resolveRunner = async (
@@ -417,7 +463,7 @@ export const makeMcpToolBridge = (
       const controller = new AbortController();
       activeAbort = controller;
       const servers =
-        input?.servers ?? loadConfiguredServers(input?.workspaceRoot);
+        input?.servers ?? (await loadConfiguredServers(input?.workspaceRoot));
       const currentEnabledIds = new Set(
         servers.filter((srv) => srv.enabled).map((srv) => srv.id),
       );
@@ -440,7 +486,12 @@ export const makeMcpToolBridge = (
       const nextExecutors = new Map<string, ToolExecutor>();
       const nextDescriptors: McpToolDescriptorDto[] = [];
       const nextStatuses: McpServerStatusDto[] = [];
-      const fallbackRunner = await resolveRunner(input);
+      const hasEnabledStdio = servers.some(
+        (srv) => srv.enabled && srv.transport === "stdio",
+      );
+      const fallbackRunner = hasEnabledStdio
+        ? await resolveRunner(input)
+        : undefined;
 
       for (const srv of servers) {
         const checkedAt = new Date().toISOString();
@@ -494,11 +545,31 @@ export const makeMcpToolBridge = (
 
         for (const remoteTool of remoteTools) {
           const definition = mcpToolToArborDefinition(srv.id, remoteTool);
-          const executor = makeMcpToolExecutor({
-            serverId: srv.id,
-            tool: remoteTool,
-            session: built.session,
-          });
+          const executor =
+            srv.transport === "stdio"
+              ? makeMcpToolExecutor({
+                  serverId: srv.id,
+                  tool: remoteTool,
+                  processCapability: "SandboxProcess",
+                  resolveSession: ({ context, runProcess }) => {
+                    const effectiveRunner =
+                      runProcess ??
+                      bindings?.processRunnerForWorkspace?.(
+                        context.workspaceId,
+                      );
+                    if (effectiveRunner === undefined) return undefined;
+                    return buildStdioSessionForRunner(
+                      srv,
+                      effectiveRunner,
+                      timeoutMs,
+                    );
+                  },
+                })
+              : makeMcpToolExecutor({
+                  serverId: srv.id,
+                  tool: remoteTool,
+                  session: built.session,
+                });
           nextDefinitions.set(definition.name, definition);
           nextExecutors.set(executor.name, executor);
           nextDescriptors.push(toDescriptor(srv.id, remoteTool));
@@ -554,7 +625,7 @@ const listDefaultWorkspaceIdSafely = (
     sql.unsafe<{ readonly workspace_id: string }>(
       `SELECT workspace_id FROM workspaces
         WHERE parent_workspace_id IS NULL
-        ORDER BY rowid DESC
+        ORDER BY CASE WHEN lifecycle = 'Active' THEN 0 ELSE 1 END, rowid DESC
         LIMIT 1`,
     ),
     {
@@ -563,6 +634,63 @@ const listDefaultWorkspaceIdSafely = (
         rows[0]?.workspace_id !== undefined
           ? (rows[0].workspace_id as WorkspaceId)
           : undefined,
+    },
+  );
+
+const extractWorkspaceRootPath = (
+  resourceBoundaryJson: string | null | undefined,
+): string | undefined => {
+  if (typeof resourceBoundaryJson !== "string") return undefined;
+  try {
+    const parsed = JSON.parse(resourceBoundaryJson) as {
+      readonly isolationRoot?: {
+        readonly _tag?: string;
+        readonly worktreePath?: string;
+        readonly copyPath?: string;
+        readonly hostRealPath?: string;
+      };
+      readonly addresses?: ReadonlyArray<{
+        readonly _tag?: string;
+        readonly path?: string;
+      }>;
+    };
+    const iso = parsed.isolationRoot;
+    const isoPath =
+      iso?._tag === "IsolatedGitWorktree"
+        ? iso.worktreePath
+        : iso?._tag === "IsolatedSnapshotCopy"
+          ? iso.copyPath
+          : iso?._tag === "ProjectRootDirect"
+            ? iso.hostRealPath
+            : undefined;
+    if (typeof isoPath === "string" && isoPath.trim().length > 0) {
+      return isoPath;
+    }
+    const addr = parsed.addresses?.find(
+      (entry) =>
+        (entry._tag === "FileTree" || entry._tag === "GitWorktree") &&
+        typeof entry.path === "string" &&
+        entry.path.trim().length > 0,
+    );
+    return addr?.path;
+  } catch {
+    return undefined;
+  }
+};
+
+const listDefaultWorkspaceRootSafely = (
+  sql: import("effect/unstable/sql/SqlClient").SqlClient,
+): Effect.Effect<string | undefined> =>
+  Effect.match(
+    sql.unsafe<{ readonly resource_boundary: string }>(
+      `SELECT resource_boundary FROM workspaces
+        WHERE parent_workspace_id IS NULL
+        ORDER BY CASE WHEN lifecycle = 'Active' THEN 0 ELSE 1 END, rowid DESC
+        LIMIT 1`,
+    ),
+    {
+      onFailure: () => undefined,
+      onSuccess: (rows) => extractWorkspaceRootPath(rows[0]?.resource_boundary),
     },
   );
 
@@ -582,17 +710,8 @@ export const bindMcpToolBridgeEffect = (input: {
       tx,
       listProjectIds: () => listProjectIdsSafely(sql),
       listDefaultWorkspaceId: () => listDefaultWorkspaceIdSafely(sql),
+      listDefaultWorkspaceRoot: () => listDefaultWorkspaceRootSafely(sql),
       processRunnerForWorkspace: input.processRunnerForWorkspace,
     });
-    const configured = makeMcpConfigStore(input.hostConfigDir).read();
-    const pluginServers = discoverPluginBundles({
-      hostConfigDir: input.hostConfigDir,
-    }).flatMap((b) => (b.dto.enabled ? b.mcpServers : []));
-    if ([...configured, ...pluginServers].some((s) => s.enabled)) {
-      void input.bridge.syncServers().catch(() => undefined);
-    } else {
-      // Mark empty sync so stale SQLite mcp__* rows from previously removed
-      // servers are suppressed on boot without waiting for an HTTP call.
-      void input.bridge.syncServers({ servers: [] }).catch(() => undefined);
-    }
+    void input.bridge.syncServers().catch(() => undefined);
   });
