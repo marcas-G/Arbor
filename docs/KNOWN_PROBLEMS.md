@@ -19,30 +19,32 @@
 
 The full historical log is preserved in Git history (final pre-migration snapshot at `279776ea:docs/KNOWN_PROBLEMS.md`). All 22 historical `KP-*` IDs map one-to-one to permanent GitHub Issues below:
 
-| Historical ID | GitHub Issue | Status at Migration | Priority Label | Summary |
+| Historical ID | GitHub Issue | Current GitHub Status | Priority Label | Summary |
 |---|---|---|---|---|
-| `KP-000` | [#77](https://github.com/marcas-G/Arbor/issues/77) | OPEN | `priority/p0` | Missing installable official Linux release artifacts for end users |
-| `KP-001` | [#80](https://github.com/marcas-G/Arbor/issues/80) | OPEN | `priority/p0` | Missing clean-checkout bundle smoke test and release qualification gate |
-| `KP-002` | [#78](https://github.com/marcas-G/Arbor/issues/78) | OPEN | `priority/p0` | Cross-version automatic upgrade preserving user databases (filed at schema 57; public baseline is now schema 59) |
-| `KP-003` | [#79](https://github.com/marcas-G/Arbor/issues/79) | OPEN | `priority/p0` | Full command-task end-to-end delivery qualification on Linux (unqualified hosts default to `Disabled`) |
+| `KP-000` | [#77](https://github.com/marcas-G/Arbor/issues/77) | CLOSED (`completed`) | `priority/p0` | Installable official Linux release artifacts for end users (`v1.0.0`–`v3.1.0` published) |
+| `KP-001` | [#80](https://github.com/marcas-G/Arbor/issues/80) | CLOSED (`completed`) | `priority/p0` | Clean-checkout bundle smoke test and release qualification gate |
+| `KP-002` | [#78](https://github.com/marcas-G/Arbor/issues/78) | OPEN | `priority/p0` | Retained user-database cross-version automatic upgrade qualification (`v1.0.0` Schema 59 → `v3.1.0` Schema 61) |
+| `KP-003` | [#79](https://github.com/marcas-G/Arbor/issues/79) | OPEN | `priority/p0` | Full command-task & orphan-sandbox cleanup end-to-end delivery qualification on Linux |
 | `KP-004` | [#81](https://github.com/marcas-G/Arbor/issues/81) | OPEN | `priority/p2` | Transport layer lacks multi-principal remote Project visibility isolation |
-| `KP-005` | [#82](https://github.com/marcas-G/Arbor/issues/82) | OPEN | `priority/p0` | Native real-provider protocol adapters and release support matrix |
-| `KP-006` | [#83](https://github.com/marcas-G/Arbor/issues/83) | OPEN | `priority/p1` | Disposition and manifest cleanup for `tests/functional/pending/` |
-| `KP-007` | [#84](https://github.com/marcas-G/Arbor/issues/84) | OPEN | `priority/p1` | Drift between historical audit evidence and maintained status/gap markers |
+| `KP-005` | [#82](https://github.com/marcas-G/Arbor/issues/82) | CLOSED (`completed`) | `priority/p0` | Native real-provider protocol adapters (`openai-responses`, `anthropic-messages`, `gemini-generate-content`) |
+| `KP-006` | [#83](https://github.com/marcas-G/Arbor/issues/83) | CLOSED (`completed`) | `priority/p1` | Disposition ledger and manifest governance for `tests/functional/pending/` |
+| `KP-007` | [#84](https://github.com/marcas-G/Arbor/issues/84) | CLOSED (`completed`) | `priority/p1` | Historical audit evidence and maintained status/gap marker convergence |
 | `KP-008` | [#132](https://github.com/marcas-G/Arbor/issues/132) | CLOSED (`completed`) | `priority/p3` | Web single-chunk > 500 kB build warning (resolved via route-level `React.lazy` in `AppRouter.tsx`) |
 | `KP-009` | [#85](https://github.com/marcas-G/Arbor/issues/85) | OPEN | `priority/p1` | Real-provider scenario qualification journey not yet wired into a controlled CI channel |
 | `KP-010` | [#133](https://github.com/marcas-G/Arbor/issues/133) | CLOSED (`completed`) | `priority/p0` | Local HTTP/WebSocket `Host` and `Origin` validation gap (fixed in `transport/server.ts`) |
-| `KP-011` | [#86](https://github.com/marcas-G/Arbor/issues/86) | OPEN | `priority/p0` | Missing scheduled automatic backups and user-facing missing-blob recovery UI |
+| `KP-011` | [#86](https://github.com/marcas-G/Arbor/issues/86) | OPEN | `priority/p0` | Scheduled automatic backups and user-facing missing-blob recovery |
 | `KP-012` | [#134](https://github.com/marcas-G/Arbor/issues/134) | CLOSED (`completed`) | `priority/p0` | Persistent block and UI grant recovery after file-write permission denial (fixed and verified; command/verifier scope tracked in #79 / #76) |
-| `KP-013` | [#87](https://github.com/marcas-G/Arbor/issues/87) | OPEN | `priority/p0` | Tool surface missing standalone `edit`/`delete`/`move` and web-query tools |
-| `KP-014` | [#88](https://github.com/marcas-G/Arbor/issues/88) | OPEN | `priority/p0` | Network tools and external extensions missing production-grade isolated execution boundaries |
-| `KP-015` | [#89](https://github.com/marcas-G/Arbor/issues/89) | OPEN | `priority/p0` | Unified real-world acceptance for parallel Child Workspaces, networking, and stop/resume |
-| `KP-016` | [#90](https://github.com/marcas-G/Arbor/issues/90) | OPEN | `priority/p0` | Workspace default sandbox execution landed in source (filed at schema 57; current baseline schema 59), full bundle acceptance pending |
-| `KP-017` | [#76](https://github.com/marcas-G/Arbor/issues/76) | OPEN | `priority/p0` | Independent verifier command sandbox policy binding for automated command verification |
-| `KP-018` | [#75](https://github.com/marcas-G/Arbor/issues/75) | OPEN | `priority/p1` | Executable command approval form redacted `command`/`cwd` to `[redacted]` while still permitting approval |
-| `KP-019` | [#91](https://github.com/marcas-G/Arbor/issues/91) | OPEN | `priority/p1` | `provider-fake` / `provider-testecho` statically imported by production composition root |
+| `KP-013` | [#87](https://github.com/marcas-G/Arbor/issues/87) | CLOSED (`completed`) | `priority/p0` | Built-in `edit`/`delete`/`move`, `fetch`, and optional user-keyed `websearch` tools |
+| `KP-014` | [#88](https://github.com/marcas-G/Arbor/issues/88) | CLOSED (`completed`) | `priority/p0` | Network V2 isolated execution boundaries and disabled unbacked dynamic tools |
+| `KP-015` | [#89](https://github.com/marcas-G/Arbor/issues/89) | OPEN | `priority/p0` | Unified real-world acceptance for parallel Child Workspaces, `merge_child`, networking, and stop/resume |
+| `KP-016` | [#90](https://github.com/marcas-G/Arbor/issues/90) | OPEN | `priority/p0` | Full release-bundle & 3-protocol L3 real-provider acceptance matrix (`v3.1.0` Schema 61) |
+| `KP-017` | [#76](https://github.com/marcas-G/Arbor/issues/76) | OPEN | `priority/p0` | Independent verifier & approval/cancellation restart recovery release-bundle qualification |
+| `KP-018` | [#75](https://github.com/marcas-G/Arbor/issues/75) | CLOSED (`completed`) | `priority/p1` | Transparent unredacted executable command approval form context |
+| `KP-019` | [#91](https://github.com/marcas-G/Arbor/issues/91) | CLOSED (`completed`) | `priority/p1` | Strict separation of `provider-fake` / `provider-testecho` from production composition root |
 | `KP-020` | [#92](https://github.com/marcas-G/Arbor/issues/92) | OPEN | `priority/p0` | Full release-bundle journey acceptance for terminal provider-failure `Work`-revision readmission hold |
 | `KP-021` | [#135](https://github.com/marcas-G/Arbor/issues/135) | CLOSED (`completed`) | `priority/p1` | Intermittent count-assertion flake in reconcilable approval-drift functional test (fixed in PR #12 / #22) |
+
+Additional post-migration engineering convergence issues tracked directly in GitHub Milestones M#1–M#3 include [#93](https://github.com/marcas-G/Arbor/issues/93) (Effect stable release migration from `4.0.0-rc.115`) and [#95](https://github.com/marcas-G/Arbor/issues/95) (encapsulating remaining raw SQL queries in `apps/single-workspace` behind `@arbor/ports` / `@arbor/persistence-sqlite`).
 
 <!--
 Frozen historical KP ID anchors retained solely for scripts/testing/check-manifest.mjs pending-disposition cross-reference validation (KP-000..KP-021; do not append new entries):

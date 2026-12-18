@@ -32,3 +32,4 @@ arbor.config.json
 .dev-data/
 .claude/worktrees/
 .arbor/testing/
+.arbor/benchmarks/

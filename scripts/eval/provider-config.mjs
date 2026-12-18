@@ -27,9 +27,10 @@ const readTrimmedKeyFile = (filePath) => {
 /**
  * Resolve evaluation provider settings from environment variables or defaults.
  *
- * Supported protocols:
- * - "openai-chat-completions" (default: DeepSeek API, model "deepseek-chat")
- * - "openai-responses" (e.g. GPT-6.1-sol via Responses API)
+ * Supported protocols (matching V1_NATIVE_MODEL_CATALOG in v3.1.0):
+ * - "openai-responses" (default: OpenAI Responses API)
+ * - "anthropic-messages" (Anthropic Claude or Anthropic-compatible endpoints such as DeepSeek /api/deepseek/anthropic)
+ * - "gemini-generate-content" (Google Gemini API)
  *
  * Never prints or serializes raw API keys.
  */
@@ -40,24 +41,41 @@ export const resolveEvalProviderConfig = (overrides = {}) => {
     "openai-responses";
 
   if (
-    protocolFamily !== "openai-chat-completions" &&
-    protocolFamily !== "openai-responses"
+    protocolFamily !== "openai-responses" &&
+    protocolFamily !== "anthropic-messages" &&
+    protocolFamily !== "gemini-generate-content"
   ) {
     throw new Error(
-      `Unsupported ARBOR_EVAL_PROTOCOL "${protocolFamily}". Use "openai-chat-completions" or "openai-responses".`,
+      `Unsupported ARBOR_EVAL_PROTOCOL "${protocolFamily}". Use "openai-responses", "anthropic-messages", or "gemini-generate-content".`,
     );
   }
 
-  const isResponses = protocolFamily === "openai-responses";
-  const modelRef = isResponses ? "model-openai-responses" : "model-openai";
+  const modelRef =
+    protocolFamily === "openai-responses"
+      ? "model-openai-responses"
+      : protocolFamily === "anthropic-messages"
+        ? "model-anthropic"
+        : "model-gemini";
+  const defaultEndpoint =
+    protocolFamily === "anthropic-messages"
+      ? "https://api.deepseek.com/anthropic"
+      : protocolFamily === "gemini-generate-content"
+        ? "https://generativelanguage.googleapis.com"
+        : "https://api.openai.com/v1";
+  const defaultWireModel =
+    protocolFamily === "anthropic-messages"
+      ? "deepseek-chat"
+      : protocolFamily === "gemini-generate-content"
+        ? "gemini-2.5-pro"
+        : "gpt-5";
   const endpoint =
     overrides.endpoint ??
     process.env.ARBOR_EVAL_BASE_URL?.trim() ??
-    "https://api.deepseek.com/v1";
+    defaultEndpoint;
   const wireModelName =
     overrides.wireModelName ??
     process.env.ARBOR_EVAL_MODEL?.trim() ??
-    "deepseek-flash";
+    defaultWireModel;
 
   const isDeepSeek = isDeepSeekEndpoint(endpoint);
   const explicitKeyEnv = process.env.ARBOR_EVAL_API_KEY_ENV?.trim();
@@ -72,13 +90,17 @@ export const resolveEvalProviderConfig = (overrides = {}) => {
     readTrimmedKeyFile(explicitKeyFile) ??
     (isDeepSeek
       ? process.env.DEEPSEEK_API_KEY?.trim()
-      : process.env.OPENAI_API_KEY?.trim() ||
-        process.env.CPA_API_KEY?.trim()) ??
+      : protocolFamily === "anthropic-messages"
+        ? process.env.ANTHROPIC_API_KEY?.trim()
+        : protocolFamily === "gemini-generate-content"
+          ? process.env.GEMINI_API_KEY?.trim()
+          : process.env.OPENAI_API_KEY?.trim() ||
+            process.env.CPA_API_KEY?.trim()) ??
     readTrimmedKeyFile(defaultKeyFile);
 
   if (!apiKey) {
     throw new Error(
-      `Missing API key for ${protocolFamily} (${wireModelName}). Set DEEPSEEK_API_KEY / OPENAI_API_KEY or ARBOR_EVAL_API_KEY_FILE.`,
+      `Missing API key for ${protocolFamily} (${wireModelName}). Set OPENAI_API_KEY / ANTHROPIC_API_KEY / DEEPSEEK_API_KEY / GEMINI_API_KEY or ARBOR_EVAL_API_KEY_FILE.`,
     );
   }
 

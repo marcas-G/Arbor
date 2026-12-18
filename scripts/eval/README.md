@@ -1,6 +1,6 @@
 # Arbor Agent Capability Evaluation Harness
 
-Reusable real-provider evaluation scripts that drive Arbor's production `SingleWorkspace` composition (`buildSingleWorkspaceLayer`, qualified `NativeOsSupportedOnly` Linux `bwrap` sandbox, fresh schema-59 SQLite database per task) and extract durable SQLite trajectories.
+Reusable real-provider evaluation scripts that drive Arbor's production `SingleWorkspace` composition (`buildSingleWorkspaceLayer`, qualified `NativeOsSupportedOnly` Linux `bwrap` sandbox, fresh Schema-61 SQLite database per task) and extract durable SQLite trajectories.
 
 ## Prerequisites
 
@@ -17,19 +17,25 @@ Reusable real-provider evaluation scripts that drive Arbor's production `SingleW
 
 Scripts read provider settings from environment variables (never logging raw API keys):
 
-- **DeepSeek (`openai-chat-completions`, default)**:
-  ```bash
-  export ARBOR_EVAL_PROTOCOL=openai-chat-completions
-  export ARBOR_EVAL_BASE_URL=https://api.deepseek.com/v1
-  export ARBOR_EVAL_MODEL=deepseek-chat
-  export DEEPSEEK_API_KEY=... # or ~/deepseek_key.txt
-  ```
-- **GPT / OpenAI Responses (`openai-responses`)**:
+- **OpenAI Responses (`openai-responses`, default)**:
   ```bash
   export ARBOR_EVAL_PROTOCOL=openai-responses
-  export ARBOR_EVAL_BASE_URL=https://cpa.gaolei.online/v1
-  export ARBOR_EVAL_MODEL=gpt-6.1-sol
+  export ARBOR_EVAL_BASE_URL=https://api.openai.com/v1
+  export ARBOR_EVAL_MODEL=gpt-5
   export OPENAI_API_KEY=... # or ~/.config/arbor/codex-provider.key
+  ```
+- **Anthropic Messages / DeepSeek Anthropic Endpoint (`anthropic-messages`)**:
+  ```bash
+  export ARBOR_EVAL_PROTOCOL=anthropic-messages
+  export ARBOR_EVAL_BASE_URL=https://api.deepseek.com/anthropic
+  export ARBOR_EVAL_MODEL=deepseek-chat
+  export DEEPSEEK_API_KEY=... # or ANTHROPIC_API_KEY / ~/deepseek_key.txt
+  ```
+- **Google Gemini (`gemini-generate-content`)**:
+  ```bash
+  export ARBOR_EVAL_PROTOCOL=gemini-generate-content
+  export ARBOR_EVAL_MODEL=gemini-2.5-pro
+  export GEMINI_API_KEY=...
   ```
 
 ## Running Suites
