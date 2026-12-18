@@ -109,7 +109,7 @@ describe("IsolatedGitWorktree gitdir and commondir bwrap binds", () => {
     );
     execFileSync("python3", [
       "-c",
-      "import socket,sys; s=socket.socket(socket.AF_UNIX); s.bind(sys.argv[1])",
+      "import os,socket,sys; p=sys.argv[1]; os.chdir(os.path.dirname(p)); s=socket.socket(socket.AF_UNIX); s.bind(os.path.basename(p))",
       join(worktreeGitDir, "daemon.sock"),
     ]);
 
