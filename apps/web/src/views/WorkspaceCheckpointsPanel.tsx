@@ -199,7 +199,7 @@ export function WorkspaceCheckpointsPanel({
             onChange={(event) => setLabel(event.target.value)}
             placeholder={t("studio.checkpointsLabelPlaceholder")}
             disabled={disabled || creating}
-            className="h-8 text-xs"
+            className="h-8 min-w-0 flex-1 text-xs"
             onKeyDown={(event) => {
               if (event.key === "Enter" && !disabled && !creating) {
                 void handleCreate();
@@ -208,6 +208,7 @@ export function WorkspaceCheckpointsPanel({
           />
           <Button
             variant="primary"
+            className="shrink-0 whitespace-nowrap"
             disabled={disabled || creating}
             onClick={() => void handleCreate()}
           >

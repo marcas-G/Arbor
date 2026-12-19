@@ -319,10 +319,11 @@ export function WorkspaceGitPrPanel({
               onChange={(event) => setNewBranch(event.target.value)}
               placeholder={t("studio.gitBranchPlaceholder")}
               disabled={disabled || busyAction !== null}
-              className="h-8 font-mono text-xs"
+              className="h-8 min-w-0 flex-1 font-mono text-xs"
             />
             <Button
               variant="secondary"
+              className="shrink-0 whitespace-nowrap"
               disabled={
                 disabled || busyAction !== null || newBranch.trim().length === 0
               }
@@ -338,10 +339,11 @@ export function WorkspaceGitPrPanel({
               onChange={(event) => setCommitMessage(event.target.value)}
               placeholder={t("studio.gitCommitPlaceholder")}
               disabled={disabled || busyAction !== null || totalChanges === 0}
-              className="h-8 text-xs"
+              className="h-8 min-w-0 flex-1 text-xs"
             />
             <Button
               variant="primary"
+              className="shrink-0 whitespace-nowrap"
               disabled={
                 disabled ||
                 busyAction !== null ||
@@ -356,6 +358,7 @@ export function WorkspaceGitPrPanel({
             </Button>
             <Button
               variant="secondary"
+              className="shrink-0 whitespace-nowrap"
               disabled={disabled || busyAction !== null}
               onClick={() => void handlePush()}
             >
