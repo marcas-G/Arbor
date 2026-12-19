@@ -120,7 +120,6 @@ const makeIntegratedFixture = (input: {
   let job: ConversationResponseJob = input.initialJob;
   const verifications: Verification[] = [...(input.initialVerifications ?? [])];
   const submittedCommandIds: string[] = [];
-  const appendedObservations: unknown[] = [];
   const enqueuedIrqs: CpuIrqRecord[] = [];
   const rootWs = makeRootWorkspace(input.treePath);
   const tx = makeTx();
@@ -325,14 +324,8 @@ const makeIntegratedFixture = (input: {
     blobs: {
       get: () => Effect.succeed(new TextEncoder().encode("test failed")),
     },
-    sessions: {
-      appendEntry: (_sid, entry) =>
-        Effect.sync(() => {
-          appendedObservations.push(entry);
-          return {} as never;
-        }),
-    },
     cpuRuns: {
+      getWorkspaceFrontierEpoch: () => Effect.succeed(3),
       findActiveByWorkspace: () =>
         Effect.succeed([
           {
@@ -361,7 +354,6 @@ const makeIntegratedFixture = (input: {
     gateway,
     verifications,
     submittedCommandIds,
-    appendedObservations,
     enqueuedIrqs,
     getJob: () => job,
     setJob: (next: ConversationResponseJob) => {
@@ -441,8 +433,9 @@ describe("Issue #344: Delivery Gate orphan retry rebinding & Fail-Closed StartWo
     expect(heldRework.has(String(MSG_ID))).toBe(true);
     expect(fixture.getJob().state._tag).toBe("Queued");
     expect(fixture.getJob().verificationReworkCount).toBe(1);
-    expect(fixture.appendedObservations).toHaveLength(1);
     expect(fixture.enqueuedIrqs[0]?.sourceKind).toBe("VERIFIER_FAIL");
+    expect(fixture.enqueuedIrqs[0]?.executionId).toBeNull();
+    expect(fixture.enqueuedIrqs[0]?.originFrontierEpoch).toBe(3);
 
     // Step 5: After rework, a fresh Pass verification settles cleanly with Pass
     fixture.setJob({

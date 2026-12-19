@@ -17,6 +17,7 @@ import {
 import type {
   AgentLoopStepRecord,
   ExecutionDriverError,
+  PortableInputItem,
   SessionEntryRecord,
   SessionRepositoryService,
 } from "@arbor/ports";
@@ -57,7 +58,9 @@ type ConversationInput = Pick<
   | "conversationMessages"
   | "conversationCheckpointItems"
   | "conversationContextRefs"
->;
+> & {
+  readonly deliveryGateReworkItems?: ReadonlyArray<PortableInputItem>;
+};
 
 /** Project the exact Session frontier and repair only the existing,
  * provenance-bound dangling invocation case. No provider call is started. */
@@ -100,6 +103,7 @@ export const loadDecisionSessionContext = (
     conversationMessages,
     conversationCheckpointItems,
     conversationContextRefs,
+    deliveryGateReworkItems = [],
   } = phase;
   return Effect.gen(function* () {
     // A Human Conversation has its own durable history above. The primary
@@ -366,6 +370,7 @@ export const loadDecisionSessionContext = (
         role: message.role,
         text: message.text,
       })),
+      ...deliveryGateReworkItems,
       ...sessionProjection.inputItems,
     ];
     const historySourceRefs = [
@@ -374,6 +379,9 @@ export const loadDecisionSessionContext = (
           `conversation-checkpoint:${input.execution.workspaceId}:${conversationOwner?.contextEpoch ?? 0}:${index}`,
       ),
       ...conversationMessages.map((_, index) => `conversation-input:${index}`),
+      ...deliveryGateReworkItems.map(
+        (_, index) => `delivery-gate-rework:${index}`,
+      ),
       ...sessionProjection.inputItems.map(
         (_, index) =>
           sessionProjection.contextRefs[index] ??
@@ -382,7 +390,9 @@ export const loadDecisionSessionContext = (
     ];
     const compressibleHistoryIndexes: number[] = [];
     const sessionInputOffset =
-      conversationCheckpointItems.length + conversationMessages.length;
+      conversationCheckpointItems.length +
+      conversationMessages.length +
+      deliveryGateReworkItems.length;
     if (!conversationExecution) {
       const latestInputIndex = latestSessionInputIndex(
         sessionProjection.inputItems,
