@@ -66,6 +66,8 @@ export type StudioCanvasMode = "stream" | "split" | "graph" | "inbox";
 export type StudioInspectorTab =
   | "diff"
   | "verify"
+  | "checkpoints"
+  | "git"
   | "files"
   | "memory"
   | "terminal"

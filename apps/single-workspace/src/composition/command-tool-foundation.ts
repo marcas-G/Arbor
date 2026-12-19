@@ -37,7 +37,7 @@ import {
   ResourceAdmissionLive,
   ToolRuntimeLive,
 } from "@arbor/tool-runtime";
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Option } from "effect";
 import { makeSingleWorkspaceCommandHandlerRegistryLive } from "../registry.js";
 import {
   makeBackgroundProcessPortLayer,
@@ -53,6 +53,7 @@ import {
   makeProductionToolExecutors,
   makeProductionWebSearchPort,
 } from "../runtime/production-tool-executors.js";
+import type { WorkspaceCheckpointAndBridgeManager } from "../runtime/step-checkpoints.js";
 import { WorkspaceKnowledgePortLive } from "../runtime/workspace-knowledge.js";
 import { WorkspacePlacementPortLive } from "../runtime/workspace-placement.js";
 import {
@@ -64,6 +65,7 @@ import {
   makeProductionChildBaselineSynchronizer,
   makeProductionWorkspaceIsolationCleaner,
   makeProductionWorkspaceIsolationMaterializer,
+  resolveWorkspaceTreePath,
 } from "../sandbox/workspace-isolation-materializer.js";
 import { makeProjectResourceProfilePort } from "../settings/project-resource-profiles.js";
 import { resolveDaemonRuntimePaths } from "../settings/runtime-context.js";
@@ -73,6 +75,19 @@ import type {
   SingleWorkspaceConfig,
 } from "./config.js";
 import { memoizeLayer } from "./memoize-layer.js";
+
+const MUTATING_CHECKPOINT_TOOLS = new Set([
+  "write",
+  "edit",
+  "multi_edit",
+  "patch",
+  "delete",
+  "move",
+  "shell",
+]);
+
+const isMutatingCheckpointTool = (toolName: string): boolean =>
+  MUTATING_CHECKPOINT_TOOLS.has(toolName) || toolName.startsWith("mcp__");
 
 export const buildCommandAndToolFoundation = <
   TRepos extends Layer.Layer<never, unknown>,
@@ -89,6 +104,7 @@ export const buildCommandAndToolFoundation = <
   readonly allowTrustedLocalForFunctionalTests: boolean;
   readonly hostConfigDir: string;
   readonly mcpToolBridge: McpToolBridge;
+  readonly checkpointManager: WorkspaceCheckpointAndBridgeManager;
   readonly toolDefinitionStore: TToolDefStore;
   readonly repos: TRepos;
   readonly infra: TInfra;
@@ -104,6 +120,7 @@ export const buildCommandAndToolFoundation = <
     allowTrustedLocalForFunctionalTests,
     hostConfigDir,
     mcpToolBridge,
+    checkpointManager,
     toolDefinitionStore,
     repos,
     infra,
@@ -258,22 +275,57 @@ export const buildCommandAndToolFoundation = <
               resolveExecutor: (toolName) =>
                 mcpToolBridge.resolveExecutor(toolName),
               runToolLifecycleHook: (hookInput) =>
-                runLifecycleHookForWorkspace({
-                  runtime: hooksRuntime,
-                  tx,
-                  workspaces,
-                  workspaceId: hookInput.context.workspaceId,
-                  payload: {
-                    event: hookInput.event,
-                    workspaceId: String(hookInput.context.workspaceId),
-                    toolName: hookInput.intent.toolName,
-                    ...(hookInput.targetPath !== undefined
-                      ? { targetPath: hookInput.targetPath }
+                Effect.gen(function* () {
+                  const hookResult = yield* runLifecycleHookForWorkspace({
+                    runtime: hooksRuntime,
+                    tx,
+                    workspaces,
+                    workspaceId: hookInput.context.workspaceId,
+                    payload: {
+                      event: hookInput.event,
+                      workspaceId: String(hookInput.context.workspaceId),
+                      toolName: hookInput.intent.toolName,
+                      ...(hookInput.targetPath !== undefined
+                        ? { targetPath: hookInput.targetPath }
+                        : {}),
+                    },
+                    ...(hookInput.processRunner !== undefined
+                      ? { processRunner: hookInput.processRunner }
                       : {}),
-                  },
-                  ...(hookInput.processRunner !== undefined
-                    ? { processRunner: hookInput.processRunner }
-                    : {}),
+                  });
+                  if (
+                    hookResult.allowed &&
+                    hookInput.event === "PreToolUse" &&
+                    isMutatingCheckpointTool(hookInput.intent.toolName)
+                  ) {
+                    const found = yield* Effect.match(
+                      tx.transact(
+                        workspaces.findById(hookInput.context.workspaceId),
+                      ),
+                      {
+                        onFailure: () => Option.none(),
+                        onSuccess: (value) => value,
+                      },
+                    );
+                    if (Option.isSome(found)) {
+                      const workspaceRoot = resolveWorkspaceTreePath(
+                        found.value,
+                      );
+                      if (workspaceRoot !== null && workspaceRoot.length > 0) {
+                        try {
+                          checkpointManager.captureAutoTurnCheckpoint({
+                            workspaceId: String(hookInput.context.workspaceId),
+                            workspaceRoot,
+                            executionId: String(hookInput.context.executionId),
+                            toolName: hookInput.intent.toolName,
+                          });
+                        } catch {
+                          // Best-effort snapshot: never block or abort tool execution.
+                        }
+                      }
+                    }
+                  }
+                  return hookResult;
                 }),
               ...(config.toolQualificationProbe === undefined
                 ? {}

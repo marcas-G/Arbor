@@ -64,10 +64,15 @@ export const runDaemonForever = (config: ProductionDaemonRunConfig = {}) => {
     config.startupDiagnosticProbe,
     Effect.gen(function* () {
       const hasQualificationProbe = hasTestQualificationProbe(config);
-      const { deployment, schedulerTick, cronTick, conversationTick } =
-        yield* runProductionDaemon(config, {
-          concurrentExecutions: !hasQualificationProbe,
-        });
+      const {
+        deployment,
+        schedulerTick,
+        cronTick,
+        webhookTick,
+        conversationTick,
+      } = yield* runProductionDaemon(config, {
+        concurrentExecutions: !hasQualificationProbe,
+      });
       const autoBackupController = makeScheduledAutoBackupController({
         databaseFile: runtimePaths.databaseFile,
         ...(config.blobRoot !== undefined
@@ -96,6 +101,7 @@ export const runDaemonForever = (config: ProductionDaemonRunConfig = {}) => {
           yield* deployment.daemon.pollConsumers;
           yield* deployment.daemon.recoveryTick;
           yield* conversationTick;
+          yield* webhookTick;
           yield* Effect.promise(() => autoBackupController.poll());
           yield* Effect.sleep(Duration.millis(config.tickIntervalMs ?? 1000));
         }).pipe(

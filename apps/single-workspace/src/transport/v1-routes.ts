@@ -79,6 +79,10 @@ import {
   isWorkspaceFilesFinOpsRoute,
 } from "./v1-workspace-files-handlers.js";
 import {
+  handleWorkspaceCheckpointOrGitRoute,
+  isWorkspaceCheckpointOrGitRoute,
+} from "./v1-workspace-git-pr-handlers.js";
+import {
   handleWorkspaceInteractionRoute,
   isWorkspaceInteractionRoute,
 } from "./v1-workspace-interactions-handlers.js";
@@ -297,6 +301,20 @@ const dispatchSecondaryV1Routes = async (
         response,
         path,
         dispatchMethod,
+        config,
+      )
+    ) {
+      return true;
+    }
+  }
+  if (isWorkspaceCheckpointOrGitRoute(path)) {
+    if (
+      await handleWorkspaceCheckpointOrGitRoute(
+        request,
+        response,
+        path,
+        dispatchMethod,
+        principal,
         config,
       )
     ) {

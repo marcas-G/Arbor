@@ -397,6 +397,33 @@ export const allowedMethodsForKnownV1Path = (
   if (path === "/api/v1/settings/dreaming-policy") {
     return ["GET", "PUT"];
   }
+  if (/^\/api\/v1\/workspaces\/[^/]+\/checkpoints$/u.test(path)) {
+    return ["GET", "POST"];
+  }
+  if (
+    /^\/api\/v1\/workspaces\/[^/]+\/checkpoints\/[^/]+\/preview$/u.test(path)
+  ) {
+    return ["GET"];
+  }
+  if (
+    /^\/api\/v1\/workspaces\/[^/]+\/checkpoints\/[^/]+\/rewind$/u.test(path)
+  ) {
+    return ["POST"];
+  }
+  if (
+    /^\/api\/v1\/workspaces\/[^/]+\/git\/(?:status|prs|prs\/[0-9]+\/feedback)$/u.test(
+      path,
+    )
+  ) {
+    return ["GET"];
+  }
+  if (
+    /^\/api\/v1\/workspaces\/[^/]+\/git\/(?:branch|commit|push|pr|prs\/[0-9]+\/address-comments)$/u.test(
+      path,
+    )
+  ) {
+    return ["POST"];
+  }
   if (/^\/api\/v1\/blobs\/[^/]+$/u.test(path)) {
     return ["GET"];
   }

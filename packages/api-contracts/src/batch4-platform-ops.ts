@@ -28,6 +28,8 @@ export interface GlobalSearchResponseDto {
   readonly hits: ReadonlyArray<GlobalSearchHitDto>;
 }
 
+export type StepCheckpointKind = "manual" | "auto-turn" | "pre-rewind-safety";
+
 export interface StepCheckpointDto {
   readonly checkpointId: string;
   readonly workspaceId: string;
@@ -35,6 +37,31 @@ export interface StepCheckpointDto {
   readonly createdAt: string;
   readonly fileCount: number;
   readonly files: ReadonlyArray<string>;
+  readonly kind?: StepCheckpointKind;
+  readonly executionId?: string;
+  readonly snapshotMode?: "files" | "workspace";
+}
+
+export interface CheckpointDiffEntryDto {
+  readonly path: string;
+  readonly status: "modified" | "added-since" | "deleted-since";
+  readonly beforePreview?: string;
+  readonly afterPreview?: string;
+}
+
+export interface CheckpointRestorePreviewDto {
+  readonly checkpoint: StepCheckpointDto;
+  readonly willRestore: ReadonlyArray<string>;
+  readonly willDelete: ReadonlyArray<string>;
+  readonly unchangedCount: number;
+  readonly diffs: ReadonlyArray<CheckpointDiffEntryDto>;
+}
+
+export interface CheckpointRewindResultDto {
+  readonly restored: boolean;
+  readonly restoredFiles: ReadonlyArray<string>;
+  readonly deletedFiles: ReadonlyArray<string>;
+  readonly safetyCheckpointId?: string;
 }
 
 export interface ConversationBranchDto {
@@ -116,6 +143,73 @@ export interface GitPullRequestSummaryDto {
   readonly htmlUrl: string;
   readonly headBranch: string;
   readonly baseBranch: string;
+  readonly headSha?: string;
+  readonly updatedAt?: string;
+}
+
+export interface WorkspaceGitFileEntryDto {
+  readonly path: string;
+  readonly indexStatus: string;
+  readonly worktreeStatus: string;
+}
+
+export interface WorkspaceGitCommitSummaryDto {
+  readonly sha: string;
+  readonly subject: string;
+  readonly authorDate: string;
+}
+
+export interface WorkspaceGitStatusDto {
+  readonly isGitRepo: boolean;
+  readonly branch: string | null;
+  readonly defaultBaseBranch: string;
+  readonly headSha: string | null;
+  readonly ahead: number;
+  readonly behind: number;
+  readonly remoteUrl: string | null;
+  readonly owner: string | null;
+  readonly repo: string | null;
+  readonly staged: ReadonlyArray<WorkspaceGitFileEntryDto>;
+  readonly unstaged: ReadonlyArray<WorkspaceGitFileEntryDto>;
+  readonly untracked: ReadonlyArray<string>;
+  readonly recentCommits: ReadonlyArray<WorkspaceGitCommitSummaryDto>;
+}
+
+export interface WorkspaceGitCommitResultDto {
+  readonly sha: string;
+  readonly branch: string;
+  readonly summary: string;
+}
+
+export interface GitHubPullRequestCommentDto {
+  readonly id: number;
+  readonly kind: "review_comment" | "issue_comment" | "review";
+  readonly author: string;
+  readonly body: string;
+  readonly path?: string;
+  readonly line?: number;
+  readonly state?: string;
+  readonly createdAt: string;
+  readonly htmlUrl?: string;
+}
+
+export interface GitHubPullRequestCheckSummaryDto {
+  readonly total: number;
+  readonly passed: number;
+  readonly failed: number;
+  readonly pending: number;
+  readonly checks: ReadonlyArray<{
+    readonly name: string;
+    readonly status: string;
+    readonly conclusion: string | null;
+    readonly detailsUrl?: string;
+  }>;
+}
+
+export interface GitHubPullRequestFeedbackDto {
+  readonly pullNumber: number;
+  readonly comments: ReadonlyArray<GitHubPullRequestCommentDto>;
+  readonly checks: GitHubPullRequestCheckSummaryDto;
 }
 
 export interface ArenaCandidateDto {

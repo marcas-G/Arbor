@@ -90,6 +90,10 @@ import {
   makeSemanticCpuIrqConsumer,
   makeSemanticCpuPromptContextLoader,
 } from "../runtime/semantic-cpu-role-routing.js";
+import {
+  type WorkspaceCheckpointAndBridgeManager,
+  WorkspaceCheckpointService,
+} from "../runtime/step-checkpoints.js";
 import { WorkspacePermissionServiceLive } from "../runtime/workspace-permission-service.js";
 import {
   SandboxAuthoritySnapshot,
@@ -217,6 +221,7 @@ export const assembleDaemonAndTransportLayers = (params: {
   readonly scheduler: Layer.Layer<never, unknown>;
   readonly hostConfigDir: string;
   readonly mcpToolBridge: McpToolBridge;
+  readonly checkpointManager: WorkspaceCheckpointAndBridgeManager;
   readonly trustedLocalProcessLayer?: Layer.Layer<never, unknown>;
   readonly foundation: ReturnType<typeof buildCommandAndToolFoundation>;
 }): Layer.Layer<SingleWorkspaceServices> => {
@@ -253,6 +258,7 @@ export const assembleDaemonAndTransportLayers = (params: {
     scheduler,
     hostConfigDir,
     mcpToolBridge,
+    checkpointManager,
     trustedLocalProcessLayer,
     foundation,
   } = params;
@@ -600,6 +606,7 @@ export const assembleDaemonAndTransportLayers = (params: {
       lifecycleHooksRuntimeLayer,
       semanticCpuLayers.merged,
       Layer.succeed(McpToolBridgeService, mcpToolBridge),
+      Layer.succeed(WorkspaceCheckpointService, checkpointManager),
     ),
   );
   const subagentPrincipal = parse(Principal)(
