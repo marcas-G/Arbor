@@ -476,6 +476,13 @@ const launchBrowserSession = async (
   };
 };
 
+const DOM_CLICK_FN =
+  'function(s){const e=this.querySelector(s);if(!e)return{found:false};e.scrollIntoView({block:"center"});e.click();return{found:true,tag:e.tagName};}';
+const DOM_FILL_FN =
+  'function(s,v){const e=this.querySelector(s);if(!e)return{found:false};e.focus();e.value=v;e.dispatchEvent(new Event("input",{bubbles:true}));e.dispatchEvent(new Event("change",{bubbles:true}));return{found:true,value:e.value};}';
+const DOM_SELECT_FN =
+  'function(s,v){const e=this.querySelector(s);if(!e)return{found:false};e.value=v;e.dispatchEvent(new Event("change",{bubbles:true}));return{found:true,value:e.value};}';
+
 export const makeHeadlessBrowserCdpDriver = (options?: {
   readonly validatePublicUrl?: (url: string) => Promise<boolean>;
 }): BrowserInspectionDriver => {
@@ -521,6 +528,55 @@ export const makeHeadlessBrowserCdpDriver = (options?: {
     const all = [...sessions.values()];
     sessions.clear();
     await Promise.all(all.map((s) => s.close()));
+  };
+
+  const callPageFunction = async (
+    session: ActiveBrowserSession,
+    functionDeclaration: string,
+    args: ReadonlyArray<unknown>,
+    timeoutMs: number,
+  ): Promise<unknown> => {
+    const docEval = await session.sendCdp(
+      "Runtime.evaluate",
+      { expression: "document", returnByValue: false },
+      timeoutMs,
+    );
+    const objectId = (
+      docEval.result as { readonly objectId?: string } | undefined
+    )?.objectId;
+    if (typeof objectId !== "string" || objectId.length === 0) {
+      throw new Error("Unable to acquire page document handle");
+    }
+    try {
+      const res = await session.sendCdp(
+        "Runtime.callFunctionOn",
+        {
+          objectId,
+          functionDeclaration,
+          arguments: args.map((value) => ({ value })),
+          returnByValue: true,
+          awaitPromise: true,
+        },
+        timeoutMs,
+      );
+      if (res.exceptionDetails !== undefined) {
+        const details = res.exceptionDetails as {
+          readonly text?: string;
+          readonly exception?: { readonly description?: string };
+        };
+        throw new Error(
+          details.exception?.description ??
+            details.text ??
+            "Browser DOM action threw an exception",
+        );
+      }
+      const remote = res.result as { readonly value?: unknown } | undefined;
+      return remote?.value;
+    } finally {
+      await session
+        .sendCdp("Runtime.releaseObject", { objectId }, 2_000)
+        .catch(() => undefined);
+    }
   };
 
   const evalJson = async (
@@ -639,47 +695,25 @@ export const makeHeadlessBrowserCdpDriver = (options?: {
         };
       }
 
-      if (input.action === "click") {
-        const selectorJson = JSON.stringify(input.selector ?? "");
-        const res = await evalJson(
+      if (
+        input.action === "click" ||
+        input.action === "fill" ||
+        input.action === "select"
+      ) {
+        const fn =
+          input.action === "click"
+            ? DOM_CLICK_FN
+            : input.action === "fill"
+              ? DOM_FILL_FN
+              : DOM_SELECT_FN;
+        const fnArgs =
+          input.action === "click"
+            ? [input.selector ?? ""]
+            : [input.selector ?? "", input.value ?? ""];
+        const res = await callPageFunction(
           session,
-          `(() => { const el = document.querySelector(${selectorJson}); if (!el) return { found: false }; el.scrollIntoView({ block: "center" }); el.click(); return { found: true, tag: el.tagName }; })()`,
-          input.timeoutMs,
-        );
-        if ((res as { readonly found?: boolean })?.found !== true) {
-          return {
-            ok: false,
-            code: "browser/element-not-found",
-            error: `Selector not found: ${input.selector}`,
-          };
-        }
-        return { ok: true, value: res };
-      }
-
-      if (input.action === "fill") {
-        const selectorJson = JSON.stringify(input.selector ?? "");
-        const valJson = JSON.stringify(input.value ?? "");
-        const res = await evalJson(
-          session,
-          `(() => { const el = document.querySelector(${selectorJson}); if (!el) return { found: false }; el.focus(); el.value = ${valJson}; el.dispatchEvent(new Event("input", { bubbles: true })); el.dispatchEvent(new Event("change", { bubbles: true })); return { found: true, value: el.value }; })()`,
-          input.timeoutMs,
-        );
-        if ((res as { readonly found?: boolean })?.found !== true) {
-          return {
-            ok: false,
-            code: "browser/element-not-found",
-            error: `Selector not found: ${input.selector}`,
-          };
-        }
-        return { ok: true, value: res };
-      }
-
-      if (input.action === "select") {
-        const selectorJson = JSON.stringify(input.selector ?? "");
-        const valJson = JSON.stringify(input.value ?? "");
-        const res = await evalJson(
-          session,
-          `(() => { const el = document.querySelector(${selectorJson}); if (!el) return { found: false }; el.value = ${valJson}; el.dispatchEvent(new Event("change", { bubbles: true })); return { found: true, value: el.value }; })()`,
+          fn,
+          fnArgs,
           input.timeoutMs,
         );
         if ((res as { readonly found?: boolean })?.found !== true) {
