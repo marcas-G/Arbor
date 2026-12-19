@@ -138,7 +138,8 @@
       "tests/functional/process/s2-steer-work-revision.functional.test.ts",
       "tests/functional/process/sandbox-v6/fresh-work-diagnostics.functional.test.ts",
       "tests/functional/process/sandbox-v6/oracle.functional.test.ts",
-      "tests/functional/process/stop-held-provider.functional.test.ts"
+      "tests/functional/process/stop-held-provider.functional.test.ts",
+      "tests/functional/process/workspace-sandbox-lifecycle.functional.test.ts"
     ],
     "functionalUi": [
       "tests/functional/ui/approval-completion.spec.ts",
