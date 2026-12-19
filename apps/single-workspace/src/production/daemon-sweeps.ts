@@ -504,9 +504,6 @@ export const processConversationProjectsTick = <R = never>(deps: {
                 gateway: deps.gateway,
                 clock: deps.clock,
                 ...(deps.blobs !== undefined ? { blobs: deps.blobs } : {}),
-                ...(deps.sessions !== undefined
-                  ? { sessions: deps.sessions }
-                  : {}),
                 ...(deps.cpuIrqs !== undefined
                   ? { cpuIrqs: deps.cpuIrqs }
                   : {}),

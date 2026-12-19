@@ -22,6 +22,7 @@ import {
 } from "@arbor/domain";
 import {
   type BlobRef,
+  type ConversationAttempt,
   type ConversationResponseJob,
   type CpuIrqRecord,
   TransactionScope,
@@ -122,12 +123,15 @@ const makeDeliveryGateFixture = (input: {
   readonly treePath: string;
   readonly initialJob: ConversationResponseJob;
   readonly initialVerifications?: ReadonlyArray<Verification>;
+  readonly initialAttempts?: ReadonlyArray<ConversationAttempt>;
   readonly maxAutoReworkRounds?: number;
   readonly summaryBlobText?: string;
+  readonly frontierEpoch?: number;
+  readonly hasActiveCpuRun?: boolean;
 }) => {
   let job: ConversationResponseJob = input.initialJob;
   const verifications: Verification[] = [...(input.initialVerifications ?? [])];
-  const appendedObservations: unknown[] = [];
+  const attemptRows: ConversationAttempt[] = [...(input.initialAttempts ?? [])];
   const enqueuedIrqs: CpuIrqRecord[] = [];
   const settledAttempts: unknown[] = [];
   const gatewayCommands: string[] = [];
@@ -169,9 +173,30 @@ const makeDeliveryGateFixture = (input: {
         }),
     } as never,
     attempts: {
-      settle: (attempt: unknown) =>
+      list: () => Effect.succeed([...attemptRows]),
+      settle: (attempt: {
+        readonly messageId: MessageId;
+        readonly attemptNo: number;
+        readonly settledAt: string;
+        readonly settlementKind: string;
+        readonly failureClass: null;
+        readonly failureFingerprint: string | null;
+        readonly retryDecision: ConversationAttempt["retryDecision"];
+      }) =>
         Effect.sync(() => {
           settledAttempts.push(attempt);
+          attemptRows.push({
+            messageId: attempt.messageId,
+            attemptNo: attempt.attemptNo,
+            executionId: EXEC_ID,
+            admittedAt: "2026-12-17T00:00:00.000Z",
+            settledAt: attempt.settledAt,
+            settlementKind: attempt.settlementKind,
+            failureClass: attempt.failureClass,
+            failureFingerprint: attempt.failureFingerprint,
+            retryDecision: attempt.retryDecision,
+            policyVersion: "conversation-retry-v1",
+          });
         }),
     } as never,
     executions: {
@@ -274,23 +299,21 @@ const makeDeliveryGateFixture = (input: {
           ),
         ),
     },
-    sessions: {
-      appendEntry: (_sid, entry) =>
-        Effect.sync(() => {
-          appendedObservations.push(entry);
-          return {} as never;
-        }),
-    },
     cpuRuns: {
+      getWorkspaceFrontierEpoch: () => Effect.succeed(input.frontierEpoch ?? 4),
       findActiveByWorkspace: () =>
-        Effect.succeed([
-          {
-            executionId: EXEC_ID,
-            workspaceId: ROOT_WS,
-            frontierEpoch: 4,
-            status: "ACTIVE",
-          },
-        ] as never),
+        Effect.succeed(
+          input.hasActiveCpuRun === false
+            ? []
+            : ([
+                {
+                  executionId: EXEC_ID,
+                  workspaceId: ROOT_WS,
+                  frontierEpoch: input.frontierEpoch ?? 4,
+                  status: "ACTIVE",
+                },
+              ] as never),
+        ),
     },
     cpuIrqs: {
       enqueueIdempotent: (irq) =>
@@ -305,8 +328,11 @@ const makeDeliveryGateFixture = (input: {
   return {
     deps,
     getJob: () => job,
+    setJob: (next: ConversationResponseJob) => {
+      job = next;
+    },
     verifications,
-    appendedObservations,
+    attemptRows,
     enqueuedIrqs,
     settledAttempts,
     gatewayCommands,
@@ -437,9 +463,28 @@ describe("OS Delivery Gate (Scheme B), Preflight BlobStore & wait_external wakeu
       evaluateDeliveryGateForProject(reworkFixture.deps, PROJECT_ID),
     );
     expect(heldRework.has(String(MSG_ID))).toBe(true);
-    expect(reworkFixture.appendedObservations).toHaveLength(1);
     expect(reworkFixture.enqueuedIrqs).toHaveLength(1);
     expect(reworkFixture.enqueuedIrqs[0]?.sourceKind).toBe("VERIFIER_FAIL");
+    expect(reworkFixture.enqueuedIrqs[0]?.executionId).toBeNull();
+    expect(reworkFixture.enqueuedIrqs[0]?.originFrontierEpoch).toBe(4);
+    expect(reworkFixture.enqueuedIrqs[0]?.payloadMode).toBe("BLOB_REF");
+    expect(reworkFixture.enqueuedIrqs[0]?.blobId).toBe(
+      "blob:sha256:fail-evidence",
+    );
+    expect(reworkFixture.enqueuedIrqs[0]?.previewText).toContain("unit-tests");
+    expect(reworkFixture.enqueuedIrqs[0]?.previewText).toContain(
+      "expected 2 to be 3",
+    );
+    const parsedIrqJson = JSON.parse(
+      reworkFixture.enqueuedIrqs[0]?.inlineJson ?? "{}",
+    ) as {
+      readonly failedCriteria?: ReadonlyArray<{
+        readonly criterionId?: string;
+      }>;
+      readonly summaryText?: string;
+    };
+    expect(parsedIrqJson.failedCriteria?.[0]?.criterionId).toBe("unit-tests");
+    expect(parsedIrqJson.summaryText).toContain("expected 2 to be 3");
     expect(reworkFixture.settledAttempts).toHaveLength(1);
     expect(reworkFixture.getJob().state._tag).toBe("Queued");
     expect(reworkFixture.getJob().verificationReworkCount).toBe(1);
@@ -463,7 +508,7 @@ describe("OS Delivery Gate (Scheme B), Preflight BlobStore & wait_external wakeu
     );
     expect(heldCapped.size).toBe(0);
     expect(cappedFixture.getJob().verificationVerdict).toBe("Fail");
-    expect(cappedFixture.appendedObservations).toHaveLength(0);
+    expect(cappedFixture.enqueuedIrqs).toHaveLength(0);
 
     // Unknown verdict: delivers transparently with Unknown verdict (0 rework loop)
     const unknownFixture = makeDeliveryGateFixture({
@@ -491,7 +536,7 @@ describe("OS Delivery Gate (Scheme B), Preflight BlobStore & wait_external wakeu
     );
     expect(heldUnknown.size).toBe(0);
     expect(unknownFixture.getJob().verificationVerdict).toBe("Unknown");
-    expect(unknownFixture.appendedObservations).toHaveLength(0);
+    expect(unknownFixture.enqueuedIrqs).toHaveLength(0);
   });
 
   it("reuses canonical Pass digest cache with 0 duplicate verification and skips root-wide monorepo preflight", async () => {

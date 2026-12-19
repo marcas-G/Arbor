@@ -1,4 +1,5 @@
 import type { PortableInputItem } from "@arbor/ports";
+import { DELIVERY_GATE_REWORK_SOURCE_PREFIX } from "./verification-feedback.js";
 
 /**
  * Insert live workspace context snapshots (workspace-placement, accepted
@@ -60,7 +61,9 @@ export const mergeWorkspaceContextInputItems = (input: {
     const prev = input.inputItems[insertAt - 1];
     if (
       prev?._tag === "AttachmentRef" ||
-      (prev?._tag === "Message" && prev.role === "user")
+      (prev?._tag === "Message" && prev.role === "user") ||
+      (prev?._tag === "ContextUpdate" &&
+        prev.sourceRef.startsWith(DELIVERY_GATE_REWORK_SOURCE_PREFIX))
     ) {
       insertAt -= 1;
       continue;
