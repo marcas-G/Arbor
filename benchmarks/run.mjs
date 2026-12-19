@@ -7,6 +7,7 @@ import { claudeCodeAdapter } from "./adapters/claude-code.mjs";
 import { codexAdapter } from "./adapters/codex.mjs";
 import { nopAdapter, oracleAdapter } from "./adapters/controls.mjs";
 import { miniSweAgentAdapter } from "./adapters/mini-swe-agent.mjs";
+import { compareSummaryFiles } from "./lib/compare.mjs";
 import { gradePatchInPristineDocker } from "./lib/grader.mjs";
 import { resolveProviderConfig } from "./lib/provider.mjs";
 import { classifyOutcome, writeComparisonReport } from "./lib/report.mjs";
@@ -42,6 +43,8 @@ const parseArgs = (argv) => {
     skipGrade: false,
     pruneDisk: false,
     dryRun: false,
+    compareBaseline: undefined,
+    failOnRegression: false,
     model: undefined,
     endpoint: undefined,
     protocolFamily: undefined,
@@ -86,6 +89,10 @@ const parseArgs = (argv) => {
       opts.pruneDisk = true;
     } else if (arg === "--dry-run") {
       opts.dryRun = true;
+    } else if (arg === "--compare") {
+      opts.compareBaseline = next();
+    } else if (arg === "--fail-on-regression") {
+      opts.failOnRegression = true;
     } else if (arg === "--model") {
       opts.model = next();
     } else if (arg === "--endpoint") {
@@ -123,9 +130,11 @@ Options:
   --skip-grade             Only generate patches, skip Docker grading
   --prune-disk             Remove per-trial repo checkout after grading and prune task cache/image after all agents finish the task
   --dry-run                Validate tasks, adapters, and provider without executing trials
+  --compare <summary.json> Auto-generate A/B compare.md & compare.json against a baseline run
+  --fail-on-regression     Exit 2 if any previously passing task regressed vs --compare
   --model <name>           Unified model name for all agents
   --endpoint <url>         Unified provider endpoint
-  --protocol <family>      openai-responses | anthropic-messages
+  --protocol <family>      openai-responses | anthropic-messages | gemini-generate-content
   --reasoning <level>      none | low | medium | high | xhigh (default: medium)
   --arbor-config <path>    Path to arbor.config.json (default: ~/.config/arbor/arbor.config.json)
   --api-key-file <path>    Path to plain-text API key file
@@ -405,6 +414,22 @@ const main = async () => {
   console.log(`\n[bench] Done.`);
   console.log(`[bench] Report : ${reportPath}`);
   console.log(`[bench] Summary: ${summaryPath}`);
+
+  if (opts.compareBaseline) {
+    const { comparison } = compareSummaryFiles({
+      baselinePath: resolve(opts.compareBaseline),
+      candidatePath: summaryPath,
+      outJsonPath: join(runDir, "compare.json"),
+      outMdPath: join(runDir, "compare.md"),
+    });
+    console.log(
+      `[bench] A/B Compare vs ${opts.compareBaseline} => ${comparison.verdict} (fixed=${comparison.transitions.fixed.length}, regressed=${comparison.transitions.regressed.length})`,
+    );
+    console.log(`[bench] Compare: ${join(runDir, "compare.md")}`);
+    if (opts.failOnRegression && comparison.transitions.regressed.length > 0) {
+      process.exitCode = 2;
+    }
+  }
 };
 
 main().catch((error) => {

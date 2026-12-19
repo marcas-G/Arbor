@@ -260,6 +260,30 @@
       "namespace": "workflow"
     },
     {
+      "name": "needs-decision",
+      "color": "d93f0b",
+      "description": "Requires an explicit human A/B or design decision before implementation",
+      "namespace": "workflow"
+    },
+    {
+      "name": "ready-to-implement",
+      "color": "0e8a16",
+      "description": "Human-approved Draft PR cleared for coding implementation",
+      "namespace": "workflow"
+    },
+    {
+      "name": "protected-boundary",
+      "color": "b60205",
+      "description": "Touches protected design, benchmark, CI, schema, or sandbox boundaries",
+      "namespace": "workflow"
+    },
+    {
+      "name": "decision-inbox",
+      "color": "1d76db",
+      "description": "Single rolling Control Plane Decision Inbox issue for human review",
+      "namespace": "workflow"
+    },
+    {
       "name": "accessibility",
       "color": "f143ab",
       "description": "Barrier affecting people with disabilities",
