@@ -2,7 +2,10 @@ import { parse, WorkspaceId } from "@arbor/domain";
 import type { SingleWorkspaceConfig } from "../composition/config.js";
 import type { ScheduledAutoBackupOptions } from "../maintenance/scheduled-auto-backup.js";
 import type { WorkspacePreviewLifecycle } from "../transport/v1-runtime-preview-handlers.js";
-import type { WorkspacePreviewBridgeRegistry } from "../transport/workspace-preview-gateway.js";
+import type {
+  WorkspacePreviewBridgeRegistry,
+  WorkspacePreviewGateway,
+} from "../transport/workspace-preview-gateway.js";
 
 export interface SchedulerQualificationEvent {
   readonly boundary:
@@ -63,6 +66,10 @@ export interface ProductionDaemonRunConfig
   /** Mutable holder populated when daemon creates its previewLifecycle. */
   readonly previewBridgeRef?: {
     current: WorkspacePreviewBridgeRegistry | undefined;
+  };
+  /** Mutable holder populated with the previewGateway when daemon creates previewLifecycle. */
+  readonly previewGatewayRef?: {
+    current: WorkspacePreviewGateway | undefined;
   };
   /** Test-only scheduler trace; absent in ordinary production composition. */
   readonly schedulerQualificationProbe?: (

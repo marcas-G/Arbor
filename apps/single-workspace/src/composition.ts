@@ -515,6 +515,8 @@ const buildSingleWorkspaceLayerInternal = (
     hostConfigDir: baseRepoBundle.hostConfigDir,
     mcpToolBridge: baseRepoBundle.mcpToolBridge,
     checkpointManager: baseRepoBundle.checkpointManager,
+    lspProvider: baseRepoBundle.lspProvider,
+    browserDriver: baseRepoBundle.browserDriver,
     toolDefinitionStore: baseRepoBundle.toolDefinitionStore,
     repos,
     infra,
@@ -576,6 +578,8 @@ const buildSingleWorkspaceLayerInternal = (
     hostConfigDir: baseRepoBundle.hostConfigDir,
     mcpToolBridge: baseRepoBundle.mcpToolBridge,
     checkpointManager: baseRepoBundle.checkpointManager,
+    lspProvider: baseRepoBundle.lspProvider,
+    browserDriver: baseRepoBundle.browserDriver,
     ...(options.trustedLocalProcessLayer === undefined
       ? {}
       : { trustedLocalProcessLayer: options.trustedLocalProcessLayer }),

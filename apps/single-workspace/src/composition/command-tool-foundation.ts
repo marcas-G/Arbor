@@ -5,13 +5,14 @@ import {
   type ParentUserGovernanceFacts,
   RetireWorkspaceService,
 } from "@arbor/application";
-import type { WorkspaceId } from "@arbor/domain";
+import { parse, WorkspaceId } from "@arbor/domain";
 import {
   OwnershipWriteServiceLive,
   OwnershipWriteServiceWithQualificationProbe,
   WorkspaceSandboxAuthorizationInitializationPortLive,
 } from "@arbor/persistence-sqlite";
 import {
+  BlobStorePort,
   Clock,
   DependencyRepository,
   EnvironmentResolverPort,
@@ -34,6 +35,8 @@ import {
 import { SandboxPortLive } from "@arbor/sandbox-local";
 import {
   ArtifactServiceLive,
+  type BrowserInspectionDriver,
+  type LspCodeIntelligenceProvider,
   ResourceAdmissionLive,
   ToolRuntimeLive,
 } from "@arbor/tool-runtime";
@@ -105,6 +108,8 @@ export const buildCommandAndToolFoundation = <
   readonly hostConfigDir: string;
   readonly mcpToolBridge: McpToolBridge;
   readonly checkpointManager: WorkspaceCheckpointAndBridgeManager;
+  readonly lspProvider: LspCodeIntelligenceProvider;
+  readonly browserDriver: BrowserInspectionDriver;
   readonly toolDefinitionStore: TToolDefStore;
   readonly repos: TRepos;
   readonly infra: TInfra;
@@ -121,6 +126,8 @@ export const buildCommandAndToolFoundation = <
     hostConfigDir,
     mcpToolBridge,
     checkpointManager,
+    lspProvider,
+    browserDriver,
     toolDefinitionStore,
     repos,
     infra,
@@ -261,11 +268,55 @@ export const buildCommandAndToolFoundation = <
           const hooksRuntime = yield* LifecycleHooksRuntimeService;
           const workspaces = yield* WorkspaceRepository;
           const tx = yield* TransactionPort;
+          const blobStore = yield* BlobStorePort;
+          const browserEnabled = (): boolean =>
+            allowTrustedLocalForFunctionalTests ||
+            (nativeOsSupportedTupleAvailable &&
+              (config.processExecutionMode ?? "Disabled") ===
+                "NativeOsSupportedOnly");
+          const resolveAllowedPreviewPorts = (
+            workspaceIdStr: string,
+          ): ReadonlySet<number> => {
+            const ports = new Set<number>();
+            const gateway = config.resolvePreviewGateway?.();
+            if (gateway === undefined) return ports;
+            try {
+              const wsId = parse(WorkspaceId)(workspaceIdStr);
+              for (const session of gateway.listPreviews(wsId)) {
+                if (session.status !== "Active") continue;
+                ports.add(session.sandboxPort);
+                try {
+                  const parsed = new URL(session.previewUrl);
+                  if (parsed.port.length > 0) {
+                    const p = Number.parseInt(parsed.port, 10);
+                    if (Number.isSafeInteger(p) && p > 0) ports.add(p);
+                  }
+                } catch {
+                  // ignore malformed previewUrl
+                }
+              }
+            } catch {
+              // ignore non-conforming workspaceId
+            }
+            return ports;
+          };
+          const putScreenshotBlob = async (input: {
+            readonly bytes: Uint8Array;
+            readonly mimeType: "image/png";
+          }): Promise<string> => {
+            const blobRef = await Effect.runPromise(blobStore.put(input.bytes));
+            return String(blobRef);
+          };
           return ToolRuntimeLive(
             config.testOnlyToolReconciliation?.executors ??
               makeProductionToolExecutors({
                 isWorkspaceRootTrusted: trustCheck,
                 hostConfigDir,
+                lspProvider,
+                browserDriver,
+                browserEnabled,
+                resolveAllowedPreviewPorts,
+                putScreenshotBlob,
               }),
             {
               processExecutionMode: config.processExecutionMode ?? "Disabled",

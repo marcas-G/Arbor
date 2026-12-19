@@ -191,6 +191,7 @@ describe("tool catalog", () => {
     );
     expect(result.map((tool) => tool.name).sort()).toEqual([
       "background_process",
+      "browser",
       "code_intelligence",
       "delete",
       "edit",
@@ -286,6 +287,7 @@ describe("tool catalog", () => {
       load_skill: "ReadOnly",
       read_artifact: "ReadOnly",
       background_process: "NonIdempotent",
+      browser: "Idempotent",
       code_intelligence: "ReadOnly",
       memory_read: "ReadOnly",
       memory_write: "Idempotent",
@@ -380,4 +382,43 @@ describe("tool catalog", () => {
     );
     expect(refs.some((ref) => ref.name === "read")).toBe(true);
   });
+
+  it.effect(
+    "gates the browser tool on both shell availability and explicit browserAvailable",
+    () => {
+      const noBrowser = Layer.provide(
+        ToolCatalogPortLive({
+          processExecutionMode: "NativeOsSupportedOnly",
+          nativeOsSupportedTupleAvailable: true,
+        }),
+        emptyRegistry,
+      );
+      const disabledShell = Layer.provide(
+        ToolCatalogPortLive({
+          processExecutionMode: "Disabled",
+          browserAvailable: true,
+        }),
+        emptyRegistry,
+      );
+      const enabledBoth = Layer.provide(
+        ToolCatalogPortLive({
+          processExecutionMode: "NativeOsSupportedOnly",
+          nativeOsSupportedTupleAvailable: true,
+          browserAvailable: true,
+        }),
+        emptyRegistry,
+      );
+      return Effect.gen(function* () {
+        expect(visibleNamesFrom(yield* visibleRefs(noBrowser))).not.toContain(
+          "browser",
+        );
+        expect(
+          visibleNamesFrom(yield* visibleRefs(disabledShell)),
+        ).not.toContain("browser");
+        expect(visibleNamesFrom(yield* visibleRefs(enabledBoth))).toContain(
+          "browser",
+        );
+      });
+    },
+  );
 });

@@ -1,6 +1,10 @@
 import type { WebSearchPortService } from "@arbor/ports";
 import {
+  type BrowserInspectionDriver,
   BUILTIN_EXECUTORS,
+  type LspCodeIntelligenceProvider,
+  makeBrowserExecutor,
+  makeCodeIntelligenceExecutor,
   makeFetchExecutor,
   makeLoadSkillExecutor,
   makeWebSearchPort,
@@ -14,10 +18,22 @@ import {
 import { discoverEnabledPluginSkillRoots } from "../settings/mcp-and-plugins.js";
 import { makeSkillStateStore } from "../settings/skills-store.js";
 import { downloadPublicHttp } from "../transport/public-http-client.js";
+import { isSafeMcpHttpUrlWithDns } from "../transport/v1-mcp-ssrf.js";
 
 export interface ProductionToolExecutorsOptions {
   readonly isWorkspaceRootTrusted?: (workspaceRoot: string) => boolean;
   readonly hostConfigDir?: string;
+  readonly lspProvider?: LspCodeIntelligenceProvider;
+  readonly browserDriver?: BrowserInspectionDriver;
+  readonly browserEnabled?: () => boolean;
+  readonly resolveAllowedPreviewPorts?: (
+    workspaceId: string,
+  ) => ReadonlySet<number>;
+  readonly putScreenshotBlob?: (input: {
+    readonly workspaceId: string;
+    readonly bytes: Uint8Array;
+    readonly mimeType: "image/png";
+  }) => Promise<string>;
 }
 
 export const makeProductionToolExecutors = (
@@ -26,6 +42,31 @@ export const makeProductionToolExecutors = (
   BUILTIN_EXECUTORS.map((executor) => {
     if (executor.name === "fetch") {
       return makeFetchExecutor({ download: downloadPublicHttp });
+    }
+    if (executor.name === "code_intelligence") {
+      return makeCodeIntelligenceExecutor({
+        ...(options?.lspProvider !== undefined
+          ? { lspProvider: options.lspProvider }
+          : {}),
+      });
+    }
+    if (executor.name === "browser") {
+      return makeBrowserExecutor({
+        ...(options?.browserDriver !== undefined
+          ? { driver: options.browserDriver }
+          : {}),
+        ...(options?.browserEnabled !== undefined
+          ? { isEnabled: options.browserEnabled }
+          : {}),
+        ...(options?.resolveAllowedPreviewPorts !== undefined
+          ? { resolveAllowedPreviewPorts: options.resolveAllowedPreviewPorts }
+          : {}),
+        validatePublicUrl: (url) =>
+          isSafeMcpHttpUrlWithDns(url, { allowLoopback: false }),
+        ...(options?.putScreenshotBlob !== undefined
+          ? { putScreenshotBlob: options.putScreenshotBlob }
+          : {}),
+      });
     }
     if (executor.name === "load_skill") {
       const hostConfigDir = options?.hostConfigDir;

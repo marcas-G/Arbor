@@ -179,7 +179,7 @@ const input = () => ({
   fragments: [fragment("work-objective", "A3")],
   contextFragments: [] as ReadonlyArray<ContextFragment>,
   budget: {
-    modelWindow: 4000,
+    modelWindow: 6000,
     outputReserve: 512,
     protocolReserve: 100,
     toolReserve: 100,
@@ -301,6 +301,7 @@ describe("compiler emits real tool metadata (CI-6)", () => {
     );
     expect(Object.keys(byName).sort()).toEqual([
       "background_process",
+      "browser",
       "code_intelligence",
       "delete",
       "edit",

@@ -197,9 +197,15 @@ export const runProductionDaemon = (
       if (config.previewBridgeRef !== undefined) {
         config.previewBridgeRef.current = previewLifecycle.bridgeRegistry;
       }
+      if (config.previewGatewayRef !== undefined) {
+        config.previewGatewayRef.current = previewLifecycle.previewGateway;
+      }
       yield* Effect.addFinalizer(() => {
         if (config.previewBridgeRef !== undefined) {
           config.previewBridgeRef.current = undefined;
+        }
+        if (config.previewGatewayRef !== undefined) {
+          config.previewGatewayRef.current = undefined;
         }
         return Effect.promise(previewLifecycle.closeAll);
       });

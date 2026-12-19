@@ -211,6 +211,7 @@ export const resolveInvocationResources = (
       (intent.toolName === "load_skill" ||
         intent.toolName === "read_artifact" ||
         intent.toolName === "background_process" ||
+        intent.toolName === "browser" ||
         intent.toolName === "code_intelligence" ||
         intent.toolName === "memory_read" ||
         intent.toolName === "memory_write")

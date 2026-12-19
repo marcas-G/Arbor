@@ -19,17 +19,22 @@ import {
   type IndexedDiagnostic,
   type WorkspaceSourceFile,
 } from "../code-intelligence.js";
+import type {
+  CodeIntelligenceAction,
+  LspCodeIntelligenceProvider,
+} from "../lsp-protocol.js";
 import { boundedJsonObservation } from "../runtime/errors.js";
 import type { ToolExecutionResult, ToolExecutor } from "../runtime.js";
 import { hasSymlinkComponent, isContainedWithin } from "./memory-store.js";
 
-const VALID_ACTIONS = [
+const VALID_ACTIONS: ReadonlyArray<CodeIntelligenceAction> = [
   "repo_map",
   "symbols",
   "diagnostics",
   "definition",
   "references",
-] as const;
+  "hover",
+];
 const VALID_KINDS: ReadonlySet<IndexedCodeSymbol["kind"]> = new Set([
   "function",
   "class",
@@ -125,12 +130,51 @@ const renderFilteredRepoMap = (
   return lines.join("\n");
 };
 
-export const codeIntelligenceExecutor: ToolExecutor = {
+const findFirstSymbolPosition = (
+  text: string,
+  symbol: string,
+): { readonly line: number; readonly character: number } | undefined => {
+  const escaped = symbol.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+  const pattern = new RegExp(`\\b${escaped}\\b`, "u");
+  const lines = text.split(/\r?\n/u);
+  for (let i = 0; i < lines.length; i += 1) {
+    const lineText = lines[i] ?? "";
+    const match = pattern.exec(lineText);
+    if (match !== null) {
+      return { line: i + 1, character: match.index + 1 };
+    }
+  }
+  return undefined;
+};
+
+const parsePositiveIntOptional = (
+  raw: unknown,
+  fieldName: string,
+):
+  | { readonly ok: true; readonly value: number | undefined }
+  | { readonly ok: false; readonly reason: string } => {
+  if (raw === undefined) return { ok: true, value: undefined };
+  if (typeof raw !== "number" || !Number.isInteger(raw) || raw < 1) {
+    return {
+      ok: false,
+      reason: `${fieldName} must be a positive 1-based integer`,
+    };
+  }
+  return { ok: true, value: raw };
+};
+
+export interface CodeIntelligenceExecutorOptions {
+  readonly lspProvider?: LspCodeIntelligenceProvider;
+}
+
+export const makeCodeIntelligenceExecutor = (
+  options?: CodeIntelligenceExecutorOptions,
+): ToolExecutor => ({
   name: "code_intelligence",
   write: false,
   requiresApproval: () => false,
   execute: ({ intent, sandbox }) =>
-    Effect.sync((): ToolExecutionResult => {
+    Effect.promise(async (): Promise<ToolExecutionResult> => {
       let parsed: unknown;
       try {
         parsed = JSON.parse(intent.argumentsJson);
@@ -151,13 +195,15 @@ export const codeIntelligenceExecutor: ToolExecutor = {
         });
       }
       const obj = parsed as Record<string, unknown>;
-      const action = obj.action === undefined ? "repo_map" : String(obj.action);
-      if (!(VALID_ACTIONS as ReadonlyArray<string>).includes(action)) {
+      const rawAction =
+        obj.action === undefined ? "repo_map" : String(obj.action);
+      if (!(VALID_ACTIONS as ReadonlyArray<string>).includes(rawAction)) {
         return expectedFailureJson({
           ok: false,
           error: `action must be one of: ${VALID_ACTIONS.join(", ")}`,
         });
       }
+      const action = rawAction as CodeIntelligenceAction;
       const pathCheck = validateRelativePath(obj.path);
       if (!pathCheck.ok) {
         return expectedFailureJson({ ok: false, error: pathCheck.reason });
@@ -173,6 +219,14 @@ export const codeIntelligenceExecutor: ToolExecutor = {
           ok: false,
           error: "query must be a string",
         });
+      }
+      const lineCheck = parsePositiveIntOptional(obj.line, "line");
+      if (!lineCheck.ok) {
+        return expectedFailureJson({ ok: false, error: lineCheck.reason });
+      }
+      const charCheck = parsePositiveIntOptional(obj.character, "character");
+      if (!charCheck.ok) {
+        return expectedFailureJson({ ok: false, error: charCheck.reason });
       }
       if (
         obj.kind !== undefined &&
@@ -297,6 +351,143 @@ export const codeIntelligenceExecutor: ToolExecutor = {
       const kindFilter = obj.kind as IndexedCodeSymbol["kind"] | undefined;
       const exportedOnly = obj.exportedOnly === true;
 
+      const resolvedPosition =
+        lineCheck.value !== undefined
+          ? { line: lineCheck.value, character: charCheck.value ?? 1 }
+          : targetIsFile && symbolArg !== undefined
+            ? findFirstSymbolPosition(targetFileText, symbolArg)
+            : undefined;
+
+      if (
+        action === "hover" &&
+        (!targetIsFile || resolvedPosition === undefined)
+      ) {
+        return expectedFailureJson({
+          ok: false,
+          error:
+            "action 'hover' requires a file path and either line/character or a matching symbol",
+        });
+      }
+
+      // Attempt real LSP first whenever an LSP provider is bound and a file target is available.
+      let lspFallbackReason: string | undefined;
+      if (
+        options?.lspProvider !== undefined &&
+        targetIsFile &&
+        action !== "repo_map"
+      ) {
+        const lspOutcome = await options.lspProvider
+          .query({
+            action,
+            workspaceRoot: rootReal,
+            filePath: targetReal,
+            fileContent: targetFileText,
+            ...(resolvedPosition !== undefined
+              ? {
+                  line: resolvedPosition.line,
+                  character: resolvedPosition.character,
+                }
+              : {}),
+            ...(symbolArg !== undefined ? { symbol: symbolArg } : {}),
+            ...(queryLower.length > 0 ? { query: queryLower } : {}),
+            maxSymbols,
+          })
+          .catch((err: unknown) => ({
+            ok: false as const,
+            reason: err instanceof Error ? err.message : String(err),
+          }));
+
+        if (lspOutcome.ok) {
+          const filterSyms = (
+            list: ReadonlyArray<IndexedCodeSymbol>,
+          ): ReadonlyArray<IndexedCodeSymbol> =>
+            list
+              .filter((sym) => {
+                if (kindFilter !== undefined && sym.kind !== kindFilter) {
+                  return false;
+                }
+                if (exportedOnly && !sym.exported) return false;
+                if (
+                  action === "symbols" &&
+                  queryLower.length > 0 &&
+                  !sym.name.toLowerCase().includes(queryLower) &&
+                  !sym.path.toLowerCase().includes(queryLower)
+                ) {
+                  return false;
+                }
+                return true;
+              })
+              .slice(0, maxSymbols);
+
+          const syms = filterSyms(lspOutcome.symbols ?? []);
+          const defs = filterSyms(lspOutcome.definitions ?? []);
+          const refs = (lspOutcome.references ?? []).slice(0, maxSymbols);
+          const diags = (lspOutcome.diagnostics ?? []).slice(0, 100);
+          return succeedJson({
+            action,
+            engine: "lsp",
+            serverName: lspOutcome.serverName,
+            fileCount: 1,
+            symbolCount:
+              action === "definition" || action === "references"
+                ? defs.length
+                : syms.length,
+            truncated: false,
+            symbols:
+              action === "diagnostics" || action === "hover"
+                ? []
+                : action === "definition" || action === "references"
+                  ? defs
+                  : syms,
+            diagnostics: action === "diagnostics" ? diags : [],
+            ...(action === "definition" || action === "references"
+              ? { definitions: defs }
+              : {}),
+            ...(action === "references" ? { references: refs } : {}),
+            ...(action === "hover" ? { hover: lspOutcome.hover ?? null } : {}),
+          });
+        }
+        lspFallbackReason = lspOutcome.reason;
+      }
+
+      if (action === "hover") {
+        const relFile = relative(rootReal, targetReal).replaceAll("\\", "/");
+        const defs =
+          symbolArg !== undefined
+            ? findWorkspaceSymbolDefinitions(
+                [{ path: relFile, content: targetFileText }],
+                symbolArg,
+              )
+            : [];
+        const lineText =
+          targetFileText.split(/\r?\n/u)[(resolvedPosition?.line ?? 1) - 1] ??
+          "";
+        return succeedJson({
+          action,
+          engine: "fallback-ast",
+          ...(lspFallbackReason !== undefined ? { lspFallbackReason } : {}),
+          fileCount: 1,
+          symbolCount: defs.length,
+          truncated: false,
+          symbols: defs,
+          diagnostics: [],
+          hover:
+            defs[0] !== undefined
+              ? {
+                  contents: `${defs[0].exported ? "export " : ""}${defs[0].kind} ${defs[0].name} (${defs[0].path}:${defs[0].line})`,
+                  path: relFile,
+                  line: defs[0].line,
+                }
+              : lineText.trim().length > 0
+                ? {
+                    contents: lineText.trim(),
+                    path: relFile,
+                    line: resolvedPosition?.line ?? 1,
+                  }
+                : null,
+        });
+      }
+
       if (action === "definition" || action === "references") {
         if (symbolArg === undefined) {
           return expectedFailureJson({
@@ -334,8 +525,9 @@ export const codeIntelligenceExecutor: ToolExecutor = {
         ): ReadonlyArray<IndexedCodeSymbol> =>
           defs
             .filter((sym) => {
-              if (kindFilter !== undefined && sym.kind !== kindFilter)
+              if (kindFilter !== undefined && sym.kind !== kindFilter) {
                 return false;
+              }
               if (exportedOnly && !sym.exported) return false;
               return true;
             })
@@ -347,6 +539,8 @@ export const codeIntelligenceExecutor: ToolExecutor = {
           );
           return succeedJson({
             action,
+            engine: "fallback-ast",
+            ...(lspFallbackReason !== undefined ? { lspFallbackReason } : {}),
             fileCount: scopedFiles.length,
             symbolCount: defs.length,
             truncated: false,
@@ -364,6 +558,8 @@ export const codeIntelligenceExecutor: ToolExecutor = {
         const defs = filterDefs(refResult.definitions);
         return succeedJson({
           action,
+          engine: "fallback-ast",
+          ...(lspFallbackReason !== undefined ? { lspFallbackReason } : {}),
           fileCount: scopedFiles.length,
           symbolCount: defs.length,
           truncated: refResult.truncated,
@@ -427,6 +623,8 @@ export const codeIntelligenceExecutor: ToolExecutor = {
 
       return succeedJson({
         action,
+        engine: "fallback-ast",
+        ...(lspFallbackReason !== undefined ? { lspFallbackReason } : {}),
         fileCount,
         symbolCount: boundedSymbols.length,
         truncated,
@@ -437,4 +635,7 @@ export const codeIntelligenceExecutor: ToolExecutor = {
           : {}),
       });
     }),
-};
+});
+
+export const codeIntelligenceExecutor: ToolExecutor =
+  makeCodeIntelligenceExecutor();

@@ -6,11 +6,20 @@ const CODE_INTELLIGENCE_INPUT_SCHEMA = JSON.stringify({
   properties: {
     action: {
       type: "string",
-      enum: ["repo_map", "symbols", "diagnostics", "definition", "references"],
+      enum: [
+        "repo_map",
+        "symbols",
+        "diagnostics",
+        "definition",
+        "references",
+        "hover",
+      ],
     },
     path: { type: "string", minLength: 1, maxLength: 512 },
     symbol: { type: "string", minLength: 1, maxLength: 200 },
     query: { type: "string", minLength: 1, maxLength: 200 },
+    line: { type: "integer", minimum: 1 },
+    character: { type: "integer", minimum: 1 },
     kind: {
       type: "string",
       enum: [
@@ -34,6 +43,8 @@ const CODE_INTELLIGENCE_RESULT_SCHEMA = JSON.stringify({
   required: ["action", "fileCount", "symbolCount", "symbols", "diagnostics"],
   properties: {
     action: { type: "string" },
+    engine: { type: "string", enum: ["lsp", "fallback-ast"] },
+    serverName: { type: "string" },
     fileCount: { type: "integer" },
     symbolCount: { type: "integer" },
     truncated: { type: "boolean" },
@@ -41,7 +52,58 @@ const CODE_INTELLIGENCE_RESULT_SCHEMA = JSON.stringify({
     diagnostics: { type: "array" },
     definitions: { type: "array" },
     references: { type: "array" },
+    hover: { type: ["object", "null"] },
     repoMapMarkdown: { type: "string" },
+  },
+});
+
+const BROWSER_INPUT_SCHEMA = JSON.stringify({
+  type: "object",
+  required: ["action"],
+  additionalProperties: false,
+  properties: {
+    action: {
+      type: "string",
+      enum: [
+        "navigate",
+        "screenshot",
+        "click",
+        "fill",
+        "select",
+        "press",
+        "evaluate",
+        "console_logs",
+        "network_errors",
+        "close",
+      ],
+    },
+    url: { type: "string", minLength: 1, maxLength: 2048 },
+    selector: { type: "string", minLength: 1, maxLength: 500 },
+    value: { type: "string", maxLength: 8_000 },
+    key: { type: "string", minLength: 1, maxLength: 64 },
+    expression: { type: "string", minLength: 1, maxLength: 4_000 },
+    fullPage: { type: "boolean" },
+    clear: { type: "boolean" },
+    timeoutMs: { type: "integer", minimum: 500, maximum: 30_000 },
+  },
+});
+
+const BROWSER_RESULT_SCHEMA = JSON.stringify({
+  type: "object",
+  required: ["action", "ok"],
+  properties: {
+    action: { type: "string" },
+    ok: { type: "boolean" },
+    url: { type: "string" },
+    title: { type: "string" },
+    statusCode: { type: ["integer", "null"] },
+    blobRef: { type: "string" },
+    mimeType: { type: "string" },
+    byteSize: { type: "integer" },
+    value: {},
+    logs: { type: "array" },
+    errors: { type: "array" },
+    closed: { type: "boolean" },
   },
 });
 
@@ -109,13 +171,26 @@ const MEMORY_WRITE_RESULT_SCHEMA = JSON.stringify({
 export const CODE_INTELLIGENCE_DEFINITION: ToolDefinition = {
   name: "code_intelligence",
   version: "1",
-  hash: "code_intelligence-v2-ast-symbols-refs-diagnostics",
+  hash: "code_intelligence-v3-lsp-ast-symbols-refs-hover-diagnostics",
   description:
-    "Inspect structural AST symbols (functions, classes, methods, interfaces, types), cross-file definitions and references, repo map summaries, and syntax/static diagnostics for the workspace or a workspace-relative path.",
+    "Query real LSP compiler intelligence (definitions, references, hover types, document symbols, type diagnostics) with automatic structural AST fallback and repo map summaries.",
   inputSchemaJson: CODE_INTELLIGENCE_INPUT_SCHEMA,
   resultSchemaJson: CODE_INTELLIGENCE_RESULT_SCHEMA,
   capabilityMetadata: ["fs:read"],
   sideEffectSemantics: "ReadOnly",
+  source: "Builtin",
+};
+
+export const BROWSER_DEFINITION: ToolDefinition = {
+  name: "browser",
+  version: "1",
+  hash: "browser-v1-sandboxed-headless-inspection",
+  description:
+    "Control a sandboxed headless browser restricted to active workspace Dev Preview loopback URLs or validated public https:// URLs: navigate, interact (click/fill/select/press), capture PNG screenshots persisted to blob storage, evaluate bounded JS, and inspect console/network errors.",
+  inputSchemaJson: BROWSER_INPUT_SCHEMA,
+  resultSchemaJson: BROWSER_RESULT_SCHEMA,
+  capabilityMetadata: ["net:read"],
+  sideEffectSemantics: "Idempotent",
   source: "Builtin",
 };
 
@@ -128,6 +203,96 @@ export const MEMORY_READ_DEFINITION: ToolDefinition = {
   inputSchemaJson: MEMORY_READ_INPUT_SCHEMA,
   resultSchemaJson: MEMORY_READ_RESULT_SCHEMA,
   capabilityMetadata: ["fs:read"],
+  sideEffectSemantics: "ReadOnly",
+  source: "Builtin",
+};
+
+const FETCH_INPUT_SCHEMA = JSON.stringify({
+  type: "object",
+  required: ["url"],
+  additionalProperties: false,
+  properties: {
+    url: { type: "string", minLength: 1, maxLength: 4096 },
+    format: { enum: ["text", "markdown", "raw"] },
+    maxChars: { type: "integer", minimum: 1, maximum: 100_000 },
+    timeoutMs: { type: "integer", minimum: 1, maximum: 30_000 },
+  },
+});
+
+const FETCH_RESULT_SCHEMA = JSON.stringify({
+  type: "object",
+  required: [
+    "url",
+    "content",
+    "contentType",
+    "untrustedExternalContent",
+    "provenance",
+    "truncated",
+  ],
+  properties: {
+    url: { type: "string" },
+    content: { type: "string" },
+    contentType: { type: "string" },
+    untrustedExternalContent: { type: "boolean" },
+    provenance: { const: "ExternalUntrustedWebContent" },
+    truncated: { type: "boolean" },
+  },
+});
+
+const WEBSEARCH_INPUT_SCHEMA = JSON.stringify({
+  type: "object",
+  required: ["query"],
+  additionalProperties: false,
+  properties: {
+    query: { type: "string", minLength: 1, maxLength: 500 },
+    maxResults: { type: "integer", minimum: 1, maximum: 10 },
+  },
+});
+
+const WEBSEARCH_RESULT_SCHEMA = JSON.stringify({
+  type: "object",
+  required: [
+    "providerKind",
+    "querySummary",
+    "sourceUrls",
+    "results",
+    "untrustedExternalContent",
+    "provenance",
+    "truncated",
+  ],
+  properties: {
+    providerKind: { type: "string" },
+    querySummary: { type: "string" },
+    sourceUrls: { type: "array", items: { type: "string" } },
+    results: { type: "array" },
+    untrustedExternalContent: { type: "boolean" },
+    provenance: { const: "ExternalUntrustedWebContent" },
+    truncated: { type: "boolean" },
+  },
+});
+
+export const FETCH_DEFINITION: ToolDefinition = {
+  name: "fetch",
+  version: "1",
+  hash: "fetch-v1-public-http-untrusted",
+  description:
+    "Read bounded public HTTP or HTTPS content as untrusted external material.",
+  inputSchemaJson: FETCH_INPUT_SCHEMA,
+  resultSchemaJson: FETCH_RESULT_SCHEMA,
+  capabilityMetadata: ["net:read"],
+  sideEffectSemantics: "ReadOnly",
+  source: "Builtin",
+};
+
+export const WEBSEARCH_DEFINITION: ToolDefinition = {
+  name: "websearch",
+  version: "1",
+  hash: "websearch-v1-configured-provider-untrusted",
+  description:
+    "Search through the configured web-search provider and return untrusted source material.",
+  inputSchemaJson: WEBSEARCH_INPUT_SCHEMA,
+  resultSchemaJson: WEBSEARCH_RESULT_SCHEMA,
+  capabilityMetadata: ["net:read"],
   sideEffectSemantics: "ReadOnly",
   source: "Builtin",
 };

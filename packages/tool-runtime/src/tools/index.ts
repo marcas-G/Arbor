@@ -1,4 +1,5 @@
 export * from "./background-process.js";
+export * from "./browser.js";
 export * from "./code-intelligence-tool.js";
 export * from "./delete.js";
 export * from "./edit.js";
@@ -22,6 +23,7 @@ export * from "./write.js";
 
 import type { ToolExecutor } from "../runtime.js";
 import { backgroundProcessExecutor } from "./background-process.js";
+import { browserExecutor } from "./browser.js";
 import { codeIntelligenceExecutor } from "./code-intelligence-tool.js";
 import { deleteExecutor } from "./delete.js";
 import { editExecutor } from "./edit.js";
@@ -57,6 +59,7 @@ export const BUILTIN_EXECUTORS: ReadonlyArray<ToolExecutor> = [
   loadSkillExecutor,
   readArtifactExecutor,
   backgroundProcessExecutor,
+  browserExecutor,
   codeIntelligenceExecutor,
   memoryReadExecutor,
   memoryWriteExecutor,

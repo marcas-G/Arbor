@@ -330,6 +330,10 @@ export interface SingleWorkspaceConfig {
   readonly resolvePreviewBridge?: () =>
     | import("../transport/workspace-preview-gateway.js").WorkspacePreviewBridgeRegistry
     | undefined;
+  /** Optional resolver for the active daemon WorkspacePreviewGateway (browser preview allowlist). */
+  readonly resolvePreviewGateway?: () =>
+    | import("../transport/workspace-preview-gateway.js").WorkspacePreviewGateway
+    | undefined;
   /** Explicit test-only in-process fault probe; never loaded from env or a
    * public request. Production startup leaves this absent. */
   readonly qualificationProbe?: AgentLoopQualificationProbe;

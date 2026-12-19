@@ -6,6 +6,7 @@ export * from "./browser-automation.js";
 export * from "./catalog.js";
 export * from "./code-intelligence.js";
 export * from "./hooks.js";
+export * from "./lsp-protocol.js";
 export * from "./mcp/client.js";
 export * from "./reconciled-no-effect-candidate.js";
 export * from "./reconciliation.js";

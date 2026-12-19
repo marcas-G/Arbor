@@ -44,7 +44,11 @@ import {
   WorkspaceSandboxPolicyBindingPort,
 } from "@arbor/ports";
 import { UsageServiceLive } from "@arbor/projection-runtime";
-import { ReconciliationSourceLive } from "@arbor/tool-runtime";
+import {
+  type BrowserInspectionDriver,
+  type LspCodeIntelligenceProvider,
+  ReconciliationSourceLive,
+} from "@arbor/tool-runtime";
 import { WorkerDispatchPortLive } from "@arbor/worker-local";
 import { Effect, Layer } from "effect";
 import {
@@ -222,6 +226,8 @@ export const assembleDaemonAndTransportLayers = (params: {
   readonly hostConfigDir: string;
   readonly mcpToolBridge: McpToolBridge;
   readonly checkpointManager: WorkspaceCheckpointAndBridgeManager;
+  readonly lspProvider: LspCodeIntelligenceProvider;
+  readonly browserDriver: BrowserInspectionDriver;
   readonly trustedLocalProcessLayer?: Layer.Layer<never, unknown>;
   readonly foundation: ReturnType<typeof buildCommandAndToolFoundation>;
 }): Layer.Layer<SingleWorkspaceServices> => {
@@ -259,6 +265,8 @@ export const assembleDaemonAndTransportLayers = (params: {
     hostConfigDir,
     mcpToolBridge,
     checkpointManager,
+    lspProvider,
+    browserDriver,
     trustedLocalProcessLayer,
     foundation,
   } = params;
@@ -655,6 +663,14 @@ export const assembleDaemonAndTransportLayers = (params: {
                   subagentRunnerRef.run = undefined;
                   mcpToolBridge.dispose();
                 }),
+              ),
+              Effect.andThen(
+                Effect.promise(() =>
+                  Promise.all([
+                    lspProvider.disposeAll?.() ?? Promise.resolve(),
+                    browserDriver.disposeAll?.() ?? Promise.resolve(),
+                  ]).then(() => undefined),
+                ),
               ),
             ),
           );

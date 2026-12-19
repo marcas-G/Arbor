@@ -109,6 +109,7 @@ const verifierExecutableTools = new Set([
   "load_skill",
   "read_artifact",
   "code_intelligence",
+  "browser",
   "fetch",
   "websearch",
   "shell",
@@ -116,7 +117,7 @@ const verifierExecutableTools = new Set([
 
 /** Network executable tools filtered out of RootConversation when Workspace
  * network is Disabled. */
-const rootConversationNetworkTools = new Set(["fetch", "websearch"]);
+const rootConversationNetworkTools = new Set(["fetch", "websearch", "browser"]);
 
 const isNetworkExecutableTool = (tool: ModelFacingToolDefinition): boolean =>
   rootConversationNetworkTools.has(tool.name) ||
