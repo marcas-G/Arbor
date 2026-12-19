@@ -210,7 +210,7 @@ test("classifyControlPlaneState enforces backpressure, trusted authors, redlines
   assert.equal(state.health.draftBackpressureActive, true);
   assert.equal(state.health.openUntriagedIssueCount, 1);
   assert.equal(state.health.issueBackpressureActive, true);
-  assert.equal(state.redAlerts.p0Issues.length, 1);
+  assert.equal(state.redAlerts.urgentIssues.length, 1);
   assert.equal(state.redAlerts.untrustedItems.length, 1);
   assert.equal(state.redAlerts.untrustedItems[0].author, "random-stranger");
   assert.equal(state.pendingDecisions.draftPrs.length, 1);

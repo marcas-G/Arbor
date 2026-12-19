@@ -301,7 +301,7 @@ export function classifyControlPlaneState({
 
   const untrustedItems = [];
   const protectedItems = [];
-  const p0Issues = [];
+  const urgentIssues = [];
   const pendingDecisionPrs = [];
   const pendingDecisionIssues = [];
   const reviewReadyPrs = [];
@@ -396,7 +396,7 @@ export function classifyControlPlaneState({
       labels.includes("protected-boundary") ||
       labels.includes("type/proposal") ||
       protectedMatches.length > 0;
-    const isP0 = labels.includes("priority/p0");
+    const isUrgentPriority = labels.includes("priority/p0");
     const isDecisionBlocked =
       labels.includes("needs-decision") ||
       labels.includes("blocked") ||
@@ -426,8 +426,8 @@ export function classifyControlPlaneState({
       openUntriagedIssueCount += 1;
     }
 
-    if (isP0) {
-      p0Issues.push(record);
+    if (isUrgentPriority) {
+      urgentIssues.push(record);
     } else if (isProtected && !isLinkedByPr) {
       protectedItems.push(record);
     }
@@ -447,7 +447,7 @@ export function classifyControlPlaneState({
       benchmarkRegression: benchmarkLedger?.isRegression
         ? benchmarkLedger
         : null,
-      p0Issues: sortByPriorityAndRecency(p0Issues),
+      urgentIssues: sortByPriorityAndRecency(urgentIssues),
       protectedItems: sortByPriorityAndRecency(protectedItems),
       untrustedItems: sortByPriorityAndRecency(untrustedItems),
     },
@@ -499,7 +499,7 @@ export function renderDecisionInboxMarkdown(
   lines.push("");
   const hasAnyRed =
     Boolean(redAlerts.benchmarkRegression) ||
-    redAlerts.p0Issues.length > 0 ||
+    redAlerts.urgentIssues.length > 0 ||
     redAlerts.protectedItems.length > 0 ||
     redAlerts.untrustedItems.length > 0;
 
@@ -520,10 +520,10 @@ export function renderDecisionInboxMarkdown(
       );
       lines.push("");
     }
-    if (redAlerts.p0Issues.length > 0) {
+    if (redAlerts.urgentIssues.length > 0) {
       lines.push("### P0 阻断级缺陷（绕过普通背压，建议优先拍板）");
       lines.push("");
-      for (const item of redAlerts.p0Issues) {
+      for (const item of redAlerts.urgentIssues) {
         const linked = item.isLinkedByPr
           ? "（已有 Draft PR）"
           : "（待分诊/修复）";

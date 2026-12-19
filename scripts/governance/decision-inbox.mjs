@@ -240,7 +240,7 @@ function main() {
           summary: {
             redAlerts: {
               benchmarkRegression: Boolean(state.redAlerts.benchmarkRegression),
-              p0Issues: state.redAlerts.p0Issues.length,
+              urgentIssues: state.redAlerts.urgentIssues.length,
               protectedItems: state.redAlerts.protectedItems.length,
               untrustedItems: state.redAlerts.untrustedItems.length,
             },
@@ -279,7 +279,7 @@ function main() {
         url: published.url,
         openDraftPrs: `${state.health.openDraftPrCount}/${state.health.maxOpenDraftPrs}`,
         openUntriagedIssues: `${state.health.openUntriagedIssueCount}/${state.health.maxOpenUntriagedIssues}`,
-        p0Issues: state.redAlerts.p0Issues.length,
+        urgentIssues: state.redAlerts.urgentIssues.length,
         protectedItems: state.redAlerts.protectedItems.length,
         pendingDecisionPrs: state.pendingDecisions.draftPrs.length,
         pendingDecisionIssues: state.pendingDecisions.issues.length,
