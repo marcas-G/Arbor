@@ -13,18 +13,24 @@ import {
   READ_ARTIFACT_DEFINITION,
 } from "./catalog-wave1c.js";
 import {
+  BROWSER_DEFINITION,
   CODE_INTELLIGENCE_DEFINITION,
+  FETCH_DEFINITION,
   MEMORY_READ_DEFINITION,
   MEMORY_WRITE_DEFINITION,
+  WEBSEARCH_DEFINITION,
 } from "./catalog-wave3b.js";
 
 export {
   BACKGROUND_PROCESS_DEFINITION,
+  BROWSER_DEFINITION,
   CODE_INTELLIGENCE_DEFINITION,
+  FETCH_DEFINITION,
   LOAD_SKILL_DEFINITION,
   MEMORY_READ_DEFINITION,
   MEMORY_WRITE_DEFINITION,
   READ_ARTIFACT_DEFINITION,
+  WEBSEARCH_DEFINITION,
 };
 
 /** P4 `01` §1, `08`; DID v1.25 EWB. Exact input/result schemas are
@@ -320,70 +326,6 @@ const MOVE_RESULT_SCHEMA = JSON.stringify({
   },
 });
 
-const FETCH_INPUT_SCHEMA = JSON.stringify({
-  type: "object",
-  required: ["url"],
-  additionalProperties: false,
-  properties: {
-    url: { type: "string", minLength: 1, maxLength: 4096 },
-    format: { enum: ["text", "markdown", "raw"] },
-    maxChars: { type: "integer", minimum: 1, maximum: 100_000 },
-    timeoutMs: { type: "integer", minimum: 1, maximum: 30_000 },
-  },
-});
-
-const FETCH_RESULT_SCHEMA = JSON.stringify({
-  type: "object",
-  required: [
-    "url",
-    "content",
-    "contentType",
-    "untrustedExternalContent",
-    "provenance",
-    "truncated",
-  ],
-  properties: {
-    url: { type: "string" },
-    content: { type: "string" },
-    contentType: { type: "string" },
-    untrustedExternalContent: { type: "boolean" },
-    provenance: { const: "ExternalUntrustedWebContent" },
-    truncated: { type: "boolean" },
-  },
-});
-
-const WEBSEARCH_INPUT_SCHEMA = JSON.stringify({
-  type: "object",
-  required: ["query"],
-  additionalProperties: false,
-  properties: {
-    query: { type: "string", minLength: 1, maxLength: 500 },
-    maxResults: { type: "integer", minimum: 1, maximum: 10 },
-  },
-});
-
-const WEBSEARCH_RESULT_SCHEMA = JSON.stringify({
-  type: "object",
-  required: [
-    "providerKind",
-    "querySummary",
-    "sourceUrls",
-    "results",
-    "untrustedExternalContent",
-    "provenance",
-    "truncated",
-  ],
-  properties: {
-    providerKind: { type: "string" },
-    querySummary: { type: "string" },
-    sourceUrls: { type: "array", items: { type: "string" } },
-    results: { type: "array" },
-    untrustedExternalContent: { type: "boolean" },
-    provenance: { const: "ExternalUntrustedWebContent" },
-    truncated: { type: "boolean" },
-  },
-});
-
 export const READ_DEFINITION: ToolDefinition = {
   name: "read",
   version: "2",
@@ -536,32 +478,6 @@ export const MOVE_DEFINITION: ToolDefinition = {
   source: "Builtin",
 };
 
-export const FETCH_DEFINITION: ToolDefinition = {
-  name: "fetch",
-  version: "1",
-  hash: "fetch-v1-public-http-untrusted",
-  description:
-    "Read bounded public HTTP or HTTPS content as untrusted external material.",
-  inputSchemaJson: FETCH_INPUT_SCHEMA,
-  resultSchemaJson: FETCH_RESULT_SCHEMA,
-  capabilityMetadata: ["net:read"],
-  sideEffectSemantics: "ReadOnly",
-  source: "Builtin",
-};
-
-export const WEBSEARCH_DEFINITION: ToolDefinition = {
-  name: "websearch",
-  version: "1",
-  hash: "websearch-v1-configured-provider-untrusted",
-  description:
-    "Search through the configured web-search provider and return untrusted source material.",
-  inputSchemaJson: WEBSEARCH_INPUT_SCHEMA,
-  resultSchemaJson: WEBSEARCH_RESULT_SCHEMA,
-  capabilityMetadata: ["net:read"],
-  sideEffectSemantics: "ReadOnly",
-  source: "Builtin",
-};
-
 export const BUILTIN_TOOLS: ReadonlyArray<ToolDefinition> = [
   READ_DEFINITION,
   WRITE_DEFINITION,
@@ -579,6 +495,7 @@ export const BUILTIN_TOOLS: ReadonlyArray<ToolDefinition> = [
   LOAD_SKILL_DEFINITION,
   READ_ARTIFACT_DEFINITION,
   BACKGROUND_PROCESS_DEFINITION,
+  BROWSER_DEFINITION,
   CODE_INTELLIGENCE_DEFINITION,
   MEMORY_READ_DEFINITION,
   MEMORY_WRITE_DEFINITION,
@@ -606,6 +523,7 @@ export interface ToolCatalogConfig {
   readonly extraDefinitions?: () => ReadonlyArray<ToolDefinition>;
   readonly isRegisteredToolEnabled?: (tool: ToolDefinition) => boolean;
   readonly webSearchConfigured?: boolean | (() => boolean);
+  readonly browserAvailable?: boolean | (() => boolean);
   readonly processExecutionMode?: "Disabled" | "NativeOsSupportedOnly";
   /** True only when composition verified the exact release-qualified tuple. */
   readonly nativeOsSupportedTupleAvailable?: boolean;
@@ -635,6 +553,21 @@ const safeCall = <T>(fn: () => T, fallback: T): T => {
     return fallback;
   }
 };
+
+const evalBoolFlag = (flag: boolean | (() => boolean) | undefined): boolean =>
+  typeof flag === "function"
+    ? safeCall(() => flag() === true, false)
+    : flag === true;
+
+const LINUX_ONLY_BUILTINS = new Set([
+  "write",
+  "glob",
+  "grep",
+  "edit",
+  "multi_edit",
+  "delete",
+  "move",
+]);
 
 const loadRegisteredDefinitions = (
   registry: import("@arbor/ports").ProjectToolRegistryService,
@@ -728,30 +661,20 @@ export const ToolCatalogPortLive = (
         config.testOnlyAllowTrustedLocalProcessExecution === true ||
         (config.processExecutionMode === "NativeOsSupportedOnly" &&
           config.nativeOsSupportedTupleAvailable === true);
-      const wsCfg = config.webSearchConfigured;
-      const isWebSearchConfigured = (): boolean =>
-        typeof wsCfg === "function"
-          ? safeCall(() => wsCfg() === true, false)
-          : wsCfg === true;
       const releaseTools = (tools: ReadonlyArray<ToolDefinition>) => {
-        const webSearchAvailable = isWebSearchConfigured();
+        const webSearchAvailable = evalBoolFlag(config.webSearchConfigured);
+        const browserEnabled =
+          shellAvailable && evalBoolFlag(config.browserAvailable);
         return tools.filter(
           (tool) =>
             tool.name !== "memory_write" &&
             (shellAvailable ||
               (tool.name !== "shell" && tool.name !== "background_process")) &&
             (webSearchAvailable || tool.name !== "websearch") &&
+            (browserEnabled || tool.name !== "browser") &&
             (process.platform === "linux" ||
               tool.source !== "Builtin" ||
-              ![
-                "write",
-                "glob",
-                "grep",
-                "edit",
-                "multi_edit",
-                "delete",
-                "move",
-              ].includes(tool.name)),
+              !LINUX_ONLY_BUILTINS.has(tool.name)),
         );
       };
 

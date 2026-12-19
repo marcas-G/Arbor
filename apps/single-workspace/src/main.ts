@@ -30,7 +30,10 @@ import {
 } from "./settings/trusted-project-directories.js";
 import { LOCAL_PRINCIPAL, makeStaticAuthenticator } from "./transport/auth.js";
 import { ensureInternalLinuxSandboxReady } from "./transport/linux-environment-install.js";
-import type { WorkspacePreviewBridgeRegistry } from "./transport/workspace-preview-gateway.js";
+import type {
+  WorkspacePreviewBridgeRegistry,
+  WorkspacePreviewGateway,
+} from "./transport/workspace-preview-gateway.js";
 
 export {
   main,
@@ -306,9 +309,14 @@ if (
     const previewBridgeRef: {
       current: WorkspacePreviewBridgeRegistry | undefined;
     } = { current: undefined };
+    const previewGatewayRef: {
+      current: WorkspacePreviewGateway | undefined;
+    } = { current: undefined };
     const config: ProductionDaemonRunConfig = {
       previewBridgeRef,
+      previewGatewayRef,
       resolvePreviewBridge: () => previewBridgeRef.current,
+      resolvePreviewGateway: () => previewGatewayRef.current,
       databaseFile: runtimePaths.databaseFile,
       ...(runtimePaths.blobRoot !== undefined
         ? { blobRoot: runtimePaths.blobRoot }

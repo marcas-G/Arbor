@@ -111,6 +111,9 @@ import { SandboxPolicyCandidateBoundaryReadPortLive } from "../sandbox/sandbox-p
 import { makeExternalServiceSettings } from "../settings/external-service-settings.js";
 import { defaultArborConfigPath } from "../settings/provider-config.js";
 import { isWorkspaceRootTrusted } from "../settings/workspace-customization-loader.js";
+import { makeHeadlessBrowserCdpDriver } from "../transport/headless-browser-cdp.js";
+import { makeLspSocketCodeIntelligenceProvider } from "../transport/lsp-socket-bridge.js";
+import { isSafeMcpHttpUrlWithDns } from "../transport/v1-mcp-ssrf.js";
 import type { SingleWorkspaceConfig } from "./config.js";
 import { memoizeLayer } from "./memoize-layer.js";
 
@@ -232,6 +235,13 @@ export const buildBaseRepositoryLayers = (
       ? { dataDir: checkpointDataDir }
       : undefined,
   );
+  const lspProvider = makeLspSocketCodeIntelligenceProvider({
+    isWorkspaceRootTrusted: defaultTrustCheck,
+  });
+  const browserDriver = makeHeadlessBrowserCdpDriver({
+    validatePublicUrl: (url) =>
+      isSafeMcpHttpUrlWithDns(url, { allowLoopback: false }),
+  });
   let webSearchConfigWarned = false;
   const buildCatalogConfig = (sql: SqlClientService): ToolCatalogConfig => ({
     ...(config.projectId !== undefined ? { projectId: config.projectId } : {}),
@@ -257,6 +267,7 @@ export const buildBaseRepositoryLayers = (
         return false;
       }
     },
+    browserAvailable: () => browserDriver.isAvailable(),
     processExecutionMode:
       config.processExecutionMode ??
       (nativeOsSupportedTupleAvailable ? "NativeOsSupportedOnly" : "Disabled"),
@@ -412,6 +423,8 @@ export const buildBaseRepositoryLayers = (
     hostConfigDir,
     mcpToolBridge,
     checkpointManager,
+    lspProvider,
+    browserDriver,
     projectToolRegistry,
     toolDefinitionStore,
     sandboxAuthoritySnapshotLayer,
