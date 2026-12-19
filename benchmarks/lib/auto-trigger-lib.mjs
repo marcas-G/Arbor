@@ -1,10 +1,4 @@
-import {
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 
 export const AUTO_TRIGGER_STATE_SCHEMA =
@@ -56,8 +50,13 @@ export const parseMergedPrsFromLog = (logOutput) => {
 };
 
 export const readAutoTriggerState = (statePath) => {
-  if (!existsSync(statePath)) return null;
-  const raw = readFileSync(statePath, "utf8");
+  let raw;
+  try {
+    raw = readFileSync(statePath, "utf8");
+  } catch (err) {
+    if (err?.code === "ENOENT") return null;
+    throw err;
+  }
   const parsed = JSON.parse(raw);
   if (!parsed || typeof parsed !== "object") return null;
   return parsed;
@@ -134,37 +133,70 @@ const isPidAlive = (pid) => {
   }
 };
 
+const tryWriteLockExclusive = (lockPath, payload) => {
+  try {
+    writeFileSync(lockPath, `${JSON.stringify(payload, null, 2)}\n`, {
+      flag: "wx",
+      mode: 0o600,
+    });
+    return true;
+  } catch (err) {
+    if (err?.code === "EEXIST") return false;
+    throw err;
+  }
+};
+
+const readLockHolder = (lockPath) => {
+  try {
+    return JSON.parse(readFileSync(lockPath, "utf8"));
+  } catch {
+    return null;
+  }
+};
+
 /**
  * Acquire an exclusive lockfile with automatic stale-PID recovery so
  * overlapping hourly ticks never launch concurrent E2E benchmark runs.
  */
 export const acquireAutoTriggerLock = (lockPath, maxAgeMs = 4 * 3600_000) => {
   mkdirSync(dirname(lockPath), { recursive: true });
-  if (existsSync(lockPath)) {
-    try {
-      const existing = JSON.parse(readFileSync(lockPath, "utf8"));
-      const ageMs = Date.now() - Date.parse(existing.acquiredAt ?? 0);
-      if (isPidAlive(existing.pid) && ageMs < maxAgeMs) {
-        return {
-          acquired: false,
-          holder: existing,
-          release: () => {},
-        };
-      }
-    } catch {
-      // Malformed lockfile -> reclaim
-    }
-    rmSync(lockPath, { force: true });
-  }
-
   const payload = {
     pid: process.pid,
     acquiredAt: new Date().toISOString(),
   };
-  writeFileSync(lockPath, `${JSON.stringify(payload, null, 2)}\n`, {
-    flag: "wx",
-    mode: 0o600,
-  });
+
+  if (tryWriteLockExclusive(lockPath, payload)) {
+    return {
+      acquired: true,
+      holder: payload,
+      release: () => {
+        rmSync(lockPath, { force: true });
+      },
+    };
+  }
+
+  const existing = readLockHolder(lockPath);
+  if (existing) {
+    const ageMs = Date.now() - Date.parse(existing.acquiredAt ?? 0);
+    if (isPidAlive(existing.pid) && ageMs < maxAgeMs) {
+      return {
+        acquired: false,
+        holder: existing,
+        release: () => {},
+      };
+    }
+  }
+
+  // Reclaim stale or malformed lockfile, then atomically re-attempt O_EXCL create.
+  rmSync(lockPath, { force: true });
+  if (!tryWriteLockExclusive(lockPath, payload)) {
+    return {
+      acquired: false,
+      holder: readLockHolder(lockPath),
+      release: () => {},
+    };
+  }
+
   return {
     acquired: true,
     holder: payload,

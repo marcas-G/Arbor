@@ -131,4 +131,3 @@ pnpm bench:auto -- --threshold 5 --seed-only
 # Execute auto-trigger gate (used by the hourly :15 local automation)
 pnpm bench:auto -- --threshold 5 --mode live --tier fast --publish-github
 ```
-
