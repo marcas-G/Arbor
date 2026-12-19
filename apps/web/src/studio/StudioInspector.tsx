@@ -20,7 +20,9 @@ import { useSession } from "../session/SessionContext.js";
 import type { ProjectedChangedFile } from "../views/diffModel.js";
 import { LocalPreviewCard } from "../views/LocalPreviewCard.js";
 import { WorkDiffReviewPanel } from "../views/WorkDiffReviewPanel.js";
+import { WorkspaceCheckpointsPanel } from "../views/WorkspaceCheckpointsPanel.js";
 import { WorkspaceFileBrowser } from "../views/WorkspaceFileBrowser.js";
+import { WorkspaceGitPrPanel } from "../views/WorkspaceGitPrPanel.js";
 import { WorkspaceTerminalPanel } from "../views/WorkspaceTerminalPanel.js";
 import { type StudioInspectorTab, useStudio } from "./StudioContext.js";
 import { StudioOverviewTab } from "./StudioOverviewTab.js";
@@ -34,6 +36,8 @@ export type { StudioInspectorTab } from "./StudioContext.js";
 const VALID_INSPECTOR_TABS: ReadonlySet<string> = new Set<StudioInspectorTab>([
   "diff",
   "verify",
+  "checkpoints",
+  "git",
   "files",
   "memory",
   "terminal",
@@ -254,6 +258,11 @@ export function StudioInspector({
             options={[
               { value: "diff", label: t("studio.inspectorTabDiff") },
               { value: "verify", label: t("studio.inspectorTabVerify") },
+              {
+                value: "checkpoints",
+                label: t("studio.inspectorTabCheckpoints"),
+              },
+              { value: "git", label: t("studio.inspectorTabGit") },
               { value: "files", label: t("studio.inspectorTabFiles") },
               { value: "memory", label: t("studio.inspectorTabMemory") },
               { value: "terminal", label: t("studio.inspectorTabTerminal") },
@@ -419,6 +428,21 @@ export function StudioInspector({
                 </div>
               ) : null}
             </div>
+          ) : activeTab === "checkpoints" ? (
+            <WorkspaceCheckpointsPanel
+              key={node.workspaceId}
+              workspaceId={node.workspaceId}
+              token={token}
+              disabled={node.status === "retired"}
+              isExecuting={isExecuting}
+            />
+          ) : activeTab === "git" ? (
+            <WorkspaceGitPrPanel
+              key={node.workspaceId}
+              workspaceId={node.workspaceId}
+              token={token}
+              disabled={node.status === "retired"}
+            />
           ) : activeTab === "files" ? (
             <WorkspaceFileBrowser
               key={node.workspaceId}

@@ -150,6 +150,7 @@ export const handleCheckpointsRoute = async (
     );
     return true;
   }
+  const mgr = config.checkpointManager ?? sharedCheckpointMgr;
   if (body?.action === "create") {
     let root: string | null;
     try {
@@ -165,11 +166,12 @@ export const handleCheckpointsRoute = async (
     }
     const created =
       root !== null
-        ? sharedCheckpointMgr.createCheckpoint({
+        ? mgr.createCheckpoint({
             workspaceId,
             workspaceRoot: root,
             label: body.label ?? "Step checkpoint",
             filePaths: Array.isArray(body.filePaths) ? body.filePaths : [],
+            kind: "manual",
           })
         : null;
     sendJson(response, 200, {
@@ -177,8 +179,8 @@ export const handleCheckpointsRoute = async (
       status: 200,
       body: {
         checkpoint: created,
-        checkpoints: sharedCheckpointMgr.listCheckpoints(workspaceId),
-        branches: sharedCheckpointMgr.listBranches(workspaceId),
+        checkpoints: mgr.listCheckpoints(workspaceId),
+        branches: mgr.listBranches(workspaceId),
       },
     });
     return true;
@@ -198,17 +200,18 @@ export const handleCheckpointsRoute = async (
     }
     const restored =
       root !== null
-        ? sharedCheckpointMgr.restoreCheckpoint({
+        ? mgr.restoreCheckpoint({
             workspaceId,
             workspaceRoot: root,
             checkpointId: body.checkpointId,
+            createSafetyBackup: true,
           })
-        : { restored: false, restoredFiles: [] };
+        : { restored: false, restoredFiles: [], deletedFiles: [] };
     sendJson(response, 200, { ok: true, status: 200, body: restored });
     return true;
   }
   if (body?.action === "branch") {
-    const branch = sharedCheckpointMgr.createBranch({
+    const branch = mgr.createBranch({
       workspaceId,
       name: body.branchName ?? "branch",
       ...(typeof body.checkpointId === "string"
@@ -220,7 +223,7 @@ export const handleCheckpointsRoute = async (
       status: 200,
       body: {
         branch,
-        branches: sharedCheckpointMgr.listBranches(workspaceId),
+        branches: mgr.listBranches(workspaceId),
       },
     });
     return true;
@@ -229,8 +232,8 @@ export const handleCheckpointsRoute = async (
     ok: true,
     status: 200,
     body: {
-      checkpoints: sharedCheckpointMgr.listCheckpoints(workspaceId),
-      branches: sharedCheckpointMgr.listBranches(workspaceId),
+      checkpoints: mgr.listCheckpoints(workspaceId),
+      branches: mgr.listBranches(workspaceId),
     },
   });
   return true;

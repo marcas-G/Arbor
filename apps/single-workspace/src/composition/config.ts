@@ -133,6 +133,7 @@ import type {
   SemanticCpuRoleModelResolver,
   SemanticCpuWarmRegistry,
 } from "../runtime/semantic-cpu-bridge-port.js";
+import type { WorkspaceCheckpointService } from "../runtime/step-checkpoints.js";
 import type { WorkspaceDreamingService } from "../runtime/workspace-dreaming-service.js";
 import type { WorkspacePermissionService } from "../runtime/workspace-permission-service.js";
 import type { SandboxPolicyDecisionPreparationQualificationProbe } from "../sandbox/sandbox-policy-decision-preparation.js";
@@ -447,6 +448,7 @@ export type SingleWorkspaceServices =
   | SemanticCpuExecutorBridge
   | SemanticCpuRoleModelResolver
   | McpToolBridgeService
+  | WorkspaceCheckpointService
   | ProviderAdmission;
 
 export interface RuntimeLayerInjectionOptions {

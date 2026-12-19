@@ -514,6 +514,7 @@ const buildSingleWorkspaceLayerInternal = (
     allowTrustedLocalForFunctionalTests,
     hostConfigDir: baseRepoBundle.hostConfigDir,
     mcpToolBridge: baseRepoBundle.mcpToolBridge,
+    checkpointManager: baseRepoBundle.checkpointManager,
     toolDefinitionStore: baseRepoBundle.toolDefinitionStore,
     repos,
     infra,
@@ -574,6 +575,7 @@ const buildSingleWorkspaceLayerInternal = (
     scheduler,
     hostConfigDir: baseRepoBundle.hostConfigDir,
     mcpToolBridge: baseRepoBundle.mcpToolBridge,
+    checkpointManager: baseRepoBundle.checkpointManager,
     ...(options.trustedLocalProcessLayer === undefined
       ? {}
       : { trustedLocalProcessLayer: options.trustedLocalProcessLayer }),

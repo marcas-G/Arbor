@@ -103,6 +103,7 @@ import {
   makeMcpToolBridge,
 } from "../runtime/mcp-tool-bridge.js";
 import type { RuntimeIdentity } from "../runtime/runtime-info.js";
+import { makeWorkspaceCheckpointAndBridgeManager } from "../runtime/step-checkpoints.js";
 import { makeWorkspaceLongTermMemoryLayer } from "../runtime/workspace-long-term-memory.js";
 import { CurrentSandboxAuthoritySnapshotPortLive } from "../sandbox/current-sandbox-authority-snapshot-port.js";
 import { SandboxAuthoritySnapshotLive } from "../sandbox/sandbox-authority-bundle.js";
@@ -220,6 +221,17 @@ export const buildBaseRepositoryLayers = (
     isWorkspaceRootTrusted: defaultTrustCheck,
     ...(config.mcpRuntime ?? {}),
   });
+  const checkpointDataDir =
+    config.databaseFile !== ":memory:"
+      ? dirname(resolve(config.databaseFile))
+      : process.env.ARBOR_DATA_DIR && process.env.ARBOR_DATA_DIR.trim() !== ""
+        ? resolve(process.env.ARBOR_DATA_DIR)
+        : undefined;
+  const checkpointManager = makeWorkspaceCheckpointAndBridgeManager(
+    checkpointDataDir !== undefined
+      ? { dataDir: checkpointDataDir }
+      : undefined,
+  );
   let webSearchConfigWarned = false;
   const buildCatalogConfig = (sql: SqlClientService): ToolCatalogConfig => ({
     ...(config.projectId !== undefined ? { projectId: config.projectId } : {}),
@@ -399,6 +411,7 @@ export const buildBaseRepositoryLayers = (
   return {
     hostConfigDir,
     mcpToolBridge,
+    checkpointManager,
     projectToolRegistry,
     toolDefinitionStore,
     sandboxAuthoritySnapshotLayer,

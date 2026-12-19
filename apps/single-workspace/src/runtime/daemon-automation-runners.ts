@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { CronScheduleRuleDto } from "@arbor/api-contracts";
+import type { AttentionRow, CronScheduleRuleDto } from "@arbor/api-contracts";
 import {
   type CommandGatewayService,
   newUuid7,
@@ -20,6 +20,7 @@ import { Effect } from "effect";
 import type { SqlClient } from "effect/unstable/sql/SqlClient";
 import { makeNotificationSettingsStore } from "../settings/notification-settings.js";
 import { LOCAL_PRINCIPAL } from "../transport/auth.js";
+import type { TransportCore } from "../transport/core.js";
 import type { HttpShell } from "../transport/http.js";
 import {
   cronUtcMinuteBucket,
@@ -276,39 +277,53 @@ export const startCronScheduleRunner = (
   };
 };
 
-interface AttentionViewItem {
-  readonly id?: string;
-  readonly attentionId?: string;
-  readonly severity?: string;
-  readonly category?: string;
-  readonly kind?: string;
-  readonly workspaceId?: string;
-  readonly title?: string;
-  readonly summary?: string;
-  readonly message?: string;
-}
+const MAX_WEBHOOK_RETRIES_PER_KEY = 3;
 
-export const startNotificationWebhookDispatcher = (deps: {
-  readonly dataDir: string;
-  readonly sql: SqlClient;
-  readonly http: HttpShell;
-}): { readonly stop: () => void; readonly pollNow: () => Promise<void> } => {
+const classifyAttentionRowKind = (
+  row: AttentionRow,
+): "ActionRequired" | "VerificationReady" | null => {
+  if (
+    row.verificationId !== undefined ||
+    row.source === "VerifierOrphan" ||
+    row.source === "F18VerificationSignalReconciliation"
+  ) {
+    return "VerificationReady";
+  }
+  if (row.severity === "ActionRequired") {
+    return "ActionRequired";
+  }
+  return null;
+};
+
+export const startNotificationWebhookDispatcher = (
+  deps: {
+    readonly dataDir: string;
+    readonly sql: SqlClient;
+    readonly core: TransportCore;
+    readonly fetchImpl?: typeof fetch;
+  },
+  options?: {
+    readonly enableTimer?: boolean;
+    readonly seedOnStart?: boolean;
+  },
+): { readonly stop: () => void; readonly pollNow: () => Promise<void> } => {
   const seenKeys = new Set<string>();
-  let seeded = false;
+  const failureCounts = new Map<string, number>();
+  let seeded = options?.seedOnStart === false;
   let busy = false;
+  const localPrincipal = parse(Principal)(LOCAL_PRINCIPAL);
 
   const pollNow = async (): Promise<void> => {
     if (busy) return;
     busy = true;
     try {
-      const store = makeNotificationSettingsStore(deps.dataDir);
+      const store = makeNotificationSettingsStore(deps.dataDir, deps.fetchImpl);
       const settings = store.read();
       if (
         settings.webhookUrl === undefined ||
         settings.webhookUrl.trim().length === 0 ||
         settings.webhookEvents.length === 0
       ) {
-        seeded = true;
         return;
       }
       const projects = await Effect.runPromise(
@@ -321,47 +336,98 @@ export const startNotificationWebhookDispatcher = (deps: {
       ).catch(() => []);
 
       for (const proj of projects) {
-        const res = await Effect.runPromise(
-          deps.http.handle({
-            method: "GET",
-            path: `/views/project-attention?projectId=${encodeURIComponent(proj.project_id)}`,
-          }),
-        ).catch(() => null);
-        if (
-          res === null ||
-          !res.ok ||
-          typeof res.body !== "object" ||
-          res.body === null
-        ) {
+        let projectId: ProjectId;
+        try {
+          projectId = parse(ProjectId)(proj.project_id);
+        } catch {
           continue;
         }
-        const rawItems = (
-          res.body as { readonly items?: ReadonlyArray<AttentionViewItem> }
-        ).items;
-        if (!Array.isArray(rawItems)) continue;
-        for (const item of rawItems) {
-          const itemId = item.attentionId ?? item.id;
-          if (typeof itemId !== "string" || itemId.length === 0) continue;
-          const isVerification =
-            item.category === "Verification" ||
-            item.kind === "VerificationReady";
-          const kind: "ActionRequired" | "VerificationReady" | null =
-            isVerification
-              ? "VerificationReady"
-              : item.severity === "ActionRequired"
-                ? "ActionRequired"
-                : null;
-          if (kind === null) continue;
-          const dedupeKey = `${proj.project_id}:${kind}:${itemId}`;
-          if (seenKeys.has(dedupeKey)) continue;
-          seenKeys.add(dedupeKey);
-          if (!seeded) continue;
-          await store.dispatchWebhook({
-            kind,
-            workspaceId: item.workspaceId ?? proj.project_id,
-            title: item.title ?? kind,
-            summary: item.summary ?? item.message ?? "",
+        const candidates: Array<{
+          readonly dedupeKey: string;
+          readonly kind: "ActionRequired" | "VerificationReady";
+          readonly workspaceId: string;
+          readonly title: string;
+          readonly summary: string;
+        }> = [];
+
+        const attentionRes = await Effect.runPromise(
+          deps.core.queryView("attention", { projectId }, localPrincipal),
+        ).catch(() => null);
+        if (attentionRes?.ok) {
+          const rows = attentionRes.body.value.rows;
+          for (const row of rows) {
+            const kind = classifyAttentionRowKind(row);
+            if (kind === null) continue;
+            candidates.push({
+              dedupeKey: `${proj.project_id}:${kind}:att:${row.dedupKey}`,
+              kind,
+              workspaceId: String(row.targetWorkspaceId),
+              title: `${kind}: ${row.source}`,
+              summary: row.summaryRef,
+            });
+          }
+        }
+
+        const concludedVerifications = await Effect.runPromise(
+          withSerializedSqliteRead(
+            deps.sql,
+            deps.sql.unsafe<{
+              readonly verification_id: string;
+              readonly owner_workspace_id: string;
+              readonly verdict: string | null;
+              readonly summary_ref: string | null;
+            }>(
+              `SELECT verification_id, owner_workspace_id, verdict, summary_ref
+                 FROM verifications
+                WHERE project_id = ?
+                  AND state = 'Concluded'`,
+              [proj.project_id],
+            ),
+          ),
+        ).catch(() => []);
+
+        for (const ver of concludedVerifications) {
+          const verdictLabel = ver.verdict ?? "Unknown";
+          candidates.push({
+            dedupeKey: `${proj.project_id}:VerificationReady:ver:${ver.verification_id}:${verdictLabel}`,
+            kind: "VerificationReady",
+            workspaceId: ver.owner_workspace_id,
+            title: `Verification ${verdictLabel}`,
+            summary:
+              ver.summary_ref && ver.summary_ref.trim().length > 0
+                ? ver.summary_ref
+                : `Verification ${ver.verification_id} concluded (${verdictLabel})`,
           });
+        }
+
+        for (const item of candidates) {
+          if (seenKeys.has(item.dedupeKey)) continue;
+          if (!seeded) {
+            seenKeys.add(item.dedupeKey);
+            continue;
+          }
+          if (!settings.webhookEvents.includes(item.kind)) {
+            seenKeys.add(item.dedupeKey);
+            continue;
+          }
+          const result = await store.dispatchWebhook({
+            kind: item.kind,
+            workspaceId: item.workspaceId,
+            title: item.title,
+            summary: item.summary,
+          });
+          if (result.sent) {
+            seenKeys.add(item.dedupeKey);
+            failureCounts.delete(item.dedupeKey);
+          } else {
+            const attempts = (failureCounts.get(item.dedupeKey) ?? 0) + 1;
+            if (attempts >= MAX_WEBHOOK_RETRIES_PER_KEY) {
+              seenKeys.add(item.dedupeKey);
+              failureCounts.delete(item.dedupeKey);
+            } else {
+              failureCounts.set(item.dedupeKey, attempts);
+            }
+          }
         }
       }
       seeded = true;
@@ -370,14 +436,21 @@ export const startNotificationWebhookDispatcher = (deps: {
     }
   };
 
-  void pollNow().catch(() => undefined);
-  const timer = setInterval(() => {
+  if (options?.enableTimer !== false) {
     void pollNow().catch(() => undefined);
-  }, WEBHOOK_POLL_INTERVAL_MS);
-  timer.unref?.();
+  }
+  const timer =
+    options?.enableTimer === false
+      ? undefined
+      : setInterval(() => {
+          void pollNow().catch(() => undefined);
+        }, WEBHOOK_POLL_INTERVAL_MS);
+  timer?.unref?.();
 
   return {
-    stop: () => clearInterval(timer),
+    stop: () => {
+      if (timer !== undefined) clearInterval(timer);
+    },
     pollNow,
   };
 };

@@ -1,4 +1,4 @@
-import { dirname } from "node:path";
+import { dirname, resolve } from "node:path";
 import { CommandGateway } from "@arbor/application";
 import { Principal, parse, WorkspaceId } from "@arbor/domain";
 import { startupRecovery } from "@arbor/execution-runtime";
@@ -35,6 +35,7 @@ import {
 import { LifecycleHooksRuntimeService } from "../runtime/lifecycle-hooks-runtime.js";
 import { McpToolBridgeService } from "../runtime/mcp-tool-bridge.js";
 import { RuntimeIdentity } from "../runtime/runtime-info.js";
+import { WorkspaceCheckpointService } from "../runtime/step-checkpoints.js";
 import {
   makeDaemonWorkDiffProvider,
   makeDaemonWorkspaceDiffProvider,
@@ -256,6 +257,9 @@ export const runProductionDaemon = (
       );
       const mcpToolBridgeOpt =
         yield* Effect.serviceOption(McpToolBridgeService);
+      const checkpointManagerOpt = yield* Effect.serviceOption(
+        WorkspaceCheckpointService,
+      );
       const lifecycleHooksRuntimeOpt = yield* Effect.serviceOption(
         LifecycleHooksRuntimeService,
       );
@@ -354,6 +358,9 @@ export const runProductionDaemon = (
           ...(Option.isSome(mcpToolBridgeOpt)
             ? { mcpToolBridge: mcpToolBridgeOpt.value }
             : {}),
+          ...(Option.isSome(checkpointManagerOpt)
+            ? { checkpointManager: checkpointManagerOpt.value }
+            : {}),
           ...(Option.isSome(lifecycleHooksRuntimeOpt)
             ? { lifecycleHooksRuntime: lifecycleHooksRuntimeOpt.value }
             : {}),
@@ -395,17 +402,6 @@ export const runProductionDaemon = (
         "web-transport.bind.after",
       );
       yield* Effect.addFinalizer(() => Effect.promise(handle.close));
-      const dataDirForWebhooks = dirname(databaseFile);
-      const webhookDispatcher = startNotificationWebhookDispatcher({
-        dataDir: dataDirForWebhooks,
-        sql,
-        http: boundary.http,
-      });
-      yield* Effect.addFinalizer(() =>
-        Effect.sync(() => {
-          webhookDispatcher.stop();
-        }),
-      );
     }
     const skipHostCronConfig =
       config.databaseFile === ":memory:" &&
@@ -420,6 +416,44 @@ export const runProductionDaemon = (
     const cronSqlOpt = yield* Effect.serviceOption(SqlClient);
     const cronGatewayOpt = yield* Effect.serviceOption(CommandGateway);
     const cronClockOpt = yield* Effect.serviceOption(Clock);
+    const webhookBoundaryOpt = yield* Effect.serviceOption(TransportBoundary);
+    const webhookDataDir = (() => {
+      const dbFile =
+        config.databaseFile ??
+        resolveDaemonRuntimePaths(config.databaseFile).databaseFile;
+      if (
+        dbFile === ":memory:" ||
+        dbFile.startsWith("file::memory:") ||
+        dbFile.length === 0
+      ) {
+        return undefined;
+      }
+      return dirname(resolve(dbFile));
+    })();
+    const webhookDispatcher =
+      webhookDataDir !== undefined &&
+      Option.isSome(cronSqlOpt) &&
+      Option.isSome(webhookBoundaryOpt)
+        ? startNotificationWebhookDispatcher(
+            {
+              dataDir: webhookDataDir,
+              sql: cronSqlOpt.value,
+              core: webhookBoundaryOpt.value.core,
+            },
+            { enableTimer: config.webTransport !== undefined },
+          )
+        : undefined;
+    if (webhookDispatcher !== undefined) {
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => {
+          webhookDispatcher.stop();
+        }),
+      );
+    }
+    const webhookTick =
+      webhookDispatcher !== undefined
+        ? Effect.promise(() => webhookDispatcher.pollNow())
+        : Effect.void;
     const cronDaemonContext = yield* Effect.context<ProductionDaemonServices>();
     const isModelConfiguredForCron = (): boolean =>
       config.modelSetup === undefined
@@ -512,6 +546,7 @@ export const runProductionDaemon = (
       deployment,
       schedulerTick,
       cronTick,
+      webhookTick,
       conversationTick: conversationTickWithRefresh,
       ...(previewLifecycle !== undefined ? { previewLifecycle } : {}),
     };
@@ -524,13 +559,19 @@ export const runDaemonOnce = (config: ProductionDaemonRunConfig = {}) =>
     resolveDaemonRuntimePaths(config.databaseFile).databaseFile,
     config.startupDiagnosticProbe,
     Effect.gen(function* () {
-      const { deployment, schedulerTick, cronTick, conversationTick } =
-        yield* runProductionDaemon(config);
+      const {
+        deployment,
+        schedulerTick,
+        cronTick,
+        webhookTick,
+        conversationTick,
+      } = yield* runProductionDaemon(config);
       if (config.modelSetup?.configured === false) return;
       yield* cronTick;
       yield* schedulerTick;
       yield* deployment.daemon.pollConsumers;
       yield* deployment.daemon.recoveryTick;
       yield* conversationTick;
+      yield* webhookTick;
     }),
   );

@@ -21,6 +21,7 @@ import type { AttentionAcknowledgmentStore } from "../runtime/attention-acknowle
 import type { LifecycleHooksRuntime } from "../runtime/lifecycle-hooks-runtime.js";
 import type { McpToolBridge } from "../runtime/mcp-tool-bridge.js";
 import type { RuntimeInfo } from "../runtime/runtime-info.js";
+import type { WorkspaceCheckpointAndBridgeManager } from "../runtime/step-checkpoints.js";
 import type { WorkspaceDreamingServiceApi } from "../runtime/workspace-dreaming-service.js";
 import type { ExternalServiceSettings } from "../settings/external-service-settings.js";
 import type { ModelSetup } from "../settings/model-setup.js";
@@ -98,6 +99,7 @@ export interface V1TransportConfig {
     | ((hostname: string) => Promise<ReadonlyArray<string>>)
     | undefined;
   readonly mcpToolBridge?: McpToolBridge | undefined;
+  readonly checkpointManager?: WorkspaceCheckpointAndBridgeManager | undefined;
   readonly lifecycleHooksRuntime?: LifecycleHooksRuntime | undefined;
   readonly sseResponses?: Set<ServerResponse> | undefined;
   readonly invalidationFanout?: InvalidationFanout | undefined;
