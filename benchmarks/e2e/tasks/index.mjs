@@ -1,8 +1,10 @@
-import { CODING_AND_VERIFICATION_TASKS } from "./coding-and-verification.mjs";
+import { CODING_TASKS } from "./coding.mjs";
 import { ENDURANCE_AND_MULTIWS_TASKS } from "./endurance-and-multiws.mjs";
+import { VERIFICATION_TASKS } from "./verification.mjs";
 
 export const ALL_E2E_TASKS = [
-  ...CODING_AND_VERIFICATION_TASKS,
+  ...CODING_TASKS,
+  ...VERIFICATION_TASKS,
   ...ENDURANCE_AND_MULTIWS_TASKS,
 ];
 
