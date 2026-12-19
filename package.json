@@ -77,7 +77,12 @@
     "check:knip:prod": "knip --production",
     "test:source-lines": "node --test scripts/governance/source-lines-lib.test.mjs",
     "test:naming": "node --test scripts/governance/semantic-naming-lib.test.mjs",
-    "test:reachability": "node --test scripts/governance/analyze-reachability.test.mjs"
+    "test:reachability": "node --test scripts/governance/analyze-reachability.test.mjs",
+    "test:benchmarks": "node --test benchmarks/test/*.test.mjs",
+    "bench:e2e": "node benchmarks/e2e/run.mjs",
+    "bench:e2e:smoke": "node benchmarks/e2e/run.mjs --mode deterministic",
+    "bench:auto": "node benchmarks/auto-trigger.mjs",
+    "bench:compare": "node benchmarks/compare.mjs"
   },
   "devDependencies": {
     "@babel/parser": "7.29.18",
