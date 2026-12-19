@@ -8,6 +8,7 @@ export const EXIT_CODES = Object.freeze({
   ENV_NOT_READY: 3,
   CONFIG_INVALID: 4,
   CONTEXT_CONFLICT: 5,
+  ATTENTION_REQUIRED: 6,
 });
 
 const TOP_LEVEL_COMMANDS = new Set([
@@ -19,6 +20,8 @@ const TOP_LEVEL_COMMANDS = new Set([
   "logs",
   "doctor",
   "upgrade",
+  "run",
+  "tui",
 ]);
 
 const COMMAND_GROUPS = Object.freeze({
@@ -69,7 +72,20 @@ const GLOBAL_VALUE_FLAGS = new Set([
   "--lang",
 ]);
 
-const SUBCOMMAND_VALUE_FLAGS = new Set(["-n", "--lines", "--to", "--from"]);
+const SUBCOMMAND_VALUE_FLAGS = new Set([
+  "-n",
+  "--lines",
+  "--to",
+  "--from",
+  "--prompt",
+  "--project",
+  "--workspace",
+  "--mode",
+  "--timeout",
+  "--url",
+  "--token",
+  "--actor",
+]);
 
 const GLOBAL_BOOL_FLAGS = new Set([
   "--json",
@@ -90,6 +106,8 @@ const SUBCOMMAND_BOOL_FLAGS = new Set([
   "--check",
   "--stop",
   "--force",
+  "--wait",
+  "--no-wait",
 ]);
 
 const looksLikePath = (token, cwd) => {
@@ -141,6 +159,106 @@ const parsePort = (raw) => {
   return { ok: true, value: String(num) };
 };
 
+const VALID_PERMISSION_MODES = new Map([
+  ["plan", "Plan"],
+  ["ask", "Ask"],
+  ["bypass", "Bypass"],
+]);
+
+const applyBoolFlag = (flags, flag) => {
+  if (flag === "--json") flags.json = true;
+  else if (flag === "-q" || flag === "--quiet") flags.quiet = true;
+  else if (flag === "-h" || flag === "--help") flags.help = true;
+  else if (flag === "-v" || flag === "--version") flags.version = true;
+  else if (flag === "--no-browser" || flag === "--no-open") {
+    flags.noBrowser = true;
+  } else if (flag === "--foreground") flags.foreground = true;
+  else if (flag === "-f" || flag === "--follow") flags.follow = true;
+  else if (flag === "--check") flags.check = true;
+  else if (flag === "--stop") flags.stop = true;
+  else if (flag === "--force") flags.force = true;
+  else if (flag === "--wait") flags.wait = true;
+  else if (flag === "--no-wait") flags.wait = false;
+};
+
+const applyValueFlag = (flags, flag, value) => {
+  if (flag === "-C" || flag === "--cd" || flag === "--project-root") {
+    flags.cd = value;
+    return null;
+  }
+  if (flag === "-p" || flag === "--port") {
+    const parsed = parsePort(value);
+    if (!parsed.ok) return parsed.error;
+    flags.port = parsed.value;
+    return null;
+  }
+  if (flag === "-c" || flag === "--config") {
+    flags.config = value;
+    return null;
+  }
+  if (flag === "--data-dir") {
+    flags.dataDir = value;
+    return null;
+  }
+  if (flag === "--lang") {
+    flags.lang = value;
+    return null;
+  }
+  if (flag === "-n" || flag === "--lines") {
+    const parsed = parsePositiveInt(value, "--lines");
+    if (!parsed.ok) return parsed.error;
+    flags.lines = parsed.value;
+    return null;
+  }
+  if (flag === "--to") {
+    flags.to = value;
+    return null;
+  }
+  if (flag === "--from") {
+    flags.from = value;
+    return null;
+  }
+  if (flag === "--prompt") {
+    flags.prompt = value;
+    return null;
+  }
+  if (flag === "--project") {
+    flags.project = value;
+    return null;
+  }
+  if (flag === "--workspace") {
+    flags.workspace = value;
+    return null;
+  }
+  if (flag === "--mode") {
+    const normalized = VALID_PERMISSION_MODES.get(value.trim().toLowerCase());
+    if (normalized === undefined) {
+      return "--mode must be one of: plan, ask, bypass";
+    }
+    flags.mode = normalized;
+    return null;
+  }
+  if (flag === "--timeout") {
+    const parsed = parsePositiveInt(value, "--timeout");
+    if (!parsed.ok) return parsed.error;
+    flags.timeout = parsed.value;
+    return null;
+  }
+  if (flag === "--url") {
+    flags.url = value;
+    return null;
+  }
+  if (flag === "--token") {
+    flags.token = value;
+    return null;
+  }
+  if (flag === "--actor") {
+    flags.actor = value;
+    return null;
+  }
+  return null;
+};
+
 export const parseCliArgs = (argv = [], options = {}) => {
   const cwd = options.cwd ?? process.cwd();
   const flags = {
@@ -162,6 +280,15 @@ export const parseCliArgs = (argv = [], options = {}) => {
     force: false,
     to: undefined,
     from: undefined,
+    prompt: undefined,
+    project: undefined,
+    workspace: undefined,
+    mode: undefined,
+    wait: true,
+    timeout: 300,
+    url: undefined,
+    token: undefined,
+    actor: undefined,
   };
   const positionals = [];
   const deprecations = [];
@@ -199,17 +326,7 @@ export const parseCliArgs = (argv = [], options = {}) => {
           error: `Flag ${flag} does not accept a value`,
         };
       }
-      if (flag === "--json") flags.json = true;
-      else if (flag === "-q" || flag === "--quiet") flags.quiet = true;
-      else if (flag === "-h" || flag === "--help") flags.help = true;
-      else if (flag === "-v" || flag === "--version") flags.version = true;
-      else if (flag === "--no-browser" || flag === "--no-open") {
-        flags.noBrowser = true;
-      } else if (flag === "--foreground") flags.foreground = true;
-      else if (flag === "-f" || flag === "--follow") flags.follow = true;
-      else if (flag === "--check") flags.check = true;
-      else if (flag === "--stop") flags.stop = true;
-      else if (flag === "--force") flags.force = true;
+      applyBoolFlag(flags, flag);
       continue;
     }
 
@@ -222,38 +339,13 @@ export const parseCliArgs = (argv = [], options = {}) => {
           error: `Flag ${flag} requires a value`,
         };
       }
-      if (flag === "-C" || flag === "--cd" || flag === "--project-root") {
-        flags.cd = value;
-      } else if (flag === "-p" || flag === "--port") {
-        const parsed = parsePort(value);
-        if (!parsed.ok) {
-          return {
-            ok: false,
-            exitCode: EXIT_CODES.USAGE_ERROR,
-            error: parsed.error,
-          };
-        }
-        flags.port = parsed.value;
-      } else if (flag === "-c" || flag === "--config") {
-        flags.config = value;
-      } else if (flag === "--data-dir") {
-        flags.dataDir = value;
-      } else if (flag === "--lang") {
-        flags.lang = value;
-      } else if (flag === "-n" || flag === "--lines") {
-        const parsed = parsePositiveInt(value, "--lines");
-        if (!parsed.ok) {
-          return {
-            ok: false,
-            exitCode: EXIT_CODES.USAGE_ERROR,
-            error: parsed.error,
-          };
-        }
-        flags.lines = parsed.value;
-      } else if (flag === "--to") {
-        flags.to = value;
-      } else if (flag === "--from") {
-        flags.from = value;
+      const valueErr = applyValueFlag(flags, flag, value);
+      if (valueErr !== null) {
+        return {
+          ok: false,
+          exitCode: EXIT_CODES.USAGE_ERROR,
+          error: valueErr,
+        };
       }
       continue;
     }

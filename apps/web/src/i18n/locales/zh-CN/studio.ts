@@ -149,6 +149,8 @@ export const studioZhCN: StudioMessages = {
   termRunning: "执行中",
   termRunBackground: "作为后台守护任务运行",
   termSandboxReadyHint: "# 命令将在当前工作区受限沙箱内执行",
+  termSessionCwdLabel: "目录",
+  termStreamingBadge: "实时输出",
   termNoProcesses: "当前暂无后台任务。",
   termProcessCount: "共 {count} 个任务",
   termRefresh: "刷新",

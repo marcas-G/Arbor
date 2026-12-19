@@ -68,6 +68,8 @@ const EXTRA_KEYS = {
   logs                     查看守护进程日志
   doctor                   全链路就绪诊断（产物、数据、沙箱、模型、服务）
   upgrade                  自动备份并升级本地 v1.0.0+ 用户数据库
+  run <prompt>             向运行中的守护进程提交无头任务并流式等待结果
+  tui                      进入交互式终端工作台（支持斜杠命令与流式输出）
 
 管理命令组：
   sandbox <subcommand>     管理 Linux 沙箱环境（status | check | setup）
@@ -156,6 +158,8 @@ Core Service:
   logs                     View daemon logs
   doctor                   Run full readiness diagnostics
   upgrade                  Auto-backup and upgrade local v1.0.0+ user database
+  run <prompt>             Submit a headless task and stream results from the daemon
+  tui                      Launch the interactive terminal workbench
 
 Command Groups:
   sandbox <subcommand>     Manage Linux sandbox (status | check | setup)
@@ -189,6 +193,8 @@ const SUBCOMMAND_HELP = {
     logs: `用法：arbor logs [options]\n\n查看守护进程日志。\n\n选项：\n  -f, --follow             持续跟踪新日志输出\n  -n, --lines <N>          显示的末尾行数（默认：50）\n`,
     doctor: `用法：arbor doctor [options]\n\n执行全链路就绪诊断（构建产物、数据目录、沙箱、模型与服务状态）。\n`,
     upgrade: `用法：arbor upgrade [options]\n\n自动备份并升级本地 v1.0.0+ 数据库。\n\n选项：\n      --check              仅检查升级状态，不写入修改\n      --stop               若服务正在运行，先停止后再升级\n`,
+    run: `用法：arbor run [prompt...] [options]\n\n向运行中的 Arbor 守护进程提交无头任务，并实时流式接收回复与工具轨迹。\n\n选项：\n      --prompt <text>      任务提示词（也可通过位置参数或 stdin 传入）\n      --project <id|name>  指定目标项目（默认自动选择当前开放项目）\n      --workspace <id|name>指定目标工作区（默认根工作区）\n      --mode <plan|ask|bypass>  执行前切换工作区权限模式\n      --wait / --no-wait   是否等待任务完成（默认等待）\n      --timeout <seconds>  最大等待秒数（默认：300）\n      --url <http-url>     显式指定守护进程地址\n      --token <token>      显式指定访问令牌\n`,
+    tui: `用法：arbor tui [options]\n\n连接运行中的 Arbor 守护进程，启动交互式终端工作台。\n内置斜杠命令：/mode /workspaces /switch /attention /approve /reject /checkpoints /rewind /git /diff /verify /stop /help /quit。\n\n选项：\n      --project <id|name>  指定初始项目\n      --workspace <id|name>指定初始工作区\n      --mode <plan|ask|bypass>  连接时切换权限模式\n      --url <http-url>     显式指定守护进程地址\n      --token <token>      显式指定访问令牌\n`,
     sandbox: `用法：arbor sandbox <subcommand> [options]\n\n管理本机 Linux 沙箱隔离环境。\n\n子命令：\n  status                   快速查看沙箱资格状态（秒级）\n  check                    运行真实 Linux 隔离检查（约 10–15 秒）\n  setup [--force]          初始化或强制重资格化沙箱权威\n`,
     backup: `用法：arbor backup <subcommand> [options]\n\n管理一致性用户数据备份与恢复。\n\n子命令：\n  create <dir>             创建 DB + Blobs 一致性快照与 SHA-256 清单\n  verify <dir>             离线校验备份完整性与哈希\n  restore <dir> --data-dir <new-dir>  恢复至全新空目录并失效旧租约\n  list                     列出受管备份目录中的历史快照\n`,
     config: `用法：arbor config <subcommand> [options]\n\n查看与校验生效的 Arbor 配置。\n\n子命令：\n  path                     打印所有生效的配置/数据/状态目录与文件路径\n  show                     打印脱敏后的生效配置（绝不输出明文密钥）\n  validate                 校验配置 Schema、0700/0600 权限与 SecretRef 可达性\n`,
@@ -203,6 +209,8 @@ const SUBCOMMAND_HELP = {
     logs: `Usage: arbor logs [options]\n\nView daemon log output.\n\nOptions:\n  -f, --follow             Follow log output\n  -n, --lines <N>          Number of trailing lines to show (default: 50)\n`,
     doctor: `Usage: arbor doctor [options]\n\nRun full readiness diagnostics (artifacts, data, sandbox, models, service).\n`,
     upgrade: `Usage: arbor upgrade [options]\n\nAuto-backup and upgrade local v1.0.0+ user database.\n\nOptions:\n      --check              Inspect upgrade readiness without modifying the database\n      --stop               Stop a running Arbor service before upgrading\n`,
+    run: `Usage: arbor run [prompt...] [options]\n\nSubmit a headless prompt to the running Arbor daemon and stream tool traces and replies.\n\nOptions:\n      --prompt <text>      Task prompt (also accepted as positional args or stdin)\n      --project <id|name>  Target project (defaults to first open project)\n      --workspace <id|name>Target workspace (defaults to root workspace)\n      --mode <plan|ask|bypass>  Switch workspace permission mode before running\n      --wait / --no-wait   Wait for settlement (default: wait)\n      --timeout <seconds>  Max wait timeout in seconds (default: 300)\n      --url <http-url>     Explicit daemon base URL\n      --token <token>      Explicit bearer access token\n`,
+    tui: `Usage: arbor tui [options]\n\nLaunch the interactive Arbor terminal workbench connected to a running daemon.\nSlash commands: /mode /workspaces /switch /attention /approve /reject /checkpoints /rewind /git /diff /verify /stop /help /quit.\n\nOptions:\n      --project <id|name>  Initial project\n      --workspace <id|name>Initial workspace\n      --mode <plan|ask|bypass>  Switch permission mode on connect\n      --url <http-url>     Explicit daemon base URL\n      --token <token>      Explicit bearer access token\n`,
     sandbox: `Usage: arbor sandbox <subcommand> [options]\n\nManage the local Linux sandbox environment.\n\nSubcommands:\n  status                   Quickly inspect Linux sandbox qualification status\n  check                    Run real Linux isolation checks (~10-15 seconds)\n  setup [--force]          Initialize or force-requalify the sandbox authority\n`,
     backup: `Usage: arbor backup <subcommand> [options]\n\nManage consistent user data backups and restores.\n\nSubcommands:\n  create <dir>             Create a DB + Blobs snapshot with SHA-256 manifest\n  verify <dir>             Verify backup integrity and checksums offline\n  restore <dir> --data-dir <new-dir>  Restore into a fresh directory\n  list                     List managed historical backup snapshots\n`,
     config: `Usage: arbor config <subcommand> [options]\n\nInspect and validate effective Arbor configuration.\n\nSubcommands:\n  path                     Print all effective config, data, and state paths\n  show                     Print redacted effective configuration (never raw secrets)\n  validate                 Validate schema, 0700/0600 permissions, and SecretRef reachability\n`,
@@ -300,6 +308,14 @@ const CLI_VALUE_FLAGS = new Set([
   "--config",
   "-n",
   "--lines",
+  "--prompt",
+  "--project",
+  "--workspace",
+  "--mode",
+  "--timeout",
+  "--url",
+  "--token",
+  "--actor",
 ]);
 
 export const resolveCliCommand = (argv, commands) => {

@@ -146,6 +146,8 @@ export interface StudioMessages {
   readonly termRunning: string;
   readonly termRunBackground: string;
   readonly termSandboxReadyHint: string;
+  readonly termSessionCwdLabel: string;
+  readonly termStreamingBadge: string;
   readonly termNoProcesses: string;
   readonly termProcessCount: string;
   readonly termRefresh: string;
