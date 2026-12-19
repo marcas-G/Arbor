@@ -1,10 +1,12 @@
 import { execFile } from "node:child_process";
+import { StringDecoder } from "node:string_decoder";
 import { promisify } from "node:util";
 import {
   SANDBOX_ENV_ALLOWLIST,
   type SandboxProcessOutcome,
   SandboxProcessPort,
   type SandboxProcessPortService,
+  type SandboxProcessStdinHandle,
   sandboxEnvironment,
 } from "@arbor/ports";
 import { Layer } from "effect";
@@ -233,6 +235,7 @@ export const runSystemdBwrap = (
   requestedTimeoutMs: number,
   signal: AbortSignal,
   onOutputChunk?: (stream: "stdout" | "stderr", chunk: string) => void,
+  onStdinReady?: (stdin: SandboxProcessStdinHandle) => void,
 ): Promise<Extract<SandboxProcessOutcome, { readonly _tag: "Completed" }>> => {
   signal.throwIfAborted();
   const unit = `arbor-sandbox-${process.pid}-${Date.now()}-${Math.random()
@@ -399,30 +402,67 @@ export const runSystemdBwrap = (
       },
     );
     if (onOutputChunk !== undefined) {
+      const stdoutDecoder = new StringDecoder("utf8");
+      const stderrDecoder = new StringDecoder("utf8");
       child.stdout?.on("data", (chunk: Buffer | string) => {
         try {
-          onOutputChunk(
-            "stdout",
-            Buffer.isBuffer(chunk) ? chunk.toString("utf8") : chunk,
-          );
+          const text = Buffer.isBuffer(chunk)
+            ? stdoutDecoder.write(chunk)
+            : chunk;
+          if (text.length > 0) onOutputChunk("stdout", text);
+        } catch {
+          // Live observer must never disrupt supervised execution.
+        }
+      });
+      child.stdout?.once("end", () => {
+        try {
+          const tail = stdoutDecoder.end();
+          if (tail.length > 0) onOutputChunk("stdout", tail);
         } catch {
           // Live observer must never disrupt supervised execution.
         }
       });
       child.stderr?.on("data", (chunk: Buffer | string) => {
         try {
-          onOutputChunk(
-            "stderr",
-            Buffer.isBuffer(chunk) ? chunk.toString("utf8") : chunk,
-          );
+          const text = Buffer.isBuffer(chunk)
+            ? stderrDecoder.write(chunk)
+            : chunk;
+          if (text.length > 0) onOutputChunk("stderr", text);
+        } catch {
+          // Live observer must never disrupt supervised execution.
+        }
+      });
+      child.stderr?.once("end", () => {
+        try {
+          const tail = stderrDecoder.end();
+          if (tail.length > 0) onOutputChunk("stderr", tail);
         } catch {
           // Live observer must never disrupt supervised execution.
         }
       });
     }
-    // Close stdin immediately so non-interactive commands (e.g. `grep -` or prompts)
-    // receive immediate EOF instead of hanging until RuntimeMaxSec timeout.
-    child.stdin?.end();
+    if (onStdinReady !== undefined && child.stdin !== null) {
+      const stdin = child.stdin;
+      stdin.on("error", () => {
+        // Peer exit while writing must not raise an unhandled stream error.
+      });
+      try {
+        onStdinReady({
+          write: (chunk) => {
+            if (!stdin.destroyed && stdin.writable) stdin.write(chunk);
+          },
+          end: () => {
+            if (!stdin.destroyed) stdin.end();
+          },
+        });
+      } catch {
+        stdin.end();
+      }
+    } else {
+      // Close stdin immediately so non-interactive commands (e.g. `grep -` or prompts)
+      // receive immediate EOF instead of hanging until RuntimeMaxSec timeout.
+      child.stdin?.end();
+    }
   });
 };
 

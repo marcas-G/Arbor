@@ -75,6 +75,7 @@ import {
   buildBaseRepositoryLayers,
   buildNativePosixSandboxPort,
   buildSecretStoreLayer,
+  readWorkspaceNetworkPolicyFromSql,
   resolveProviderSelection,
   wrapModelCapabilityHotReload,
 } from "./composition/provider-and-repos.js";
@@ -89,6 +90,7 @@ import { makeModelRoutingStore } from "./settings/model-routing.js";
 import { defaultArborConfigPath } from "./settings/provider-config.js";
 import { makeSkillStateStore } from "./settings/skills-store.js";
 import { buildFilesystemSkillRegistryLayer } from "./settings/workspace-customization-loader.js";
+import type { BrowserSandboxBrokerRegistry } from "./transport/headless-browser-launch.js";
 
 export {
   type ProviderAdapterConfig,
@@ -171,6 +173,13 @@ const buildSingleWorkspaceLayerInternal = (
     makeTransactionPortLive(config.transactionBeginQualificationProbe),
     infra,
   );
+  const browserBrokerRegistry: BrowserSandboxBrokerRegistry = new Map();
+  let activeSandboxProcessPort:
+    | ReturnType<typeof buildNativePosixSandboxPort>
+    | undefined;
+  let activeSqlClient:
+    | import("effect/unstable/sql/SqlClient").SqlClient
+    | undefined;
   const baseRepoBundle = buildBaseRepositoryLayers(
     config,
     base,
@@ -178,14 +187,36 @@ const buildSingleWorkspaceLayerInternal = (
     blobStore,
     nativeOsSupportedTupleAvailable,
     allowTrustedLocalForFunctionalTests,
+    {
+      browserBrokerRegistry,
+      resolveSandboxProcessPort: () => {
+        activeSandboxProcessPort ??= buildNativePosixSandboxPort(
+          config,
+          blobStore,
+          activeSqlClient,
+          browserBrokerRegistry,
+        );
+        return activeSandboxProcessPort;
+      },
+      resolveWorkspaceNetworkPolicy: (workspaceId) =>
+        readWorkspaceNetworkPolicyFromSql(activeSqlClient, workspaceId),
+    },
   );
   const nativeSandboxProcessPort = memoizeLayer(
     Layer.provide(
       Layer.effect(
         SandboxProcessPort,
-        Effect.map(SqlClient, (sql) =>
-          buildNativePosixSandboxPort(config, blobStore, sql),
-        ),
+        Effect.map(SqlClient, (sql) => {
+          activeSqlClient = sql;
+          const port = buildNativePosixSandboxPort(
+            config,
+            blobStore,
+            sql,
+            browserBrokerRegistry,
+          );
+          activeSandboxProcessPort = port;
+          return port;
+        }),
       ),
       infra,
     ),

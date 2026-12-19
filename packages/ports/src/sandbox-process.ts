@@ -113,6 +113,11 @@ export type SandboxProcessPolicy =
   | IndependentVerificationProcessPolicyV1
   | TrustedLocalUnconfinedRuntimePolicy;
 
+export interface SandboxProcessStdinHandle {
+  readonly write: (chunk: string | Uint8Array) => void;
+  readonly end: () => void;
+}
+
 export interface SandboxProcessRequest {
   readonly policy: OsEnforcedSandboxProcessPolicyAny;
   readonly handle: SandboxHandle;
@@ -122,8 +127,11 @@ export interface SandboxProcessRequest {
   readonly timeoutMs: number;
   readonly ambientEnvironment: NodeJS.ProcessEnv;
   /** Optional incremental stdout/stderr stream callback for live tail readers
-   * (e.g., managed background processes). Must never throw. */
+   * (e.g., managed background processes and sandboxed LSP servers). Must never throw. */
   readonly onOutputChunk?: (stream: "stdout" | "stderr", chunk: string) => void;
+  /** Optional interactive stdin handle callback for long-lived stdio servers
+   * (e.g., sandboxed LSP servers). When omitted, stdin is closed immediately. */
+  readonly onStdinReady?: (stdin: SandboxProcessStdinHandle) => void;
 }
 
 export type SandboxProcessInvocation = Omit<
