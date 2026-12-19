@@ -40,7 +40,7 @@
     "@arbor/worker-local": "workspace:*",
     "effect": "4.0.0-rc.115",
     "proper-lockfile": "4.1.2",
-    "ws": "8.23.1"
+    "ws": "8.23.2"
   },
   "scripts": {
     "build": "tsc -b",
