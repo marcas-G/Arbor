@@ -154,6 +154,8 @@ export const studioEn: StudioMessages = {
   termRunning: "Running...",
   termRunBackground: "Run as background process",
   termSandboxReadyHint: "# Commands run inside the workspace sandbox",
+  termSessionCwdLabel: "cwd",
+  termStreamingBadge: "Live",
   termNoProcesses: "No active background processes.",
   termProcessCount: "{count} process(es)",
   termRefresh: "Refresh",

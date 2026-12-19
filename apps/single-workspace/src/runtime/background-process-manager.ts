@@ -59,9 +59,16 @@ export interface WorkspaceBackgroundProcessManager {
     readonly workspaceId: string;
     readonly command: string;
     readonly cwd?: string;
+    readonly env?: Readonly<Record<string, string>>;
     readonly background?: boolean;
     readonly timeoutMs?: number;
     readonly runner?: SandboxProcessRunner;
+    readonly onOutputChunk?: (
+      stream: "stdout" | "stderr",
+      chunk: string,
+    ) => void;
+    readonly onStarted?: (processId: string) => void;
+    readonly signal?: AbortSignal;
     readonly onProcessExited?: (event: BackgroundProcessExitEvent) => void;
   }) => Promise<{
     readonly processId: string;
@@ -166,30 +173,57 @@ export const makeWorkspaceBackgroundProcessManager =
           (input.background === true
             ? DEFAULT_BACKGROUND_PROCESS_TIMEOUT_MS
             : DEFAULT_FOREGROUND_TERMINAL_TIMEOUT_MS);
+        try {
+          input.onStarted?.(processId);
+        } catch {
+          // Ignore callback error.
+        }
         const fiber = Effect.runFork(
           input.runner({
             executable: "/bin/sh",
             args: ["-c", input.command],
             cwd: { mount: "workspace", path: cwd },
-            ambientEnvironment: {},
+            ambientEnvironment: input.env ?? {},
             requestedTimeoutMs,
-            onOutputChunk: (_stream, chunk) => {
+            onOutputChunk: (stream, chunk) => {
               if (chunk.length === 0) return;
               streamedChunks += 1;
               entry.outputTail = appendTail(entry.outputTail, chunk);
+              try {
+                input.onOutputChunk?.(stream, chunk);
+              } catch {
+                // Ignore stream observer failure.
+              }
             },
           }),
         );
         const onAbort = () => {
+          if (entry.status === "running") {
+            entry.status = "stopped";
+            entry.endedAt = new Date().toISOString();
+          }
           void Effect.runPromise(Fiber.interrupt(fiber)).catch(() => undefined);
+        };
+        const onExternalAbort = () => {
+          abortController.abort();
         };
         abortController.signal.addEventListener("abort", onAbort, {
           once: true,
         });
+        if (input.signal !== undefined) {
+          if (input.signal.aborted) {
+            abortController.abort();
+          } else {
+            input.signal.addEventListener("abort", onExternalAbort, {
+              once: true,
+            });
+          }
+        }
 
         const executePromise: Promise<SandboxProcessRunnerOutcome> =
           Effect.runPromise(Fiber.await(fiber)).then((exit) => {
             abortController.signal.removeEventListener("abort", onAbort);
+            input.signal?.removeEventListener("abort", onExternalAbort);
             if (Exit.isSuccess(exit)) {
               return exit.value;
             }

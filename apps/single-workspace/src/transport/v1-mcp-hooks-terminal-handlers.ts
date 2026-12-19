@@ -39,7 +39,10 @@ import {
   handleBackgroundProcessesRoute,
   handleBackgroundProcessItemRoute,
   handleCodeIntelligenceRoute,
+  handleTerminalCancelRoute,
   handleTerminalRoute,
+  handleTerminalSessionRoute,
+  handleTerminalStreamRoute,
   resolveWorkspaceInfo,
   stopAllSharedBackgroundProcesses,
   type TerminalTransportConfig,
@@ -395,7 +398,7 @@ export const isMcpHooksTerminalRoute = (path: string): boolean =>
   path === "/host-workspace/code-intelligence" ||
   path === "/host-workspace/background-processes" ||
   path === "/host-workspace/terminal" ||
-  /^\/api\/v1\/workspaces\/[^/]+\/(?:code-intelligence|background-processes(?:\/[^/]+)?|terminal)$/u.test(
+  /^\/api\/v1\/workspaces\/[^/]+\/(?:code-intelligence|background-processes(?:\/[^/]+)?|terminal(?:\/(?:session|stream|cancel))?)$/u.test(
     path,
   );
 
@@ -531,6 +534,38 @@ export const handleMcpHooksTerminalRoute = async (
       method,
       parsedUrl,
       config,
+    );
+  }
+  const termSessionMatch =
+    /^\/api\/v1\/workspaces\/([^/]+)\/terminal\/session$/u.exec(path);
+  if (termSessionMatch !== null) {
+    return handleTerminalSessionRoute(
+      response,
+      method,
+      config,
+      termSessionMatch[1] ?? "",
+    );
+  }
+  const termStreamMatch =
+    /^\/api\/v1\/workspaces\/([^/]+)\/terminal\/stream$/u.exec(path);
+  if (termStreamMatch !== null) {
+    return handleTerminalStreamRoute(
+      request,
+      response,
+      method,
+      config,
+      termStreamMatch[1] ?? "",
+    );
+  }
+  const termCancelMatch =
+    /^\/api\/v1\/workspaces\/([^/]+)\/terminal\/cancel$/u.exec(path);
+  if (termCancelMatch !== null) {
+    return handleTerminalCancelRoute(
+      request,
+      response,
+      method,
+      config,
+      termCancelMatch[1] ?? "",
     );
   }
   if (

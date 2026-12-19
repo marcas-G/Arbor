@@ -345,8 +345,11 @@ export const allowedMethodsForKnownV1Path = (
   ) {
     return ["DELETE"];
   }
+  if (/^\/api\/v1\/workspaces\/[^/]+\/terminal\/session$/u.test(path)) {
+    return ["GET"];
+  }
   if (
-    /^\/api\/v1\/workspaces\/[^/]+\/(?:terminal|attachments\/upload|resources\/activate|resolve-mentions|session-action|clarifications\/(?:answer|dismiss))$/u.test(
+    /^\/api\/v1\/workspaces\/[^/]+\/(?:terminal(?:\/(?:stream|cancel))?|attachments\/upload|resources\/activate|resolve-mentions|session-action|clarifications\/(?:answer|dismiss))$/u.test(
       path,
     ) ||
     /^\/api\/v1\/workspaces\/[^/]+\/clarifications\/[^/]+\/(?:answer|dismiss)$/u.test(

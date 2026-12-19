@@ -33,7 +33,9 @@ import {
   resolveCliLocale,
 } from "./i18n-cli.mjs";
 import { runModelsCli } from "./models-cli.mjs";
+import { runHeadlessCli } from "./run-cli.mjs";
 import { ensureLinuxSandboxReady, runSandboxCli } from "./sandbox-cli.mjs";
+import { runInteractiveTui } from "./tui-interactive.mjs";
 import { runBackupCli, runUpgradeCli } from "./upgrade-cli.mjs";
 import {
   currentBuild,
@@ -607,6 +609,23 @@ const run = async () => {
       explicitDataDir: flags.dataDir,
       json: flags.json,
       prepareBuild,
+    });
+  }
+  if (command === "run") {
+    return runHeadlessCli({
+      args,
+      flags,
+      runtimeContext,
+      url,
+      locale,
+    });
+  }
+  if (command === "tui") {
+    return runInteractiveTui({
+      flags,
+      runtimeContext,
+      url,
+      locale,
     });
   }
   if (command === "status") {
