@@ -4,20 +4,15 @@ import {
   existsSync,
   readdirSync,
   readFileSync,
+  realpathSync,
 } from "node:fs";
-import { createServer, type Socket } from "node:net";
-import { dirname, extname, join, resolve } from "node:path";
+import { dirname, extname, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import {
-  TrustedLocalProcessPort,
-  type TrustedLocalProcessRequest,
-} from "@arbor/ports";
-import { TrustedLocalProcessPortLive } from "@arbor/sandbox-local";
+import type { SandboxProcessPortService } from "@arbor/ports";
 import {
   type LspCodeIntelligenceProvider,
   type LspQueryInput,
   type LspQueryOutcome,
-  LspStreamSession,
   lspUriToRelativePath,
   normalizeLspDiagnostics,
   normalizeLspDocumentSymbols,
@@ -25,25 +20,16 @@ import {
   normalizeLspLocations,
   type RawLspDiagnostic,
 } from "@arbor/tool-runtime";
-import { Effect, Fiber } from "effect";
+import {
+  type LaunchedLspSession,
+  type LspProcessExecutionMode,
+  launchManagedLspSession,
+  type ResolvedLspServerSpec,
+} from "./lsp-sandbox-launch.js";
 
-interface ResolvedLspServerSpec {
-  readonly serverName: string;
-  readonly command: string;
-  readonly args: ReadonlyArray<string>;
-  readonly languageId: string;
-}
-
-interface CachedLspSession {
-  readonly spec: ResolvedLspServerSpec;
-  readonly session: LspStreamSession;
-  readonly stopProcess: () => Promise<void>;
-  lastUsedAt: number;
-}
+export type { LspProcessExecutionMode, ResolvedLspServerSpec };
 
 const LSP_SESSION_IDLE_MS = 5 * 60_000;
-const LSP_PROCESS_WALL_MS = 10 * 60_000;
-const LSP_CONNECT_TIMEOUT_MS = 5_000;
 
 const isExecutableFile = (candidate: string): boolean => {
   try {
@@ -303,169 +289,40 @@ export const discoverLspServerForFile = (
   return null;
 };
 
-const buildLspProcessRequest = (
-  workspaceRoot: string,
-  port: number,
-  spec: ResolvedLspServerSpec,
-): TrustedLocalProcessRequest => ({
-  policy: {
-    kind: "TrustedLocalUnconfinedRuntimePolicy",
-    executionId: "exe_lsp_code_intelligence" as never,
-    episodeBinding: {
-      _tag: "WorkEpisode",
-      workId: "work_lsp_code_intelligence" as never,
-      targetWorkRevision: 0 as never,
-    },
-    sandboxHandleId: "sbx_lsp_code_intelligence",
-    policyRevision: 1,
-    profile: "FullAccess",
-    providerId: "TrustedLocal",
-    providerVersion: "builtin-v1",
-    capabilityRevision: "builtin-v1",
-    boundary: "TrustedLocal",
-    trustedRuntimeIdentity: "TrustedLocal",
-    trustedRuntimeVersion: "builtin-v1",
-    networkBoundary: "Unconfined",
-    policyDigest: "0".repeat(64),
-    admittedMounts: [
-      { ref: "workspace", rootPath: workspaceRoot, access: "ReadWrite" },
-    ],
-    environmentAllowlist: ["PATH", "HOME", "USER", "LANG", "LC_ALL", "TMPDIR"],
-    limits: {
-      wallTimeMs: LSP_PROCESS_WALL_MS,
-      stdoutBytes: 256 * 1024,
-      stderrBytes: 256 * 1024,
-      processCount: 16,
-      memoryBytes: 1024 * 1024 * 1024,
-      cpuTimeMs: LSP_PROCESS_WALL_MS,
-    },
-    auditRefs: ["lsp-code-intelligence"],
-  },
-  handle: {
-    handleId: "sbx_lsp_code_intelligence",
-    rootPath: workspaceRoot,
-    mounts: [
-      {
-        ref: "workspace",
-        rootPath: workspaceRoot,
-        region: {
-          resourceSpaceId: "filesystem",
-          normalizedRegion: { kind: "FileTree", path: workspaceRoot },
-        },
-        access: "ReadWrite",
-      },
-    ],
-    writableRegions: [],
-  },
-  executable: "/bin/bash",
-  args: [
-    "-c",
-    `exec 3<>/dev/tcp/127.0.0.1/${port}; exec "$0" "$@" <&3 >&3`,
-    spec.command,
-    ...spec.args,
-  ],
-  cwd: { mount: "workspace", path: "." },
-  timeoutMs: LSP_PROCESS_WALL_MS,
-  ambientEnvironment: process.env,
-});
-
-const startLspSessionProcess = async (
-  workspaceRoot: string,
-  spec: ResolvedLspServerSpec,
-): Promise<CachedLspSession> => {
-  const server = createServer();
-  let acceptedSocket: Socket | null = null;
-
-  const port = await new Promise<number>((resolvePort, rejectPort) => {
-    server.once("error", rejectPort);
-    server.listen(0, "127.0.0.1", () => {
-      const addr = server.address();
-      if (addr !== null && typeof addr === "object") {
-        resolvePort(addr.port);
-      } else {
-        rejectPort(new Error("Failed to bind ephemeral LSP loopback socket"));
-      }
-    });
-  });
-
-  const socketPromise = new Promise<Socket>((resolveSocket, rejectSocket) => {
-    const timer = setTimeout(() => {
-      server.close();
-      rejectSocket(
-        new Error(`LSP server ${spec.serverName} did not connect in time`),
-      );
-    }, LSP_CONNECT_TIMEOUT_MS);
-    timer.unref?.();
-    server.once("connection", (sock) => {
-      clearTimeout(timer);
-      acceptedSocket = sock;
-      server.close();
-      resolveSocket(sock);
-    });
-  });
-
-  const fiber = Effect.runFork(
-    Effect.gen(function* () {
-      const portService = yield* TrustedLocalProcessPort;
-      return yield* portService.run(
-        buildLspProcessRequest(workspaceRoot, port, spec),
-      );
-    }).pipe(Effect.provide(TrustedLocalProcessPortLive)),
-  );
-
-  const stopProcess = async (): Promise<void> => {
-    acceptedSocket?.destroy();
-    server.close();
-    await Effect.runPromise(Fiber.interrupt(fiber)).catch(() => undefined);
-  };
-
-  let sock: Socket;
-  try {
-    sock = await socketPromise;
-  } catch (err) {
-    await stopProcess();
-    throw err;
-  }
-
-  const session = new LspStreamSession(
-    {
-      write: (chunk) => {
-        if (!sock.destroyed) sock.write(chunk);
-      },
-      onData: (listener) => {
-        sock.on("data", listener);
-      },
-      onClose: (listener) => {
-        sock.once("close", listener);
-        sock.once("error", listener);
-      },
-      close: () => {
-        sock.destroy();
-      },
-    },
-    workspaceRoot,
-  );
-
-  try {
-    await session.ensureInitialized(pathToFileURL(workspaceRoot).href);
-  } catch (err) {
-    await session.shutdownAndClose();
-    await stopProcess();
-    throw err;
-  }
-
-  return {
-    spec,
-    session,
-    stopProcess,
-    lastUsedAt: Date.now(),
-  };
+const toSessionDocumentPath = (
+  hostFilePath: string,
+  cached: LaunchedLspSession,
+): string => {
+  if (!cached.sandboxed) return hostFilePath;
+  const canonicalFile = existsSync(hostFilePath)
+    ? realpathSync.native(hostFilePath)
+    : resolve(hostFilePath);
+  const rel = relative(cached.hostWorkspaceRoot, canonicalFile);
+  return join(cached.effectiveWorkspaceRoot, rel);
 };
 
-export const makeLspSocketCodeIntelligenceProvider = (options?: {
+export interface LspSocketCodeIntelligenceProviderOptions {
   readonly isWorkspaceRootTrusted?: (workspaceRoot: string) => boolean;
-}): LspCodeIntelligenceProvider => {
-  const sessions = new Map<string, CachedLspSession>();
+  readonly processExecutionMode?: LspProcessExecutionMode;
+  readonly allowTrustedLocalForFunctionalTests?: boolean;
+  readonly resolveSandboxProcessPort?: () =>
+    | Promise<SandboxProcessPortService | undefined>
+    | SandboxProcessPortService
+    | undefined;
+}
+
+export const makeLspSocketCodeIntelligenceProvider = (
+  options?: LspSocketCodeIntelligenceProviderOptions,
+): LspCodeIntelligenceProvider => {
+  const sessions = new Map<string, LaunchedLspSession>();
+  const inFlight = new Map<string, Promise<LaunchedLspSession>>();
+  const generationByKey = new Map<string, number>();
+
+  const bumpGeneration = (key: string): number => {
+    const next = (generationByKey.get(key) ?? 0) + 1;
+    generationByKey.set(key, next);
+    return next;
+  };
 
   const evictIdle = (): void => {
     const now = Date.now();
@@ -477,6 +334,7 @@ export const makeLspSocketCodeIntelligenceProvider = (options?: {
         sessions.delete(key);
         void entry.session
           .shutdownAndClose()
+          .catch(() => undefined)
           .finally(() => entry.stopProcess());
       }
     }
@@ -485,7 +343,7 @@ export const makeLspSocketCodeIntelligenceProvider = (options?: {
   const getOrCreateSession = async (
     workspaceRoot: string,
     spec: ResolvedLspServerSpec,
-  ): Promise<CachedLspSession> => {
+  ): Promise<LaunchedLspSession> => {
     evictIdle();
     const key = `${workspaceRoot}::${spec.serverName}`;
     const existing = sessions.get(key);
@@ -493,9 +351,47 @@ export const makeLspSocketCodeIntelligenceProvider = (options?: {
       existing.lastUsedAt = Date.now();
       return existing;
     }
-    const created = await startLspSessionProcess(workspaceRoot, spec);
-    sessions.set(key, created);
-    return created;
+
+    const pending = inFlight.get(key);
+    if (pending !== undefined) {
+      const joined = await pending;
+      joined.lastUsedAt = Date.now();
+      return joined;
+    }
+
+    const startGen = generationByKey.get(key) ?? 0;
+    const launchPromise = launchManagedLspSession({
+      workspaceRoot,
+      spec,
+      ...(options?.processExecutionMode !== undefined
+        ? { processExecutionMode: options.processExecutionMode }
+        : {}),
+      ...(options?.allowTrustedLocalForFunctionalTests !== undefined
+        ? {
+            allowTrustedLocalForFunctionalTests:
+              options.allowTrustedLocalForFunctionalTests,
+          }
+        : {}),
+      ...(options?.resolveSandboxProcessPort !== undefined
+        ? { resolveSandboxProcessPort: options.resolveSandboxProcessPort }
+        : {}),
+    }).then(async (created) => {
+      if ((generationByKey.get(key) ?? 0) !== startGen) {
+        await created.session.shutdownAndClose().catch(() => undefined);
+        await created.stopProcess();
+        throw new Error("LSP session was disposed during launch");
+      }
+      sessions.set(key, created);
+      return created;
+    });
+    inFlight.set(key, launchPromise);
+    try {
+      return await launchPromise;
+    } finally {
+      if (inFlight.get(key) === launchPromise) {
+        inFlight.delete(key);
+      }
+    }
   };
 
   const query = async (input: LspQueryInput): Promise<LspQueryOutcome> => {
@@ -516,7 +412,7 @@ export const makeLspSocketCodeIntelligenceProvider = (options?: {
       };
     }
 
-    let cached: CachedLspSession;
+    let cached: LaunchedLspSession;
     try {
       cached = await getOrCreateSession(input.workspaceRoot, spec);
     } catch (err) {
@@ -526,8 +422,9 @@ export const makeLspSocketCodeIntelligenceProvider = (options?: {
       };
     }
 
-    const docUri = pathToFileURL(input.filePath).href;
-    const relPath = lspUriToRelativePath(docUri, input.workspaceRoot);
+    const effectiveFilePath = toSessionDocumentPath(input.filePath, cached);
+    const docUri = pathToFileURL(effectiveFilePath).href;
+    const relPath = lspUriToRelativePath(docUri, cached.effectiveWorkspaceRoot);
     cached.session.syncDocument(docUri, spec.languageId, input.fileContent);
     cached.lastUsedAt = Date.now();
 
@@ -556,7 +453,7 @@ export const makeLspSocketCodeIntelligenceProvider = (options?: {
         });
         const norm = normalizeLspLocations(
           raw,
-          input.workspaceRoot,
+          cached.effectiveWorkspaceRoot,
           input.symbol ?? "symbol",
         );
         return {
@@ -575,7 +472,7 @@ export const makeLspSocketCodeIntelligenceProvider = (options?: {
         });
         const norm = normalizeLspLocations(
           raw,
-          input.workspaceRoot,
+          cached.effectiveWorkspaceRoot,
           input.symbol ?? "symbol",
         );
         return {
@@ -597,7 +494,7 @@ export const makeLspSocketCodeIntelligenceProvider = (options?: {
           symbols: normalizeLspDocumentSymbols(
             raw,
             relPath,
-            input.workspaceRoot,
+            cached.effectiveWorkspaceRoot,
           ),
         };
       }
@@ -635,16 +532,30 @@ export const makeLspSocketCodeIntelligenceProvider = (options?: {
   };
 
   const disposeAll = async (): Promise<void> => {
+    const keys = new Set<string>([...sessions.keys(), ...inFlight.keys()]);
+    for (const key of keys) bumpGeneration(key);
     const entries = [...sessions.values()];
+    const launching = [...inFlight.values()];
     sessions.clear();
-    await Promise.all(
-      entries.map((entry) =>
+    inFlight.clear();
+    await Promise.all([
+      ...entries.map((entry) =>
         entry.session
           .shutdownAndClose()
           .catch(() => undefined)
           .finally(() => entry.stopProcess()),
       ),
-    );
+      ...launching.map((p) =>
+        p
+          .then((entry) =>
+            entry.session
+              .shutdownAndClose()
+              .catch(() => undefined)
+              .finally(() => entry.stopProcess()),
+          )
+          .catch(() => undefined),
+      ),
+    ]);
   };
 
   return { query, disposeAll };
