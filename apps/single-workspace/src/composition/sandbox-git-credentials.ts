@@ -8,6 +8,7 @@ import type { SqlClient as SqlClientService } from "effect/unstable/sql/SqlClien
 import { probeInstalledLinuxSandbox } from "../sandbox/sandbox-linux-capability.js";
 import { makeExternalServiceSettings } from "../settings/external-service-settings.js";
 import { defaultArborConfigPath } from "../settings/provider-config.js";
+import type { BrowserSandboxBrokerRegistry } from "../transport/headless-browser-launch.js";
 import { openNetworkProxyBrokerV2 } from "../transport/network-proxy-broker-v2.js";
 import type { SingleWorkspaceConfig } from "./config.js";
 
@@ -209,11 +210,23 @@ export const buildNativePosixSandboxPort = (
   config: SingleWorkspaceConfig,
   blobStore: ReturnType<typeof makeBlobStorePortLive>,
   sql?: SqlClientService,
+  browserBrokerRegistry?: BrowserSandboxBrokerRegistry,
 ) =>
   makeNativePosixSandboxProcessPort({
     networkBrokerFactory: async (networkPolicy, protocol = "V2", context) => {
       if (protocol !== "V2") {
         throw new Error("sandbox/network-v1-retired");
+      }
+      if (
+        browserBrokerRegistry !== undefined &&
+        context?.executionId !== undefined
+      ) {
+        const key = String(context.executionId);
+        const browserBrokerFactory = browserBrokerRegistry.get(key);
+        if (browserBrokerFactory !== undefined) {
+          browserBrokerRegistry.delete(key);
+          return browserBrokerFactory();
+        }
       }
       // DRP-5: Plaintext credentials remain on the host behind git-proxy.sock's
       // strict Git Smart HTTP allowlist and host TLS outbound proxy, so any

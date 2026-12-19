@@ -62,7 +62,10 @@ export const makeProductionToolExecutors = (
           ? { resolveAllowedPreviewPorts: options.resolveAllowedPreviewPorts }
           : {}),
         validatePublicUrl: (url) =>
-          isSafeMcpHttpUrlWithDns(url, { allowLoopback: false }),
+          isSafeMcpHttpUrlWithDns(url, {
+            allowLoopback: false,
+            requireResolvedAddress: true,
+          }),
         ...(options?.putScreenshotBlob !== undefined
           ? { putScreenshotBlob: options.putScreenshotBlob }
           : {}),

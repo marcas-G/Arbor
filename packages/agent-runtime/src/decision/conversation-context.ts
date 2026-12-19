@@ -41,6 +41,7 @@ import {
   type ConversationCheckpointProjection,
   projectConversationCheckpointHistory,
 } from "../checkpoint/conversation/projection.js";
+import { loadDeliveryGateReworkFeedback } from "./context/verification-feedback.js";
 import type { ModelDecisionDependencies } from "./contract.js";
 import type { ConversationDecisionContextError } from "./errors.js";
 import {
@@ -79,6 +80,7 @@ export type ConversationDecisionContextResult =
       }>;
       readonly conversationContextRefs: ReadonlyArray<string>;
       readonly conversationCheckpointItems: ReadonlyArray<PortableInputItem>;
+      readonly deliveryGateReworkItems?: ReadonlyArray<PortableInputItem>;
       readonly exactConversation: ReturnType<
         typeof conversationResponseEpisode
       >;
@@ -332,6 +334,7 @@ export const loadConversationDecisionContext = (
     }> = [];
     const conversationContextRefs: Array<string> = [];
     const conversationCheckpointItems: PortableInputItem[] = [];
+    const deliveryGateReworkItems: PortableInputItem[] = [];
     const exactConversation = conversationResponseEpisode(input.execution);
     const conversationExecution = exactConversation !== null;
     let conversationOwner: ConversationCheckpointOwner | undefined;
@@ -697,6 +700,16 @@ export const loadConversationDecisionContext = (
       }
       conversationMessages.push({ role: "user", text: claimed.bodyRef });
       conversationContextRefs.push(`human-input:${claimed.messageId}`);
+      const reworkFeedback = yield* loadDeliveryGateReworkFeedback({
+        tx,
+        ...(dependencies.blobs !== undefined
+          ? { blobs: dependencies.blobs }
+          : {}),
+        messageId: currentResponseJob.messageId,
+        attempts: conversationAttempts,
+      });
+      deliveryGateReworkItems.push(...reworkFeedback.items);
+      conversationContextRefs.push(...reworkFeedback.contextRefs);
       const settledOutcome = yield* maybeSettlePinnedOverflowReplacement({
         execution: input.execution,
         exactConversationMessageId: exactConversation.messageId,
@@ -728,6 +741,7 @@ export const loadConversationDecisionContext = (
       conversationMessages,
       conversationContextRefs,
       conversationCheckpointItems,
+      deliveryGateReworkItems,
       exactConversation,
       conversationExecution,
       conversationOwner,

@@ -144,7 +144,8 @@ export const resolveProviderConfig = (options = {}) => {
       : undefined) ||
     readSecretFromArborConfig(providerBlock.secret, arborConfigPath) ||
     process.env.OPENAI_API_KEY?.trim() ||
-    process.env.ANTHROPIC_API_KEY?.trim();
+    process.env.ANTHROPIC_API_KEY?.trim() ||
+    process.env.GEMINI_API_KEY?.trim();
 
   if (!apiKey) {
     throw new Error(
@@ -167,6 +168,12 @@ export const resolveProviderConfig = (options = {}) => {
     codexBaseUrl,
     openaiBaseUrl: endpoints.openaiBaseUrl,
     anthropicBaseUrl: endpoints.anthropicBaseUrl,
+    geminiBaseUrl:
+      options.geminiBaseUrl ??
+      process.env.BENCH_GEMINI_BASE_URL ??
+      (protocolFamily === "gemini-generate-content"
+        ? trimTrailingSlashes(rawEndpoint)
+        : "https://generativelanguage.googleapis.com/v1beta"),
     reasoningEffort,
     apiKey,
     /** Safe summary without secrets for reports and manifests. */

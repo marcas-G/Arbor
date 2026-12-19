@@ -11,6 +11,7 @@ import type {
   SandboxProcessPortService,
   SandboxProcessProviderOutcome,
   SandboxProcessRequest,
+  SandboxProcessStdinHandle,
 } from "@arbor/ports";
 import { Effect } from "effect";
 import { probeMacOSSeatbelt } from "./host-probe.js";
@@ -393,6 +394,7 @@ export interface NativePosixSandboxPortDeps {
     requestedTimeoutMs: number,
     signal: AbortSignal,
     onOutputChunk?: (stream: "stdout" | "stderr", chunk: string) => void,
+    onStdinReady?: (stdin: SandboxProcessStdinHandle) => void,
   ) => Promise<Extract<SandboxProcessOutcome, { readonly _tag: "Completed" }>>;
 }
 
@@ -477,6 +479,7 @@ export const makeNativePosixSandboxProcessPortWithDeps = (
                   currentRequest.timeoutMs,
                   currentSignal,
                   currentRequest.onOutputChunk,
+                  currentRequest.onStdinReady,
                 ));
             return await execute(plan, request, signal);
           } catch (error) {

@@ -206,7 +206,11 @@ export const makeSemanticCpuPromptContextLoader = () =>
             ...(q.payloadRegRef !== null
               ? { payloadRegRef: String(q.payloadRegRef) }
               : q.blobId !== null
-                ? { payloadRegRef: `blob:${q.blobId}` }
+                ? {
+                    payloadRegRef: q.blobId.startsWith("blob:")
+                      ? q.blobId
+                      : `blob:${q.blobId}`,
+                  }
                 : {}),
           })),
         };

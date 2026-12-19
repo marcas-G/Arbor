@@ -4,6 +4,11 @@ import { dirname, join, resolve } from "node:path";
 import { makeBuiltinAssertionChecker } from "@arbor/agent-runtime";
 import type { makeBlobStorePortLive } from "@arbor/blob-local";
 import {
+  decodeNetworkPolicyV1,
+  type NetworkDestinationV1,
+  type NetworkPolicyV1,
+} from "@arbor/domain";
+import {
   EnvironmentResolverLocalLive,
   ProjectEnvironmentPortFromResolverLive,
 } from "@arbor/environment-resolver-local";
@@ -78,7 +83,9 @@ import {
   WorkspaceSandboxAuthorizationStoreLive,
   WorktreeStoreLive,
   WorkWaitStoreLive,
+  withSerializedSqliteRead,
 } from "@arbor/persistence-sqlite";
+import type { SandboxProcessPortService } from "@arbor/ports";
 import {
   AssertionCheckerPort,
   type Clock,
@@ -111,7 +118,10 @@ import { SandboxPolicyCandidateBoundaryReadPortLive } from "../sandbox/sandbox-p
 import { makeExternalServiceSettings } from "../settings/external-service-settings.js";
 import { defaultArborConfigPath } from "../settings/provider-config.js";
 import { isWorkspaceRootTrusted } from "../settings/workspace-customization-loader.js";
-import { makeHeadlessBrowserCdpDriver } from "../transport/headless-browser-cdp.js";
+import {
+  type BrowserSandboxBrokerRegistry,
+  makeHeadlessBrowserCdpDriver,
+} from "../transport/headless-browser-cdp.js";
 import { makeLspSocketCodeIntelligenceProvider } from "../transport/lsp-socket-bridge.js";
 import { isSafeMcpHttpUrlWithDns } from "../transport/v1-mcp-ssrf.js";
 import type { SingleWorkspaceConfig } from "./config.js";
@@ -144,6 +154,129 @@ export const buildEmptySkillRegistryLayer = () =>
       }),
   });
 
+export interface Pillar2SandboxWiring {
+  readonly resolveSandboxProcessPort?: () =>
+    | Promise<SandboxProcessPortService | undefined>
+    | SandboxProcessPortService
+    | undefined;
+  readonly browserBrokerRegistry?: BrowserSandboxBrokerRegistry;
+  readonly resolveWorkspaceNetworkPolicy?: (
+    workspaceId: string,
+  ) => Promise<NetworkPolicyV1>;
+}
+
+export const readWorkspaceNetworkPolicyFromSql = async (
+  sql: SqlClientService | undefined,
+  workspaceId: string,
+): Promise<NetworkPolicyV1> => {
+  const disabled: NetworkPolicyV1 = {
+    version: 1,
+    mode: "Disabled",
+    destinations: [],
+  };
+  if (sql === undefined) return disabled;
+  try {
+    const wsRows = await Effect.runPromise(
+      withSerializedSqliteRead(
+        sql,
+        sql.unsafe<{
+          readonly project_id: string;
+          readonly lifecycle: string;
+        }>(
+          "SELECT project_id, lifecycle FROM workspaces WHERE workspace_id = ? LIMIT 1",
+          [workspaceId],
+        ),
+      ),
+    );
+    const ws = wsRows[0];
+    if (ws === undefined || ws.lifecycle !== "Active") return disabled;
+
+    const parentRows = await Effect.runPromise(
+      withSerializedSqliteRead(
+        sql,
+        sql.unsafe<{
+          readonly workspace_id: string;
+          readonly parent_workspace_id: string | null;
+        }>(
+          "SELECT workspace_id, parent_workspace_id FROM workspaces WHERE project_id = ?",
+          [ws.project_id],
+        ),
+      ),
+    );
+    const parents = new Map(
+      parentRows.map((r) => [r.workspace_id, r.parent_workspace_id]),
+    );
+    const lineage: string[] = [];
+    let cursor: string | null | undefined = workspaceId;
+    const seen = new Set<string>();
+    while (cursor !== null && cursor !== undefined && !seen.has(cursor)) {
+      seen.add(cursor);
+      lineage.push(cursor);
+      cursor = parents.get(cursor) ?? null;
+    }
+
+    const authRows = await Effect.runPromise(
+      withSerializedSqliteRead(
+        sql,
+        sql.unsafe<{
+          readonly workspace_id: string;
+          readonly state: string;
+          readonly record_json: string;
+        }>(
+          `SELECT workspace_id, state, record_json
+             FROM workspace_sandbox_authorizations
+            WHERE project_id = ?
+            ORDER BY authorization_revision DESC`,
+          [ws.project_id],
+        ),
+      ),
+    );
+    const latestByWs = new Map<
+      string,
+      { readonly state: string; readonly record_json: string }
+    >();
+    for (const row of authRows) {
+      if (!latestByWs.has(row.workspace_id)) {
+        latestByWs.set(row.workspace_id, row);
+      }
+    }
+    if (lineage.some((id) => latestByWs.get(id)?.state === "Revoked")) {
+      return disabled;
+    }
+    const latest = latestByWs.get(workspaceId);
+    if (latest === undefined || latest.state !== "Granted") return disabled;
+    const parsed = JSON.parse(latest.record_json) as {
+      readonly expiresAt?: string | null;
+      readonly networkPolicy?: {
+        readonly mode?: string;
+        readonly destinations?: ReadonlyArray<NetworkDestinationV1>;
+      };
+    };
+    if (
+      typeof parsed.expiresAt === "string" &&
+      Date.parse(parsed.expiresAt) <= Date.now()
+    ) {
+      return disabled;
+    }
+    const mode = parsed.networkPolicy?.mode;
+    const candidate: NetworkPolicyV1 =
+      mode === "Restricted"
+        ? {
+            version: 1,
+            mode: "Restricted",
+            destinations: Array.isArray(parsed.networkPolicy?.destinations)
+              ? [...parsed.networkPolicy.destinations].sort()
+              : [],
+          }
+        : mode === "Enabled"
+          ? { version: 1, mode: "Enabled", destinations: [] }
+          : disabled;
+    return decodeNetworkPolicyV1(candidate) ?? disabled;
+  } catch {
+    return disabled;
+  }
+};
+
 export const buildBaseRepositoryLayers = (
   config: SingleWorkspaceConfig,
   base: Layer.Layer<SqlClientService, unknown>,
@@ -151,6 +284,7 @@ export const buildBaseRepositoryLayers = (
   blobStore: ReturnType<typeof makeBlobStorePortLive>,
   nativeOsSupportedTupleAvailable: boolean,
   allowTrustedLocalForFunctionalTests: boolean,
+  pillar2SandboxWiring?: Pillar2SandboxWiring,
 ) => {
   const sandboxAuthoritySnapshotLayer = memoizeLayer(
     Layer.provide(
@@ -235,12 +369,43 @@ export const buildBaseRepositoryLayers = (
       ? { dataDir: checkpointDataDir }
       : undefined,
   );
+  const effectiveProcessExecutionMode =
+    config.processExecutionMode ??
+    (nativeOsSupportedTupleAvailable ? "NativeOsSupportedOnly" : "Disabled");
   const lspProvider = makeLspSocketCodeIntelligenceProvider({
     isWorkspaceRootTrusted: defaultTrustCheck,
+    processExecutionMode: effectiveProcessExecutionMode,
+    allowTrustedLocalForFunctionalTests,
+    ...(pillar2SandboxWiring?.resolveSandboxProcessPort !== undefined
+      ? {
+          resolveSandboxProcessPort:
+            pillar2SandboxWiring.resolveSandboxProcessPort,
+        }
+      : {}),
   });
   const browserDriver = makeHeadlessBrowserCdpDriver({
     validatePublicUrl: (url) =>
-      isSafeMcpHttpUrlWithDns(url, { allowLoopback: false }),
+      isSafeMcpHttpUrlWithDns(url, {
+        allowLoopback: false,
+        requireResolvedAddress: true,
+      }),
+    processExecutionMode: effectiveProcessExecutionMode,
+    allowTrustedLocalForFunctionalTests,
+    ...(pillar2SandboxWiring?.resolveSandboxProcessPort !== undefined
+      ? {
+          resolveSandboxProcessPort:
+            pillar2SandboxWiring.resolveSandboxProcessPort,
+        }
+      : {}),
+    ...(pillar2SandboxWiring?.browserBrokerRegistry !== undefined
+      ? { browserBrokerRegistry: pillar2SandboxWiring.browserBrokerRegistry }
+      : {}),
+    ...(pillar2SandboxWiring?.resolveWorkspaceNetworkPolicy !== undefined
+      ? {
+          resolveWorkspaceNetworkPolicy:
+            pillar2SandboxWiring.resolveWorkspaceNetworkPolicy,
+        }
+      : {}),
   });
   let webSearchConfigWarned = false;
   const buildCatalogConfig = (sql: SqlClientService): ToolCatalogConfig => ({

@@ -28,7 +28,6 @@ import type {
   ExecutionRepositoryService,
   InboxProjectionStoreService,
   ProjectRepositoryService,
-  SessionRepositoryService,
   TransactionPortService,
   VerificationRepositoryService,
   WorkspaceRepositoryService,
@@ -58,6 +57,8 @@ export const DEFAULT_DELIVERY_GATE_MAX_AUTO_REWORK_ROUNDS = 2;
 
 const MAX_REQUEST_SNIPPET_CHARS = 1_500;
 const MAX_REWORK_SUMMARY_CHARS = 6_000;
+const MAX_IRQ_PREVIEW_CHARS = 2_000;
+const DELIVERY_GATE_FAIL_FINGERPRINT_PREFIX = "delivery-gate-fail:";
 
 export const buildDeliveryGateMission = (input: {
   readonly humanRequest: string;
@@ -136,12 +137,16 @@ export interface DeliveryGateDeps {
   readonly gateway: CommandGatewayService;
   readonly clock: ClockService;
   readonly blobs?: Pick<BlobStorePortService, "get">;
-  readonly sessions?: Pick<SessionRepositoryService, "appendEntry">;
   readonly cpuIrqs?: Pick<
     CpuIrqStoreService,
     "enqueueIdempotent" | "listPending"
   >;
-  readonly cpuRuns?: Pick<CpuRunStoreService, "findActiveByWorkspace">;
+  readonly cpuRuns?: Partial<
+    Pick<
+      CpuRunStoreService,
+      "findActiveByWorkspace" | "getWorkspaceFrontierEpoch"
+    >
+  >;
   readonly inbox?: Pick<InboxProjectionStoreService, "listUnconsumed">;
 }
 
@@ -355,50 +360,53 @@ export const evaluateDeliveryGateForProject = (
             );
           }
           const reworkRound = reworkCount + 1;
+          const failedCriteria = (verification.criteriaResults ?? [])
+            .filter((c) => c.verdict !== "Pass")
+            .map((c) => ({
+              criterionId: c.criterionId,
+              verdict: c.verdict,
+              requirement: c.requirement,
+              required: c.required,
+            }));
+          const clippedSummary =
+            summaryText !== null && summaryText.trim().length > 0
+              ? summaryText.trim().length > MAX_REWORK_SUMMARY_CHARS
+                ? `${summaryText.trim().slice(0, MAX_REWORK_SUMMARY_CHARS)}\n...[truncated]`
+                : summaryText.trim()
+              : null;
           const feedbackText = formatVerificationFailureFeedback({
             verification,
             summaryText,
             reworkRound,
             maxReworkRounds: maxAutoReworkRounds,
           });
-          if (deps.sessions !== undefined) {
-            yield* Effect.match(
-              deps.tx.transact(
-                deps.sessions.appendEntry(execution.sessionId, {
-                  entryKind: "Observation",
-                  payload: {
-                    source: "Runtime",
-                    kind: "delivery_gate_verification_failed",
-                    verificationId: verification.verificationId,
-                    reworkRound,
-                    observation: {
-                      text: feedbackText,
-                      truncated: false,
-                    },
-                  },
-                }),
-              ),
-              {
-                onFailure: () => undefined,
-                onSuccess: () => undefined,
-              },
-            );
-          }
-          if (deps.cpuIrqs !== undefined && deps.cpuRuns !== undefined) {
+          if (deps.cpuIrqs !== undefined) {
             const cpuIrqs = deps.cpuIrqs;
             const cpuRuns = deps.cpuRuns;
+            const hasBlobRef =
+              verification.summaryRef !== null &&
+              String(verification.summaryRef).trim().length > 0;
+            const previewText =
+              feedbackText.length > MAX_IRQ_PREVIEW_CHARS
+                ? `${feedbackText.slice(0, MAX_IRQ_PREVIEW_CHARS - 14)}...[truncated]`
+                : feedbackText;
             yield* Effect.match(
               deps.tx.transact(
                 Effect.gen(function* () {
-                  const activeRuns =
-                    yield* cpuRuns.findActiveByWorkspace(rootWorkspaceId);
-                  const activeRun = activeRuns[0];
-                  if (activeRun === undefined) return;
+                  let originFrontierEpoch = 0;
+                  if (cpuRuns?.getWorkspaceFrontierEpoch !== undefined) {
+                    originFrontierEpoch =
+                      yield* cpuRuns.getWorkspaceFrontierEpoch(rootWorkspaceId);
+                  } else if (cpuRuns?.findActiveByWorkspace !== undefined) {
+                    const activeRuns =
+                      yield* cpuRuns.findActiveByWorkspace(rootWorkspaceId);
+                    originFrontierEpoch = activeRuns[0]?.frontierEpoch ?? 0;
+                  }
                   yield* cpuIrqs.enqueueIdempotent({
                     irqId: `irq_dg_rework_${verification.verificationId}_${reworkRound}`,
-                    executionId: activeRun.executionId,
+                    executionId: null,
                     workspaceId: rootWorkspaceId,
-                    originFrontierEpoch: activeRun.frontierEpoch,
+                    originFrontierEpoch,
                     priority: 1,
                     sourceKind: "VERIFIER_FAIL",
                     trust: {
@@ -406,15 +414,18 @@ export const evaluateDeliveryGateForProject = (
                       externalTainted: false,
                     },
                     dedupKey: `dg-rework:${verification.verificationId}:${reworkRound}`,
-                    payloadMode: "INLINE",
+                    payloadMode: hasBlobRef ? "BLOB_REF" : "INLINE",
                     inlineJson: JSON.stringify({
                       verificationId: verification.verificationId,
                       reworkRound,
                       maxAutoReworkRounds,
+                      changesetDigest: verification.changesetDigest ?? null,
                       summaryRef: verification.summaryRef,
+                      failedCriteria,
+                      summaryText: clippedSummary,
                     }),
-                    blobId: null,
-                    previewText: `Delivery Gate Verification ${verification.verificationId} failed (rework ${reworkRound}/${maxAutoReworkRounds})`,
+                    blobId: hasBlobRef ? String(verification.summaryRef) : null,
+                    previewText,
                     payloadRegRef: null,
                     status: "PENDING",
                     createdAt: now,
@@ -514,6 +525,73 @@ export const evaluateDeliveryGateForProject = (
                 ...job,
                 verificationId: cachedPass.value.verificationId,
                 verificationVerdict: "Pass",
+                revision: job.revision + 1,
+                updatedAt: now,
+              },
+            }),
+          );
+          continue;
+        }
+      }
+
+      // Unchanged-digest Fail short-circuit: if a prior DeliveryGateRework
+      // attempt for this same job already failed verification on this exact
+      // workspace changesetDigest (no files modified during rework), converge
+      // transparently on that canonical Fail without re-running verification.
+      if (typeof deps.attempts.list === "function") {
+        const priorAttempts = yield* Effect.match(
+          deps.tx.transact(deps.attempts.list(job.messageId)),
+          {
+            onFailure: () => [],
+            onSuccess: (rows) => rows,
+          },
+        );
+        const reworkAttemptsDesc = [...priorAttempts]
+          .filter(
+            (attempt) =>
+              attempt.settlementKind === "DeliveryGateRework" &&
+              typeof attempt.failureFingerprint === "string" &&
+              attempt.failureFingerprint.startsWith(
+                DELIVERY_GATE_FAIL_FINGERPRINT_PREFIX,
+              ),
+          )
+          .sort((a, b) => b.attemptNo - a.attemptNo);
+        let matchedFailedVerification: Verification | null = null;
+        for (const priorAttempt of reworkAttemptsDesc) {
+          const priorVerId = priorAttempt.failureFingerprint?.slice(
+            DELIVERY_GATE_FAIL_FINGERPRINT_PREFIX.length,
+          );
+          if (!priorVerId) continue;
+          const priorVerOpt = yield* Effect.match(
+            deps.tx.transact(
+              deps.verifications.findById(priorVerId as VerificationId),
+            ),
+            {
+              onFailure: () => Option.none<Verification>(),
+              onSuccess: (found) => found,
+            },
+          );
+          if (
+            Option.isSome(priorVerOpt) &&
+            priorVerOpt.value.state.status === "Concluded" &&
+            priorVerOpt.value.state.verdict === "Fail" &&
+            priorVerOpt.value.changesetDigest === currentSnapshot.digest
+          ) {
+            matchedFailedVerification = priorVerOpt.value;
+            break;
+          }
+        }
+        if (matchedFailedVerification !== null) {
+          const now = yield* deps.clock.now();
+          yield* deps.tx.transact(
+            deps.jobs.transition({
+              messageId: job.messageId,
+              expectedRevision: job.revision,
+              expectedState: "Running",
+              next: {
+                ...job,
+                verificationId: matchedFailedVerification.verificationId,
+                verificationVerdict: "Fail",
                 revision: job.revision + 1,
                 updatedAt: now,
               },

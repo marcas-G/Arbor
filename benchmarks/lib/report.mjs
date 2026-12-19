@@ -1,5 +1,6 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { classifyFailureRootCause } from "./telemetry.mjs";
 
 const formatDuration = (ms) => {
   if (typeof ms !== "number" || Number.isNaN(ms)) return "—";
@@ -65,10 +66,45 @@ export const summarizeByAgent = (agents, trials) =>
     const avgTurns =
       turns.length > 0 ? turns.reduce((a, b) => a + b, 0) / turns.length : null;
 
+    const cacheRates = mine
+      .map((t) => t.run?.telemetry?.usage?.cacheHitRatePct)
+      .filter((v) => typeof v === "number");
+    const avgCacheHitRatePct =
+      cacheRates.length > 0
+        ? Number(
+            (cacheRates.reduce((a, b) => a + b, 0) / cacheRates.length).toFixed(
+              1,
+            ),
+          )
+        : null;
+
+    const usdCosts = mine
+      .map((t) => t.run?.telemetry?.usage?.estimatedUsd)
+      .filter((v) => typeof v === "number");
+    const totalUsd =
+      usdCosts.length > 0
+        ? Number(usdCosts.reduce((a, b) => a + b, 0).toFixed(6))
+        : null;
+
+    const toolErrRates = mine
+      .map((t) => t.run?.telemetry?.tools?.failureRatePct)
+      .filter((v) => typeof v === "number");
+    const avgToolFailureRatePct =
+      toolErrRates.length > 0
+        ? Number(
+            (
+              toolErrRates.reduce((a, b) => a + b, 0) / toolErrRates.length
+            ).toFixed(1),
+          )
+        : null;
+
     const outcomes = {};
+    const rootCauses = {};
     for (const trial of mine) {
       const cat = classifyOutcome(trial);
       outcomes[cat] = (outcomes[cat] ?? 0) + 1;
+      const rc = classifyFailureRootCause(trial);
+      rootCauses[rc] = (rootCauses[rc] ?? 0) + 1;
     }
 
     return {
@@ -85,7 +121,11 @@ export const summarizeByAgent = (agents, trials) =>
       avgDurationMs,
       avgTokens,
       avgTurns,
+      avgCacheHitRatePct,
+      totalUsd,
+      avgToolFailureRatePct,
       outcomes,
+      rootCauses,
     };
   });
 
@@ -102,12 +142,14 @@ export const writeComparisonReport = ({ runDir, manifest, tasks, trials }) => {
       language: t.language,
       agent: t.agent,
       outcome: classifyOutcome(t),
+      rootCause: classifyFailureRootCause(t),
       resolved: Boolean(t.grade?.resolved),
       durationMs: t.run?.durationMs ?? null,
       gradeDurationMs: t.grade?.durationMs ?? null,
       patchBytes: t.patch?.patchBytes ?? 0,
       applyStatus: t.grade?.applyStatus ?? null,
       usage: t.run?.usage ?? null,
+      telemetry: t.run?.telemetry ?? null,
       extra: t.run?.extra ?? null,
       error: t.run?.error ?? null,
     })),
@@ -139,14 +181,23 @@ export const writeComparisonReport = ({ runDir, manifest, tasks, trials }) => {
   lines.push("## Agent Summary");
   lines.push("");
   lines.push(
-    "| Agent | Resolved | Resolve % | Patch % | Avg Time | Avg Tokens | Avg Turns | Timeouts | Errors |",
+    "| Agent | Resolved | Resolve % | Patch % | Avg Time | Avg Tokens | Est. USD | Cache % | Tool Err % | Avg Turns | Timeouts | Errors |",
   );
   lines.push(
-    "| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
+    "| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
   );
   for (const s of agentStats) {
+    const usdCell = s.totalUsd === null ? "—" : `$${s.totalUsd.toFixed(4)}`;
+    const cacheCell =
+      s.avgCacheHitRatePct === null
+        ? "—"
+        : `${s.avgCacheHitRatePct.toFixed(1)}%`;
+    const toolErrCell =
+      s.avgToolFailureRatePct === null
+        ? "—"
+        : `${s.avgToolFailureRatePct.toFixed(1)}%`;
     lines.push(
-      `| **${s.agent}** | ${s.resolved}/${s.total} | ${s.resolveRatePct.toFixed(1)}% | ${s.patchRatePct.toFixed(1)}% | ${formatDuration(s.avgDurationMs)} | ${formatTokens(s.avgTokens)} | ${s.avgTurns === null ? "—" : s.avgTurns.toFixed(1)} | ${s.timeouts} | ${s.errors} |`,
+      `| **${s.agent}** | ${s.resolved}/${s.total} | ${s.resolveRatePct.toFixed(1)}% | ${s.patchRatePct.toFixed(1)}% | ${formatDuration(s.avgDurationMs)} | ${formatTokens(s.avgTokens)} | ${usdCell} | ${cacheCell} | ${toolErrCell} | ${s.avgTurns === null ? "—" : s.avgTurns.toFixed(1)} | ${s.timeouts} | ${s.errors} |`,
     );
   }
   lines.push("");
@@ -192,6 +243,16 @@ export const writeComparisonReport = ({ runDir, manifest, tasks, trials }) => {
   lines.push("");
   for (const s of agentStats) {
     const parts = Object.entries(s.outcomes)
+      .map(([k, v]) => `${k}=${v}`)
+      .join(", ");
+    lines.push(`- **${s.agent}**: ${parts || "none"}`);
+  }
+  lines.push("");
+
+  lines.push("## Root-Cause Attribution");
+  lines.push("");
+  for (const s of agentStats) {
+    const parts = Object.entries(s.rootCauses)
       .map(([k, v]) => `${k}=${v}`)
       .join(", ");
     lines.push(`- **${s.agent}**: ${parts || "none"}`);
