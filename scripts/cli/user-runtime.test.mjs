@@ -1,9 +1,20 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { describe, it } from "node:test";
-import { resolveUserRuntimeContext } from "./user-runtime.mjs";
+import { fileURLToPath } from "node:url";
+import {
+  CLI_SCRIPT_FILES,
+  resolveUserRuntimeContext,
+} from "./user-runtime.mjs";
 
 const withTempDir = (fn) => {
   const dir = mkdtempSync(join(tmpdir(), "arbor-user-runtime-test-"));
@@ -272,6 +283,56 @@ describe("single user runtime context resolution", () => {
     assert.equal(
       envContext.envBindings.ARBOR_PROJECT_ROOT,
       "/workspace/sibling",
+    );
+  });
+
+  it("includes the complete transitive static/dynamic import closure of scripts/cli/start-user.mjs in CLI_SCRIPT_FILES", () => {
+    const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
+    const entryRel = "scripts/cli/start-user.mjs";
+    const visited = new Set();
+    const queue = [entryRel];
+    const relativeImportRe =
+      /(?:from\s+["'](\.[^"']+)["']|import\s*\(\s*["'](\.[^"']+)["']\s*\))/gu;
+
+    while (queue.length > 0) {
+      const currentRel = queue.shift();
+      if (!currentRel || visited.has(currentRel)) continue;
+      visited.add(currentRel);
+      const absPath = join(repoRoot, currentRel);
+      assert.equal(
+        existsSync(absPath),
+        true,
+        `expected CLI runtime module to exist on disk: ${currentRel}`,
+      );
+      const source = readFileSync(absPath, "utf8");
+      for (const match of source.matchAll(relativeImportRe)) {
+        const specifier = match[1] ?? match[2];
+        if (!specifier) continue;
+        const resolvedRel = relative(
+          repoRoot,
+          resolve(dirname(absPath), specifier),
+        ).replaceAll("\\", "/");
+        if (resolvedRel.startsWith("scripts/cli/")) {
+          queue.push(resolvedRel);
+        }
+      }
+    }
+
+    const declared = new Set(CLI_SCRIPT_FILES);
+    for (const relPath of CLI_SCRIPT_FILES) {
+      assert.equal(
+        existsSync(join(repoRoot, relPath)),
+        true,
+        `CLI_SCRIPT_FILES entry does not exist on disk: ${relPath}`,
+      );
+    }
+    const missingFromManifest = [...visited]
+      .filter((relPath) => !declared.has(relPath))
+      .sort();
+    assert.deepEqual(
+      missingFromManifest,
+      [],
+      `CLI_SCRIPT_FILES is missing runtime modules reachable from ${entryRel}: ${missingFromManifest.join(", ")}`,
     );
   });
 });

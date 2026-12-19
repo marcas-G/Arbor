@@ -20,10 +20,13 @@ export const CLI_SCRIPT_FILES = [
   "scripts/cli/user-runtime.mjs",
   "scripts/cli/cli-parser.mjs",
   "scripts/cli/config-cli.mjs",
+  "scripts/cli/daemon-api-client.mjs",
   "scripts/cli/daemon-cli.mjs",
   "scripts/cli/i18n-cli.mjs",
   "scripts/cli/models-cli.mjs",
+  "scripts/cli/run-cli.mjs",
   "scripts/cli/sandbox-cli.mjs",
+  "scripts/cli/tui-interactive.mjs",
   "scripts/cli/upgrade-cli.mjs",
 ];
 

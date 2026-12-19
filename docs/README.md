@@ -17,6 +17,7 @@ This index organizes Arbor's documentation by authority and purpose. When a stat
 | Document | Purpose |
 |---|---|
 | [PROJECT_INTENT.md](PROJECT_INTENT.md) | Product-facing purpose and target boundaries (non-normative) |
+| [CURRENT_FOCUS.md](CURRENT_FOCUS.md) | Human steering card: active priorities, freeze zones, protected boundaries, and automation backpressure knobs |
 | [CURRENT_STATE.md](CURRENT_STATE.md) | Current executable implementation snapshot, schema `59` baseline, and qualification limits |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Current implementation map, package DAG, and runtime wiring |
 | [reports/RELEASE_PROGRESS.md](reports/RELEASE_PROGRESS.md) | Linux delivery readiness matrix and remaining release blockers |
