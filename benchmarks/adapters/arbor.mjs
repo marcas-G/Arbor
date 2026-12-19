@@ -12,6 +12,7 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { REPO_ROOT } from "../lib/tasks.mjs";
+import { collectArborSqliteTelemetry } from "../lib/telemetry.mjs";
 
 const ARBOR_DIST_ROOT = process.env.BENCH_ARBOR_ROOT
   ? resolve(process.env.BENCH_ARBOR_ROOT)
@@ -247,11 +248,33 @@ export const arborAdapter = {
     writeFileSync(secretFile, `${provider.apiKey}\n`, { mode: 0o600 });
 
     const useAnthropic = provider.protocolFamily === "anthropic-messages";
+    const useGemini = provider.protocolFamily === "gemini-generate-content";
+    const protocolFamily = useAnthropic
+      ? "anthropic-messages"
+      : useGemini
+        ? "gemini-generate-content"
+        : "openai-responses";
+    const modelRef = useAnthropic
+      ? "model-anthropic"
+      : useGemini
+        ? "model-gemini"
+        : "model-openai-responses";
     const arborEndpoint = useAnthropic
       ? provider.anthropicBaseUrl
-      : provider.responsesUrl;
+      : useGemini
+        ? (provider.geminiBaseUrl ?? provider.rawEndpoint)
+        : provider.responsesUrl;
     const deploymentId = "dep-bench-unified";
     const arborConfigPath = join(runtimeRoot, "arbor.config.json");
+    const deployment = {
+      deploymentId,
+      protocolFamily,
+      modelRef,
+      endpoint: arborEndpoint,
+      wireModelName: provider.model,
+      secret: { kind: "file", ref: secretFile },
+      executionPolicyOverrides: { connectTimeoutMs: 45_000 },
+    };
     const arborConfig = {
       runtime: {
         processExecutionMode: {
@@ -259,30 +282,8 @@ export const arborAdapter = {
           processExecutionMode: "NativeOsSupportedOnly",
         },
       },
-      provider: {
-        deploymentId,
-        protocolFamily: useAnthropic
-          ? "anthropic-messages"
-          : "openai-responses",
-        modelRef: useAnthropic ? "model-anthropic" : "model-openai-responses",
-        endpoint: arborEndpoint,
-        wireModelName: provider.model,
-        secret: { kind: "file", ref: secretFile },
-        executionPolicyOverrides: { connectTimeoutMs: 45_000 },
-      },
-      deployments: [
-        {
-          deploymentId,
-          protocolFamily: useAnthropic
-            ? "anthropic-messages"
-            : "openai-responses",
-          modelRef: useAnthropic ? "model-anthropic" : "model-openai-responses",
-          endpoint: arborEndpoint,
-          wireModelName: provider.model,
-          secret: { kind: "file", ref: secretFile },
-          executionPolicyOverrides: { connectTimeoutMs: 45_000 },
-        },
-      ],
+      provider: deployment,
+      deployments: [deployment],
       defaultDeploymentId: deploymentId,
     };
     writeFileSync(arborConfigPath, JSON.stringify(arborConfig, null, 2), {
@@ -300,7 +301,8 @@ export const arborAdapter = {
       env: {
         ...process.env,
         ARBOR_DATA_DIR: dataDir,
-        ARBOR_DB: join(dataDir, "arbor.db"),
+        ARBOR_DB: dbPath,
+        ARBOR_BLOB_DIR: blobDir,
         ARBOR_CONFIG: arborConfigPath,
         ARBOR_SANDBOX_AUTHORITY_DIR: authorityDir,
         ARBOR_HTTP_HOST: "127.0.0.1",
@@ -678,11 +680,33 @@ export const arborAdapter = {
       rmSync(secretFile, { force: true });
     }
 
+    let telemetry = null;
+    try {
+      telemetry = collectArborSqliteTelemetry(dbPath, {
+        wireModelName: provider.model,
+      });
+      if (telemetry?.usage) {
+        usage = {
+          ...usage,
+          ...telemetry.usage,
+          totalTokens:
+            telemetry.usage.totalTokens > 0
+              ? telemetry.usage.totalTokens
+              : usage.totalTokens,
+          turns:
+            telemetry.usage.turns > 0 ? telemetry.usage.turns : usage.turns,
+        };
+      }
+    } catch {
+      // Best-effort read-only telemetry extraction
+    }
+
     return {
       status,
       timedOut,
       durationMs: Date.now() - startMs,
       usage,
+      telemetry,
       extra,
       error: errorMessage,
     };
