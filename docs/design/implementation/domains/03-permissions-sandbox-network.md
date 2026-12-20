@@ -68,17 +68,17 @@
 | `Enabled` | `networkPolicy.mode = "Enabled"`（共享宿主网络放宽） | 不传 `--unshare-net` | 宿主网络；只读挂载 `/etc/resolv.conf`、`/etc/nsswitch.conf`，透传宿主代理变量 |
 
 - **放宽授予与撤销（统一经 `AuthorizeWorkspaceSandbox` / `RevokeWorkspaceSandboxAuthorization`）**：网络模式放宽至 `Enabled` 或开启 `sshAgentForwarding = true` 仅允许人类首次授予（`origin.kind = "Human"`）；父工作区经 `allocate_workspace_sandbox` 提交 `origin.kind = "Parent"` 时，要求父工作区当前有效授权持有同一上限且目标子工作区无 `HumanRevoked` 锁或更窄的人类收紧头记录。父工作区被撤销或收紧时，经其下放的子工作区授权同步失效，并终止相关运行中的沙箱进程组。
-- **SSH agent 转发**：只在当前有效 `WorkspaceSandboxAuthorization` 满足 `sshAgentForwarding = true` 时，把经 `resolveAuthorizedSshAgentSocket` 校验的单一宿主 `SSH_AUTH_SOCK` 只读挂载到 `/run/arbor-ssh-agent.sock` 并设置 `SSH_AUTH_SOCK`；宿主 `~/.ssh/known_hosts` 为普通文件时只读挂载到 `$HOME/.ssh/known_hosts`。私钥 `~/.ssh/id_*` 与整个 `~/.ssh` 永不挂载。`Restricted` 下 SSH 连接仍不可达（代理只处理 HTTP/HTTPS），因此 SSH agent 转发通常与 `networkPolicy.mode = "Enabled"` 一同授予；界面需说明这一点。
+- **SSH agent 转发**：只在当前有效 `WorkspaceSandboxAuthorization` 满足 `sshAgentForwarding = true` 时，把经 `resolveAuthorizedSshAgentSocket` 校验的单一宿主 `SSH_AUTH_SOCK` 只读挂载到 `/run/arbor-ssh-agent.sock` 并设置 `SSH_AUTH_SOCK`；宿主 `~/.ssh/known_hosts` 为普通文件时只读挂载到 `$HOME/.ssh/known_hosts`。私钥 `~/.ssh/id_*` 与整个 `~/.ssh` 永不挂载。`Restricted` 下 SSH 连接仍不可达（代理只处理 HTTPS `:443` CONNECT 与 Git Smart HTTP→HTTPS 通道），因此 SSH agent 转发通常与 `networkPolicy.mode = "Enabled"` 一同授予；界面需说明这一点。
 - **抽象套接字**：`Enabled` 下 seccomp 过滤器拒绝连接抽象命名空间 `AF_UNIX`（防止触达宿主 D-Bus 会话总线、X11 等本机服务，进而在宿主执行代码）；路径型 `AF_UNIX` 只能访问沙箱内可见的路径。
 - **验证副本**：独立验证沙箱固定为 `Restricted`，不继承被验证工作区的放宽与记住域名，名单外新域名直接拒绝。
 
 ### 3.2 出站代理（`network-proxy-broker-v2`）
 
-每个执行经受控 Unix socket 桥接宿主可信的 HTTP CONNECT / HTTP 代理：
+每个执行经受控 Unix socket 桥接宿主可信的 HTTP CONNECT 代理（`Restricted` 下仅放行 HTTPS `:443`，拒绝明文 HTTP `:80`，见决策附录 B R5）：
 
 1. **地址校验（始终生效）**：每次连接重新解析全部 A/AAAA 记录，拨号前对数值 IP 拦截回环、RFC1918、CGNAT、链路本地、云元数据、组播与其他特殊用途地址段，防 DNS 重绑定。
 2. **HTTPS `:443`（IPv4 与 IPv6）**：客户端端到端 TLS 校验，不生成中间人 CA；代理只依据 CONNECT 目标主机名做域名判定。
-3. **公开软件源 HTTP `:80`**：同一地址拦截集与域名判定。
+3. **明文 HTTP `:80` 拒绝**：`Restricted` 模式下代理拒绝全部明文 HTTP `:80` 出站请求（与 `authorizeEgressHttpV2` 保持一致），避免明文降级与中间人篡改；Git 仓库访问经第 5 条的非 MITM HTTPS 通道完成。
 4. **宿主上游代理**：可选的用户配置企业/本地 HTTP(S) 代理由宿主侧拨号，凭据不进沙箱。
 5. **项目限域的非 MITM Git Smart HTTP→HTTPS 通道（`git-proxy.sock`）**：沙箱内 `network-proxy-helper.mjs` 提供 `127.0.0.1:3129` TCP 桥，配置 `GIT_TERMINAL_PROMPT=0`、`http.http://127.0.0.1:3129/.proxy=""` 与 `url.http://127.0.0.1:3129/<host>/.insteadOf=https://<host>/`。宿主代理只接受严格的 Git Smart HTTP 端点（`GET /<host>/<repo>/info/refs?service=git-{upload,receive}-pack` 与内容类型匹配的 `POST /<host>/<repo>/git-{upload,receive}-pack`），校验规范 DNS、网络策略与防重绑定的公网目标，以标准 TLS 拨号 `:443`，只在宿主侧连接上注入 `Authorization: Basic`，不跟随重定向，并剥离上游 `set-cookie` / `www-authenticate` / `authorization` 头。**`git-receive-pack` 请求在 `Ask` 档生成 `Command` 种类审批**（审批卡显示目标仓库），`Plan` 档拒绝，`Bypass` 档放行并审计。
 

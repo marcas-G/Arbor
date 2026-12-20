@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { checkCommandContract } from "./check-command-contract.mjs";
 
 export const designPaths = [
   "docs/design/00-problem-goals.md",
@@ -206,9 +207,9 @@ export function checkDesignChain(read) {
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const root = fileURLToPath(new URL("../../", import.meta.url));
   const readBytes = (path) => readFileSync(join(root, path));
-  const result = checkDesignChain((path) =>
-    readFileSync(join(root, path), "utf8"),
-  );
+  const readText = (path) => readFileSync(join(root, path), "utf8");
+  const result = checkDesignChain(readText);
+  const commandContract = checkCommandContract(readText);
   const manifestErrors = [
     ...checkBaselineManifest(readBytes, activeBaselineManifestPath),
   ];
@@ -238,10 +239,16 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     );
   }
   const output = {
-    errors: [...result.errors, ...manifestErrors],
+    errors: [...result.errors, ...manifestErrors, ...commandContract.errors],
     versions: result.versions,
     verifiedBaseline: activeBaselineManifestPath,
     verifiedManifests: activeManifestSpecs.map((spec) => spec.manifestPath),
+    commandContract: {
+      payloadCommandCount: commandContract.payloadCommandCount,
+      documentedActiveCount: commandContract.documentedActiveCount,
+      documentedRetiredCount: commandContract.documentedRetiredCount,
+      missingFromDesign: commandContract.missingFromDesign,
+    },
   };
   console.log(JSON.stringify(output, null, 2));
   if (output.errors.length) process.exitCode = 1;

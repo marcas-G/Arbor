@@ -25,10 +25,10 @@ Updated: 2026-12-20
 
 - **Workspace runtime (v3.0–v3.1)**: every Workspace runs the planner × executor runtime (code module `semantic-cpu`): a planner that never calls tools directly, a warm main executor persisted in `cpu_warm_sessions`, read-only parallel research, tool-free extraction, large-output offloading to `.blobs` with handles, failed-step rollback, an event inbox (`cpu_irq_queue`), session generations (`frontier_epoch`), and idle-time memory consolidation (Dreaming) into `${ARBOR_DATA_DIR}/workspace-memory/`.
 - **Workspaces and isolation roots**: Root Workspaces bind to the project directory (`ProjectRootDirect`); Child Workspaces run in an isolated `git worktree` (`IsolatedGitWorktree`) or snapshot copy (`IsolatedSnapshotCopy`). Child delegation runs as structured `Work`.
-- **Permissions and Linux sandbox**: `NativeOsSupportedOnly` (`bwrap` + seccomp) with startup self-heal and fail-closed `Disabled` when qualification fails. Sandboxed processes start with `--clearenv` and a closed environment plan. Grants persist across tasks and restarts; a Child cannot exceed its Parent's ceiling; a human revocation cannot be bypassed by a Parent. New Workspaces currently start at `WorkspaceWrite × Enabled` + `Ask` (see §4.1).
-- **Networking**: Workspace Network V2 proxy (`network-proxy-broker-v2.ts`) for `Restricted` mode, blocking loopback, private ranges, link-local and metadata addresses with per-connection DNS re-validation; per-project HTTPS Git credentials; controlled local dev preview.
+- **Permissions and Linux sandbox**: `NativeOsSupportedOnly` (`bwrap` + seccomp) with startup self-heal and fail-closed `Disabled` when qualification fails. Sandboxed processes start with `--clearenv` and a closed environment plan. Grants persist across tasks and restarts; a Child cannot exceed its Parent's ceiling; a human revocation cannot be bypassed by a Parent; remembered permission rules are strictly workspace-local and **not inherited by Children** (code-verified in `workspace-permission-store.ts`, `invocation-authority.ts`, `control-action-authorizer.ts`, `create-child-workspace.ts`). New Workspaces currently start at `WorkspaceWrite × Enabled` + `Ask` (see §4.1).
+- **Networking**: Workspace Network V2 proxy (`network-proxy-broker-v2.ts`) for `Restricted` mode enforces explicit HTTPS (`:443`) `destinations` allowlists (blocking non-allowlisted hosts, plaintext HTTP `:80`, loopback, private ranges, link-local and metadata addresses with per-connection DNS re-validation); per-project HTTPS Git credentials; controlled local dev preview.
 - **Control plane authentication**: without `ARBOR_SERVER_PASSWORD` / `ARBOR_AUTH_TOKENS`, the daemon issues an ephemeral per-launch `daemon.token`; the browser exchanges it for an `HttpOnly; SameSite=Strict` session cookie. `ARBOR_ALLOW_UNAUTHENTICATED_LOOPBACK=1` disables this (test use).
-- **Tools**: `read`, `list`, `glob`, `grep`, `write`, `edit`, `multi_edit`, `patch`, `delete`, `move`, `shell`, `background_process`, `fetch`, optional `websearch`, `browser`, `code_intelligence`, `inspect_peer_workspace`, `load_skill`, `read_artifact`, `read_blob`, `memory_read`, plus MCP tools. `memory_write` is filtered out of the release catalog.
+- **Tools**: `read`, `list`, `glob`, `grep`, `write`, `edit`, `multi_edit`, `patch`, `delete`, `move`, `shell`, `background_process`, `fetch`, optional `websearch`, `browser`, `code_intelligence`, `load_skill`, `read_artifact`, `read_blob`, `transform`, `assert`, `memory_read` (currently excluded from `WarmMain`/`ParallelReadOnly`, see §4.4), plus MCP tools. `inspect_peer_workspace` is implemented in code but not wired into `BUILTIN_TOOLS`/`BUILTIN_EXECUTORS` (see §4.4); `memory_write` is filtered out of the release catalog.
 - **Model providers**: native `openai-responses`, `anthropic-messages` and `gemini-generate-content` adapters; local Ollama discovery; first-run connectivity gate; hot reload; per-role routing (Planner, Executor, Dreaming, Compaction, IndependentVerifier); 429/5xx backoff. Legacy chat-completions configuration fails closed.
 - **Verification and acceptance**: independent verification in `${ARBOR_DATA_DIR}/verification-runs` with read-only tools and test `shell`; delivery gate with `changeset_digest` reuse and bounded auto-rework; `AcceptWorkOutcome` completes a `Work` atomically.
 - **Crash recovery**: two-phase recovery; `OutcomeUnknown` is never replayed automatically; provider terminal failures hold readmission across restarts until the user retries.
@@ -58,59 +58,70 @@ Follow-up focus: real-provider L3 qualification ([#85](https://github.com/marcas
 
 ## 4. v4.0 Design Gaps (design ahead of code)
 
-Each item names the current behavior and the v4.0 target. Items are grouped by the roadmap slices in `docs/design/03-detailed-implementation-design.md` §9.
+Each row names the roadmap slice (`V4-S1`–`V4-S4`), current behavior and v4.0 target, aligned 1:1 with `docs/design/03-detailed-implementation-design.md` §9. For the complete external interface reconciliation matrix (commands, tools, HTTP/WS routes, SQLite tables, settings, `03 §10` parameters and >=25% source spot-checks), see [`docs/reports/v4-interface-reconciliation.md`](reports/v4-interface-reconciliation.md).
+
+> **Verified already satisfied (Issue #412)**: Child Workspaces do **not** inherit remembered permission rules (`workspace_permission_rules` queries filter strictly by exact `workspace_id`, ancestor walks never read parent rules, and `CreateChildWorkspace` copies zero rules).
 
 ### 4.1 `V4-S1` Controlled default network
 
-| Current behavior | v4.0 target |
-|---|---|
-| New Workspaces start at `WorkspaceWrite × Enabled` (host network) | Start at `Restricted`; host network only by explicit grant |
-| `Restricted` proxy already enforces an explicit HTTPS `destinations` allowlist (blocking non-allowlisted hosts and HTTP), but has no preset domain list, interactive Domain approval card, per-Workspace remembered domains, or `Bypass` public pass-through | Domain list (preset + remembered per Workspace); new domains need approval in `Plan`/`Ask`, pass in `Bypass` |
-| `fetch` allows any public URL | Shares the sandbox domain list and per-mode rules |
-| `AuthorizeWorkspaceSandbox` locks full human revocation (`state === "Revoked"`), but does **not** lock partial human tightening (`origin.kind === "Human"` narrower `Granted` head), has no `sshAgentForwarding` field, and `RevokeWorkspaceSandboxAuthorization` does not clear remembered domains | Extend existing `WorkspaceSandboxAuthorization` ledger (single authority per Issue #411 R1; no parallel `WorkspaceNetworkGrant`) with `sshAgentForwarding: boolean`, a human-tightening lock preventing Parent re-widening on any dimension, effective domain union (`Preset ∪ ledger destinations ∪ remembered domains`), and clearing remembered domains on full revocation |
-| Host SSH agent is mounted whenever the Workspace is `Enabled` and `SSH_AUTH_SOCK` exists | Mounted only under an explicit SSH-agent grant |
-| Abstract `AF_UNIX` sockets reachable under `Enabled` | Blocked by seccomp |
-| Git `receive-pack` (push) through the proxy is not distinguished | Requires approval in `Ask` |
-| Approvals cover commands, MCP tools and workspace formation via split `ResolveExecutableApproval` / `ResolveControlApproval`; no `Domain` approval; `workspace_permission_rules` has no `rule_kind`, `match_mode` or `expires_at` | Unified `ResolveApproval` (preserving `expectedRevision`, `Command: Exact\|Prefix`, `Domain: Exact`, `Tool: Exact`, non-rememberable `Scope`/`Formation`, and clean in-flight upgrade handling); unified `workspace_permission_rules` with optional `expires_at`; remembered rules not inherited by Children |
+| Slice | Current behavior | v4.0 target |
+|---|---|---|
+| `V4-S1` | New Workspaces start at `WorkspaceWrite × Enabled` (host network) | Start at `Restricted` (HTTPS `:443` only, plaintext HTTP `:80` rejected per decision Appendix B R5); host network only by explicit grant |
+| `V4-S1` | `Restricted` proxy already enforces an explicit HTTPS (`:443`) `destinations` allowlist (blocking non-allowlisted hosts and plaintext HTTP `:80`), but has no preset domain list, interactive Domain approval card (300 s timeout -> HTTP 403), per-Workspace remembered domains, or `Bypass` public pass-through | Domain list (`Preset ∪ ledger destinations ∪ remembered domains`, HTTPS `:443` only); new domains need approval in `Plan`/`Ask`, pass in `Bypass` |
+| `V4-S1` | `fetch` allows any public URL | Shares the sandbox domain list and per-mode rules |
+| `V4-S1` | `AuthorizeWorkspaceSandbox` locks full human revocation (`state === "Revoked"`), but does **not** lock partial human tightening (`origin.kind === "Human"` narrower `Granted` head), has no `sshAgentForwarding` field, and `RevokeWorkspaceSandboxAuthorization` does not clear remembered domains | Extend existing `WorkspaceSandboxAuthorization` ledger (single authority per Issue #411 R1; no parallel `WorkspaceNetworkGrant`) with `sshAgentForwarding: boolean`, a human-tightening lock preventing Parent re-widening on any dimension, effective domain union (`Preset ∪ ledger destinations ∪ remembered domains`), and clearing remembered domains on full revocation |
+| `V4-S1` | Host SSH agent is mounted whenever the Workspace is `Enabled` and `SSH_AUTH_SOCK` exists | Mounted only under an explicit `sshAgentForwarding = true` grant |
+| `V4-S1` | Abstract `AF_UNIX` sockets reachable under `Enabled` | Blocked by seccomp |
+| `V4-S1` | Git `receive-pack` (push) through the proxy is not distinguished | Requires approval in `Ask` |
+| `V4-S1` | Approvals cover commands, MCP tools and workspace formation via split `ResolveExecutableApproval` / `ResolveControlApproval`; no `Domain` approval; `workspace_permission_rules` has no `rule_kind`, `match_mode`, `target_pattern` or `expires_at`; `action_approvals` has no 5-way approval kind column | Introduce unified `ResolveApproval` (preserving `expectedRevision`, `Command: Exact\|Prefix`, `Domain: Exact`, `Tool: Exact`, non-rememberable `Scope`/`Formation`, and clean in-flight upgrade handling) and schema migration extending `workspace_permission_rules` (with optional `expires_at`) and `action_approvals` (legacy command retirement & UI cutover complete in `V4-S4`) |
 
 ### 4.2 `V4-S2` Protected paths and control-plane hardening
 
-| Current behavior | v4.0 target |
-|---|---|
-| `.git/hooks`, `.git/config`, the `core.hooksPath` directory and `.arbor/` are writable inside the sandbox | Read-only in every sandbox; tools reject them with `workspace/protected-path` |
-| `ARBOR_ALLOW_UNAUTHENTICATED_LOOPBACK=1` is honored by every build | Production bundles refuse to start with it |
-| Sandbox environment is closed (`--clearenv`), but no dedicated test proves the token file and daemon `ARBOR_*` variables never reach a sandbox, verifier copy, hook, MCP server or browser | Regression test required |
+| Slice | Current behavior | v4.0 target |
+|---|---|---|
+| `V4-S2` | `.git/hooks`, `.git/config`, the `core.hooksPath` directory and `.arbor/` are writable inside the sandbox; fs write tools only block `.git` and host Git calls do not pass `core.hooksPath=/dev/null` | Read-only in every sandbox; tools reject them with `workspace/protected-path`; host Git operations pass `core.hooksPath=/dev/null` |
+| `V4-S2` | `ARBOR_ALLOW_UNAUTHENTICATED_LOOPBACK=1` is honored by every build, and non-loopback `0.0.0.0` binding is still permitted when auth is configured | Production bundles refuse `ARBOR_ALLOW_UNAUTHENTICATED_LOOPBACK=1` and restrict control-plane listening to loopback |
+| `V4-S2` | Sandbox environment is closed (`--clearenv`), but no dedicated test proves the token file and daemon `ARBOR_*` variables never reach a sandbox, verifier copy, hook, MCP server or browser | Regression test required across all child-process boundaries |
+| `V4-S2` | `executable-tool-handler/handler.ts:157` skips the read-only guard when `isVerifier === true` (and `runtime-permission-modes.test.ts:453` asserts `verifierWrite` succeeds), leaving independent verifier write rejection relying solely on `TurnProfile` ([#416](https://github.com/marcas-G/Arbor/issues/416)) | Enforce runtime defense-in-depth rejecting all source-write tools for `IndependentVerifier` and guard cognitive zero-sharing (`loadSemanticCpuPromptContext`) |
 
 ### 4.3 `V4-S3` Extension governance
 
-| Current behavior | v4.0 target |
-|---|---|
-| Repository plugins, hooks, MCP servers, skills, `.arbor/rules` and `.arbor/MEMORY.md` load only when the directory is trusted; no content fingerprint | Executable extensions need trust **and** re-confirmation when their content fingerprint changes; instruction texts (including repository skills, `.arbor/rules`, `.arbor/MEMORY.md`) always load as untrusted text |
-| Repository items override user-level items with the same ID | User-level wins; repository duplicates are ignored with a UI hint |
-| Plugin manifest `agents` is counted but has no effect | Ignored with a "not supported" hint |
-| Cron runs use the Workspace's own mode, including `Bypass` | Effective mode capped at `Ask`; approvals become pending items |
-| No global "disable all schedules" switch | One-click disable |
-| Cron expressions are evaluated in UTC | Time zone stored with each schedule (default host local) |
-| Schedules, run history, notification delivery and trust registry live in JSON files | Stored in the database (next schema) |
-| Destination checks differ per feature: model endpoints accept HTTPS or loopback; notification webhooks accept any HTTPS host (including metadata addresses) or `http://localhost`; webhook hooks and remote MCP reject loopback and private ranges even when configured by the user | One rule by origin (`ModelControlled` / `UserSetting` / `RepoConfig`): user-level settings may use loopback and LAN; repository config is public-only; metadata and link-local are always blocked |
-| `browser` is classified `net:read` / `Idempotent` (allowed in `Plan`) | `shell:exec` / `NonIdempotent`; disabled in `Plan` |
+| Slice | Current behavior | v4.0 target |
+|---|---|---|
+| `V4-S3` | Repository plugins, hooks, MCP servers, skills, `.arbor/rules` and `.arbor/MEMORY.md` load only when the directory is trusted; no content fingerprint; no `SetProjectExtensionTrust` command | Executable extensions need trust **and** re-confirmation when their content fingerprint changes (via `SetProjectExtensionTrust`); instruction texts (including repository skills, `.arbor/rules`, `.arbor/MEMORY.md`) always load as untrusted text |
+| `V4-S3` | Repository items (plugins, hooks, MCP, skills) override user-level items with the same ID | User-level wins across all extension types; repository duplicates are ignored with a UI hint |
+| `V4-S3` | Plugin manifest `agents` is counted but has no effect | Ignored with a "not supported" hint |
+| `V4-S3` | Extension execution provenance (`domains/09 §2.5`) is mostly unimplemented: `tool_invocations` has no source/fingerprint columns; MCP drops `pluginId` and hardcodes `source: "Project"`; `allow`/`warn` and webhook hooks are not durably audited; `load_skill` records no source root or file SHA-256 (verified in Issue #412) | Record extension ID, source (`user`/`repo`/`pluginId`) and version/content fingerprint in both execution cards and durable audit records for every MCP, hook, skill and plugin execution |
+| `V4-S3` | User global instructions are capped at `4000` chars in `agent-preferences.json` (no `hostConfigDir/.arbor/MEMORY.md` `16 KiB` loader); `POST /api/v1/settings/migrate` overwrites existing files without returning a skipped list (`domains/09 §2.1, §3.3`) | Support `16 KiB` user global instructions file and make migration non-destructive with an explicit skipped-files list |
+| `V4-S3` | Cron runs use the Workspace's own mode (including `Bypass`) and perform zero FinOps budget check (`daemon-automation-runners.ts:107-262`) | Effective mode capped at `Ask` (`senderKind: "Schedule"`); enforce FinOps budget cap; approvals become pending items |
+| `V4-S3` | No global "disable all schedules" switch | One-click disable |
+| `V4-S3` | Cron expressions are evaluated in UTC | Time zone stored with each schedule (default host local) |
+| `V4-S3` | `DEFAULT_DREAMING_GUARDRAIL_POLICY.enabled` defaults to `true` (`dream-policy.ts:8`), running automatic Dreaming before explicit user opt-in ([#418](https://github.com/marcas-G/Arbor/issues/418)) | Align default opt-in with `02 §4.5` / Invariant 10 (user explicitly enables Dreaming) |
+| `V4-S3` | Schedules, run history, notification delivery and trust registry live in JSON files | Stored in the database (next schema) |
+| `V4-S3` | Destination checks differ per feature: model endpoints accept HTTPS or loopback; notification webhooks accept any HTTPS host (including metadata addresses) or `http://localhost`; webhook hooks and remote MCP reject loopback and private ranges even when configured by the user | One rule by origin (`ModelControlled` / `UserSetting` / `RepoConfig`): user-level settings may use loopback and LAN; repository config is public-only; metadata and link-local are always blocked |
+| `V4-S3` | `browser` is classified `net:read` / `Idempotent` (allowed in `Plan`) | `shell:exec` / `NonIdempotent`; disabled in `Plan` |
 
 ### 4.4 `V4-S4` Convergence and cleanup
 
-| Current behavior | v4.0 target |
-|---|---|
-| Planner exposes `merge_child` and `spawn_agent`; `propose_workspace` accepts `initialPrompt`; `prompt-assets.ts` still instructs `spawn_agent` | Retire `merge_child`, `initialPrompt` and `spawn_agent` (Issue #411 R4): remove `spawn_agent` from control catalog & system prompts, fail closed with explicit error directing to `dispatch_executor(ParallelReadOnly)`, preserve historical session replay, and add concurrent `ParallelReadOnly` functional test; merging goes through `review_delivery` only |
-| No `RequestWorkRework`, `MergeWorkspaceToParent`, `ResolveApproval` or `AddWorkspacePermissionRule` commands; `ResolveExecutableApproval`, `ResolveControlApproval`, `GrantPermission`, `RevokePermission` and `DecideSandboxPolicy` remain active in backend & Web UI (`InlineApprovalCard`, `WorkspaceFilePermissionForm`, `GrantPermissionForm`, `DecideSandboxPolicyForm`) | Add canonical commands; retire legacy commands to read-only decode compatibility (Issue #411 R2/R3); migrate active unexpired `WorkspaceAgent`-scoped `PermissionGrant` rows into `workspace_permission_rules` (preserving `1h/8h/24h/permanent` via optional `expires_at`; keep unused `HumanPrincipal`/`Execution` rows read-only); cut over Web UI forms and remove `DecideSandboxPolicyForm` |
-| `memory_write` implementation remains in the codebase (filtered from the catalog) | Deleted |
-| Design-chain terms differ from code identifiers | Plain terms in docs; code renames optional, see `docs/design/implementation/00-naming-conventions.md` |
+| Slice | Current behavior | v4.0 target |
+|---|---|---|
+| `V4-S4` | Planner exposes `merge_child`, `spawn_agent`, `wait@3`, `update_plan@1`, `select_current_work@1`; `propose_workspace` accepts `initialPrompt`; `prompt-assets.ts` still instructs `spawn_agent`; `CreateChildWorkspace` does not create the initial `Work` in the same transaction | Retire `merge_child`, `initialPrompt`, `spawn_agent` (Issue #411 R4: remove from catalog & prompts, fail closed directing to `dispatch_executor(ParallelReadOnly)`, keep historical replay, add concurrent `ParallelReadOnly` functional test) and legacy control tools; create initial `Work` atomically; merging goes through `review_delivery` only |
+| `V4-S4` | Tool exposure drifts: `inspect_peer_workspace@1` is implemented but unwired from `BUILTIN_TOOLS`/`BUILTIN_EXECUTORS`; `workspace_memory_read@1` and `memory_read@1` are absent from `WarmMain`/`ParallelReadOnly`; `assert@1` is tagged `shell:exec`/`NonIdempotent` and stripped in `Plan`; `IndependentVerifier` exposes extra read-only tools beyond `03 §4.1` | Align runtime tool catalog and per-role exposure strictly with `03 §4.1–§4.2` and `domains/05 §1` |
+| `V4-S4` | No `RequestWorkRework`, `MergeWorkspaceToParent` or `AddWorkspacePermissionRule` commands; `ResolveExecutableApproval`, `ResolveControlApproval`, `GrantPermission`, `RevokePermission` and `DecideSandboxPolicy` remain active in backend & Web UI (`InlineApprovalCard`, `WorkspaceFilePermissionForm`, `GrantPermissionForm`, `DecideSandboxPolicyForm`); `RecordDecision` still serves `FormationProposal` (`Approve\|Reject\|Modify`) | Add canonical commands; retire legacy commands to read-only decode compatibility (Issue #411 R2/R3); migrate active unexpired `WorkspaceAgent`-scoped `PermissionGrant` rows into `workspace_permission_rules` (preserving `1h/8h/24h/permanent` via optional `expires_at`; keep unused `HumanPrincipal`/`Execution` rows read-only); cut over Web UI forms and remove `DecideSandboxPolicyForm`; finalize `RecordDecision` disposition |
+| `V4-S4` | 8 `/api/v1/*` domain-mutating routes bypass `CommandGateway` (`merge-to-parent`, `verify mode:command`, `session-action`, `blockers/dismiss`, `clarifications`, `verifications/abandon` [with Schema 61 trigger bug [#417](https://github.com/marcas-G/Arbor/issues/417)], `outcome-unknown/resolve-fallback`, `memory/{dream,index,topics}`); `CompactSessionContext`, `ClearRootConversation`, `TriggerWorkspaceDream`, `UpdateWorkspaceLongTermMemory`, `AnswerClarificationQuestion` and `ProduceChangesetDeliverable` are not registered in `CommandHandlerRegistry`; `AssignWork.requireVerification` & `AcceptWorkOutcome` parent-integration verification exemption are unimplemented; `WS /ws` still accepts `view`/`command` RPC; `/host-workspace/ide-bridge` lacks `/api/v1/workspaces/:id/ide-bridge`; `GET /project-resources` still returns `conversationOnlySupported: true` | Converge domain-mutating endpoints onto `CommandGateway`, fix [#417](https://github.com/marcas-G/Arbor/issues/417), wire missing canonical commands/fields, restrict `WS /ws` to invalidation frames, add `/api/v1/workspaces/:id/ide-bridge` and clean up `conversationOnlySupported` |
+| `V4-S4` | Web terminal (`v1-workspace-terminal-handlers.ts`) stores recent command results only in an in-memory `Map` (max 100 entries, lost on restart) with zero durable per-command / exit-code audit (verified in Issue #412) | Persist every Web terminal command and exit code to durable audit (`domains/07 §2`) |
+| `V4-S4` | `memory_write` implementation remains in the codebase (filtered from the catalog) | Deleted |
+| `V4-S4` | Design-chain terms differ from code identifiers | Plain terms in docs; code renames optional, see `docs/design/implementation/00-naming-conventions.md` |
 
-### 4.5 Pending removal
+### 4.5 `V4-S4` Pending removal
 
-The following product features are scheduled for removal (decision D15). They are backend-only today and have no workbench UI:
+The following product features are scheduled for removal in **`V4-S4`** (decision D15). They are backend-only today and have no workbench UI:
 
-- Best-of-N arena (`/api/v1/workspaces/:id/arena`)
-- In-product eval harness (`/api/v1/workspaces/:id/evals`)
-- Prompt manifest inspector
+| Slice | Current behavior | v4.0 target |
+|---|---|---|
+| `V4-S4` | Legacy Best-of-N arena route (`/host-workspace/arena`, `v1-batch4-platform-handlers.ts:40`) | Removed |
+| `V4-S4` | Legacy in-product eval harness route (`/host-workspace/evals`, `v1-batch4-platform-handlers.ts:41`) | Removed |
+| `V4-S4` | Prompt manifest inspector concept (no HTTP route exists today; `model_context_manifests` table remains used by provider recovery & backup) | Do not expose an inspector route/UI; keep recovery/backup table internal |
 
 The repository's own `benchmarks/` development harness is unaffected.
 

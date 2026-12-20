@@ -77,7 +77,7 @@ Ubuntu 23.10+ and 24.04 enable `kernel.apparmor_restrict_unprivileged_userns=1` 
 
 ## 4. Network Proxies, HTTPS & Corporate Networks
 
-- First check the workspace's network mode in its permission panel (see [`NETWORK_REQUIREMENTS.md`](NETWORK_REQUIREMENTS.md) §2). In `Restricted` mode, sandboxed commands cannot reach the host or private subnets; public HTTPS/HTTP egress goes through Arbor's proxy, which chains to the host's upstream proxy variables (`HTTPS_PROXY` / `HTTP_PROXY` / `NO_PROXY`). In `Enabled` mode, commands use the host network directly. In `Disabled` mode, nothing outside the sandbox is reachable.
+- First check the workspace's network mode in its permission panel (see [`NETWORK_REQUIREMENTS.md`](NETWORK_REQUIREMENTS.md) §2). In `Restricted` mode, sandboxed commands cannot reach the host or private subnets; only explicitly allowlisted public HTTPS (`:443`) egress goes through Arbor's proxy (plaintext HTTP `:80` and non-allowlisted hosts are blocked), which chains to the host's upstream proxy variables (`HTTPS_PROXY` / `HTTP_PROXY` / `NO_PROXY`). In `Enabled` mode, commands use the host network directly. In `Disabled` mode, nothing outside the sandbox is reachable.
 - If `npm install`, `pip`, `curl`, or `git fetch` fails inside a sandbox:
   1. Confirm the host itself can reach the public endpoint.
   2. Verify whether host proxy variables point to a loopback-only proxy and review [`NETWORK_REQUIREMENTS.md`](NETWORK_REQUIREMENTS.md).

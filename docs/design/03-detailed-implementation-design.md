@@ -206,17 +206,20 @@ export interface RegisterAuditMeta {
 | 命令 | 调用主体 | 语义与事务不变量 |
 |---|---|---|
 | `CreateProject` | 人类 | 绑定经宿主校验的真实目录创建 `Project` 与根工作区；沙箱合格时同事务写入 `SystemInitialization`（**`WorkspaceWrite × Restricted`**，无网络放宽）与默认 `Ask`。拒绝空目录与 `ConversationOnly` |
+| `RenameProject` / `CloseProject` | 人类 | 校验 `expectedRevision` 重命名活跃 `Project`；或凭 `confirmed: true` 同事务关闭 `Project`、请求停止全部未结算 `Execution`、取消待决可执行审批与非运行中对话响应任务 |
 | `RebindProjectDirectory` | 人类 | 为 `LegacyUnknown` 只读旧项目绑定真实目录，生成新 `ResourceBoundary` 修订 |
-| `SubmitHumanMessage` / `ResumeConversationResponse` | 人类；定时任务以人类主体提交；直接父工作区（内部，经 `guide_child`） | 向任一活跃工作区提交对话消息；外部 HTTP/WS 仅限人类；父工作区写入时携带 `senderKind: "ParentWorkspace"`；定时任务写入时携带 `senderKind: "Schedule"` 与计划 ID，并把本回合有效档位截断为 `min(workspaceMode, Ask)`；支持可选 `pinnedSkillIds` 与 `contextMentions` |
+| `SubmitHumanMessage` / `ResumeConversationResponse` / `CancelConversationResponse` | 人类；定时任务以人类主体提交；直接父工作区（内部，经 `guide_child`） | 向任一活跃工作区提交对话消息，或校验 `expectedJobRevision` 恢复（`NeedsAttention → Queued`）/ 取消非运行中对话响应任务（运行中响应须经 `StopExecution` 停止）；外部 HTTP/WS 仅限人类；父工作区写入时携带 `senderKind: "ParentWorkspace"`；定时任务写入时携带 `senderKind: "Schedule"` 与计划 ID，并把本回合有效档位截断为 `min(workspaceMode, Ask)`；支持可选 `pinnedSkillIds` 与 `contextMentions` |
 | `CompactSessionContext` / `ClearRootConversation` | 人类 | 人工触发规划者语义压缩（推进上下文压缩代次），或推进会话代次（`workspaces.current_frontier_epoch + 1`）：同事务归档清空草稿本与外置输出引用、释放钉住、复位主执行者，迟到的旧代次事件只归档 |
 | `TriggerWorkspaceDream` / `UpdateWorkspaceLongTermMemory` | 人类 / 后台活动调度器 | 手动或经护栏自动执行离线记忆整理（写 `workspace_dream_runs` 与 `${ARBOR_DATA_DIR}/workspace-memory/<wsId>/`）；或由人类在记忆面板编辑/删除长期记忆 |
 | `AnswerClarificationQuestion` | 人类 | 回复 `ask_question` 挂起的结构化提问，原位恢复对应 `Execution` |
 | `AssignWork` | 人类 / 父工作区 | 在目标工作区创建 `Open Work`；父工作区可设 `requireVerification`（默认 `false`：合入父层后统一验证） |
 | `CreateChildWorkspace` | 人类 / 父工作区 | 建立子工作区记录、`ResponsibilityScope`、不超父级上限的初始权限与网络授权，初始化隔离根，并**同事务创建首个结构化 `Work`**（不再接受 `initialPrompt`）；根工作区的首次拆分需附人类批准决策 |
+| `RecordDecision` | 人类 | 现行实现中对待决子工作区拆分提案（`FormationProposal`）执行 `Approve \| Reject \| Modify`（校验 `expectedProposalRevision`）并写入履行意向；`V4-S4` 收敛时需确认是因 `Modify` 能力保留，还是并入 `ResolveApproval(Formation)` |
 | `SteerWork` | 人类 / 父工作区 | `DirectionGuidance` 追加引导、不递增修订；`ContractAmendment` 更新结构化要求并推进 `WorkRevision`（`urgency = "Critical"` 同步安全停止） |
+| `CancelWork` | 人类 / 父工作区 | 校验 `expectedWorkRevision` 将 `Open Work` 置为 `Cancelled`；若为当前 `Work`，同事务清除 `currentWorkId`、清理等待与阻塞并推进工作区前沿代次 |
 | `StopExecution` | 人类 / 父工作区 | 中断模型流、终止 systemd 沙箱进程组、预览映射与该工作区的待决网络审批 |
 | `RetryWorkExecution` | 人类 / 父工作区 | 环境修复后清除当前 `(WorkId, WorkRevision)` 的再入场保持并准入新 `WorkEpisode`，修订与既有交付/验证不变 |
-| `StartVerification` / `StartWorkspaceVerification` / `ConcludeVerification` | 交付关口 / 系统 / 人类 / 验证者 | 统一验证引擎：绑定 `Work`（`WorkCompletion`）或面向活跃工作区（`DeliveryGate` / `HumanManual`）；按 `(workspaceId, changesetDigest)` 去重；系统注入原始需求与真实 Diff；临时副本中先确定性预检再独立验证；`DeliveryGate` 失败自动打回返工（轮次上限见 §10）；孤儿验证启动恢复自动重排 |
+| `StartVerification` / `StartWorkspaceVerification` / `ConcludeVerification` / `RetryVerification` | 交付关口 / 系统 / 人类 / 验证者 | 统一验证引擎：绑定 `Work`（`WorkCompletion`）或面向活跃工作区（`DeliveryGate` / `HumanManual`）；按 `(workspaceId, changesetDigest)` 去重；系统注入原始需求与真实 Diff；临时副本中先确定性预检再独立验证；`DeliveryGate` 失败自动打回返工（轮次上限见 §10）；孤儿验证经 `RetryVerification` 单事务结案为 `Unknown(Orphaned)` 并在同版本启动后继独立验证 |
 | `ProduceChangesetDeliverable` | 子工作区 Agent | 固化 `baseSnapshot → headSnapshot`、`changedPaths[]` 与 Diff 引用，标记是否越出 `ResponsibilityScope` |
 | `AcceptWorkOutcome` | 人类（根）/ 父工作区（子，经 `review_delivery(Accept)`） | 校验 `(workId, currentRevision, passVerificationId 或雇主集成验证豁免)`：根 `Work` 仅接受人类，同事务置 `Completed`；子 `Work`（含 `OutOfScopeChanges` 须附范围批准）原子合入父环境、推进子工作区 `baseCommitSha` 并同事务置 `Completed`（冲突返回 `ChangesetMergeConflict`）。**这是模型侧唯一的合入入口** |
 | `RequestWorkRework` | 父工作区（经 `review_delivery(Rework)`） | 附意见打回同一 `Work`，唤醒子工作区 |
@@ -309,8 +312,8 @@ export interface RegisterAuditMeta {
 ### 5.2 `linux-bwrap` 隔离执行
 
 - `systemd-run --user --scope`（限制内存、禁止交换、OOM 即杀、CPU 配额、整组信号回收）包裹 `bwrap`（`--unshare-user`、`--unshare-pid`、`--unshare-ipc`、`--unshare-uts`、`--disable-userns`、`--cap-drop ALL`、`--die-with-parent`、只读 `/proc`）。
-- **网络**：有效模式为 `Disabled` 或 `Restricted` 时追加 `--unshare-net`；`Restricted` 下挂载到出站代理的受控 Unix socket 桥并注入代理环境变量。只有持有 `HostNetwork` 放宽时（有效模式 `Enabled`）才不传 `--unshare-net`，只读挂载 `/etc/resolv.conf`、`/etc/nsswitch.conf` 并透传宿主代理环境变量。
-- **SSH agent**：只有持有 `SshAgentForwarding` 放宽时，才把经校验的单一宿主 `SSH_AUTH_SOCK` 只读挂载到 `/run/arbor-ssh-agent.sock` 并注入 `SSH_AUTH_SOCK`，宿主 `~/.ssh/known_hosts` 普通文件只读挂载到沙箱 `$HOME/.ssh/known_hosts`；严禁挂载 `~/.ssh/id_*` 或整个 `~/.ssh`。未授予时即使宿主存在 `SSH_AUTH_SOCK` 也不挂载。
+- **网络**：有效模式为 `Disabled` 或 `Restricted` 时追加 `--unshare-net`；`Restricted` 下挂载到出站代理的受控 Unix socket 桥并注入代理环境变量。只有当前有效 `WorkspaceSandboxAuthorization` 授予 `networkPolicy.mode = "Enabled"` 时才不传 `--unshare-net`，只读挂载 `/etc/resolv.conf`、`/etc/nsswitch.conf` 并透传宿主代理环境变量。
+- **SSH agent**：只有当前有效 `WorkspaceSandboxAuthorization` 满足 `sshAgentForwarding = true` 时，才把经校验的单一宿主 `SSH_AUTH_SOCK` 只读挂载到 `/run/arbor-ssh-agent.sock` 并注入 `SSH_AUTH_SOCK`，宿主 `~/.ssh/known_hosts` 普通文件只读挂载到沙箱 `$HOME/.ssh/known_hosts`；严禁挂载 `~/.ssh/id_*` 或整个 `~/.ssh`。未授予时即使宿主存在 `SSH_AUTH_SOCK` 也不挂载。
 - **受保护路径**：在可写工作区根之上以只读绑定覆盖 `domains/01` 列出的 Git 控制文件与 `.arbor/`（路径不存在时以只读空占位防止创建）。
 - **环境变量**：沙箱环境只含白名单变量（`HOME`、`LANG`、`LC_ALL`、`PATH`、`TMPDIR`、`TZ` 及上述代理/SSH 变量）；守护进程自身的 `ARBOR_*` 变量（含 `ARBOR_DAEMON_TOKEN`、数据目录与认证配置）永不进入沙箱；运行时为命令型钩子显式设置的事件变量 `ARBOR_HOOK_EVENT`、`ARBOR_WORKSPACE_ID`、`ARBOR_TOOL_NAME` 除外（只含事件信息）。
 - 挂载校验拦截共享只读目录中的任何宿主 `S_IFSOCK`；`libseccomp` 禁止嵌套命名空间逃逸；在独立网络命名空间下放行沙箱私有 tmpfs 内的路径型 `AF_UNIX` 与同命名空间 loopback。共享宿主网络时，seccomp 额外禁止连接抽象命名空间 `AF_UNIX` 套接字（否则可触达宿主桌面会话等服务）。
@@ -318,8 +321,8 @@ export interface RegisterAuditMeta {
 
 ### 5.3 出站代理与本机预览网关
 
-- **出站代理（`network-proxy-broker-v2`，`Restricted` 模式）**：每个工作区执行经受控 Unix socket 桥接宿主代理。支持：客户端端到端 TLS 下的公网 `:443` CONNECT；公开软件源 `:80` HTTP；宿主侧接入上游代理（凭据不进沙箱）；按项目限域的非 MITM Git Smart HTTP→HTTPS 通道（`git-proxy.sock`，沙箱内经 `127.0.0.1:3129` 与 `url.insteadOf` 透明改写，只放行标准 Git Smart HTTP 路由，凭据在宿主侧注入且永不进沙箱，区分 `upload-pack` 与 `receive-pack`）。始终阻断回环、RFC1918、链路本地、元数据地址与 DNS 重绑定。
-- **域名名单**：代理对每个 CONNECT/HTTP 目标按 `domains/03` 规定的预置名单 + 本工作区已记住域名判定；名单外新域名在 `Plan`/`Ask` 档挂起连接并生成域名审批，`Bypass` 档放行并审计；审批超时或拒绝时向客户端返回 HTTP 403 及可读原因。同一域名的并发待决连接合并为一个审批。
+- **出站代理（`network-proxy-broker-v2`，`Restricted` 模式）**：每个工作区执行经受控 Unix socket 桥接宿主代理。支持：客户端端到端 TLS 下的公网 `:443` CONNECT（**拒绝明文 HTTP `:80`**，见决策附录 B R5）；宿主侧接入上游代理（凭据不进沙箱）；按项目限域的非 MITM Git Smart HTTP→HTTPS 通道（`git-proxy.sock`，沙箱内经 `127.0.0.1:3129` 与 `url.insteadOf` 透明改写，只放行标准 Git Smart HTTP 路由，凭据在宿主侧注入且永不进沙箱，区分 `upload-pack` 与 `receive-pack`）。始终阻断回环、RFC1918、链路本地、元数据地址与 DNS 重绑定。
+- **域名名单**：代理对每个 CONNECT（`:443`）目标按 `domains/03` 规定的有效直通名单（`预置名单 ∪ 授权账本显式 destinations ∪ 本工作区未过期记住域名`）判定；名单外新域名在 `Plan`/`Ask` 档挂起连接并生成域名审批，`Bypass` 档放行并审计；审批超时或拒绝时向客户端返回 HTTP 403 及可读原因。同一域名的并发待决连接合并为一个审批。
 - 退役旧 V0 `network-socket-broker`、V1 `pref64-discovery` / `network-tls-authority`、旧 `git-cred.sock` / `git-credential-helper.mjs`。
 - **本机开发预览网关**：只转发人类显式开启的当前工作区内部端口到宿主 `127.0.0.1:<ephemeralPort>`（独立 Origin，严禁 `0.0.0.0`），支持 HTTP 与 HMR WebSocket，剥离控制面 Cookie 与 Authorization，随停止/撤权/退出关闭。
 
@@ -386,7 +389,7 @@ export interface RegisterAuditMeta {
 | **领域命令与投影** | `POST /commands`、`POST /views/:view`、`WS /ws`（仅推送失效帧） | 一切改变领域状态机与审计事件流的操作（§3 全部命令）与全部领域读模型 |
 | **宿主配置与运维** | `/api/v1/settings/*`、`/api/v1/environment/*`、`/api/v1/preview/*`、`/api/v1/works/:id/diff`、`/api/v1/workspaces/:id/{diff,merge-to-parent,verify,terminal,checkpoints,git-pr}`、`/api/v1/global-search`、`/api/v1/maintenance/*` | 凭据与设置文件、沙箱重检、预览映射、大体积 Diff 流、人类工作区级合入与验证、Web 终端、检查点、创建 PR、全局搜索、备份恢复与手动版本检查；扩展设置路由见 `domains/09` |
 
-> 收口约束：`/api/v1/*` 中涉及领域状态的端点必须委托 `CommandGateway`。v4.0 起移除 `/api/v1/workspaces/:id/{arena,evals}` 与提示词清单查看端点。
+> 收口约束：`/api/v1/*` 中涉及领域状态的端点必须委托 `CommandGateway`。v4.0 起移除旧 `/host-workspace/{arena,evals}` 与提示词清单查看端点。
 
 ### 8.2 Web 工作台（`apps/web`）
 
@@ -406,10 +409,10 @@ v3.1 路线图（`V3.1-S1`–`S3`）已完成，见 git 历史。v4.0 按以下�
 
 | 阶段 | 范围 | 主要位置 |
 |---|---|---|
-| **`V4-S1` 受控默认网络** | 默认基线改为 `Restricted`；域名名单（`预置 ∪ 账本显式 destinations ∪ 记住域名`）与按档位审批；`fetch` 共用名单；扩展既有 `WorkspaceSandboxAuthorization` 账本支持 `sshAgentForwarding` 与**人类部分收紧上限锁**（补齐代码现有缺口）；完全撤权同步清空记住域名；SSH agent 仅在授权时挂载；共享宿主网络下禁止抽象套接字；Git `receive-pack` 代理层审批；数据库迁移 | `packages/{domain,application,tool-runtime}`, `adapters/sandbox-native-posix`, `apps/single-workspace/src/transport/network-*` |
-| **`V4-S2` 受保护路径与控制面加固** | 沙箱内 Git 控制文件与 `.arbor/` 只读；`ARBOR_*` 环境变量与令牌永不入沙箱的测试；生产包拒绝 `ARBOR_ALLOW_UNAUTHENTICATED_LOOPBACK` | `adapters/sandbox-native-posix`, `apps/single-workspace/src/main` |
-| **`V4-S3` 扩展治理** | 仓库级可执行扩展的信任与指纹确认；仓库插件不可覆盖用户插件；项目指令无论信任与否都作为不可信文本加载；MCP/钩子/插件执行路径统一审计；定时任务档位截断为 `Ask`、预算约束与一键停用；外发目的地按来源校验（`DestinationOrigin = ModelControlled \| UserSetting \| RepoConfig`，统一取代各处不一致的地址校验）；定时任务与投递记录迁入数据库 | `apps/single-workspace/src/{settings,runtime}`, `packages/tool-runtime` |
-| **`V4-S4` 收敛与清理** | 退役 `merge_child`、`initialPrompt` 与 `spawn_agent`（更新提示词、调用旧名显式报错引导至 `dispatch_executor(ParallelReadOnly)`、保留历史回放、补并行只读调研功能测试）；新增 `RequestWorkRework` / `MergeWorkspaceToParent` / `ResolveApproval` / `AddWorkspacePermissionRule`；退役 `ResolveExecutableApproval` / `ResolveControlApproval` / `GrantPermission` / `RevokePermission` / `DecideSandboxPolicy`（迁移有效 `WorkspaceAgent` 授权、保留限时选项、切换前端审批卡/设置页表单并移除 `DecideSandboxPolicyForm`）；删除 `memory_write` 实现；移除 Best-of-N、评测 harness 与提示词清单查看器；按 `00-naming-conventions` 的对照表逐步采用平实命名（不强制重命名既有表名） | 全仓 |
+| **`V4-S1` 受控默认网络** | 默认基线改为 `Restricted`（仅放行 HTTPS `:443`，拒绝明文 HTTP `:80`）；域名名单（`预置 ∪ 账本显式 destinations ∪ 记住域名`）与按档位审批；`fetch` 共用名单；扩展既有 `WorkspaceSandboxAuthorization` 账本支持 `sshAgentForwarding` 与**人类部分收紧上限锁**（补齐代码现有缺口）；完全撤权同步清空记住域名；SSH agent 仅在授权时挂载；共享宿主网络下禁止抽象套接字；Git `receive-pack` 代理层审批；引入 `ResolveApproval`（含 `Domain` 审批）与扩展 `workspace_permission_rules`（`rule_kind` / `match_mode` / `target_pattern` / `expires_at`）及对应数据库迁移 | `packages/{domain,application,tool-runtime}`, `adapters/sandbox-native-posix`, `apps/single-workspace/src/transport/network-*` |
+| **`V4-S2` 受保护路径与控制面加固** | 沙箱内 Git 控制文件（含 `core.hooksPath`）与 `.arbor/` 只读且工具返回 `workspace/protected-path`；宿主侧 Git 强制 `core.hooksPath=/dev/null`；`ARBOR_*` 环境变量与令牌永不入沙箱/验证副本/扩展进程的回归测试；生产包拒绝 `ARBOR_ALLOW_UNAUTHENTICATED_LOOPBACK` 与非回环监听；补齐独立验证者运行时写工具纵深拒绝（移除 `isVerifier` 旁路） | `adapters/sandbox-native-posix`, `packages/tool-runtime`, `apps/single-workspace/src/{main,runtime}` |
+| **`V4-S3` 扩展治理** | 仓库级可执行扩展的信任与内容指纹确认；全部仓库级扩展（插件、钩子、MCP、Skills）不可覆盖用户级并提示冲突；插件 `agents` 字段忽略并提示不支持；项目指令与仓库 Skills 无论信任与否均作为不可信文本加载；用户级全局指令 `16 KiB` 与迁移器不覆盖既有文件；MCP/钩子/插件/Skills 执行路径统一可追溯审计（`domains/09 §2.5`）；`browser` 重分类为 `shell:exec` / `NonIdempotent` 并在 `Plan` 禁用；定时任务档位截断为 `Ask`、时区支持、FinOps 预算约束与一键停用；Dreaming 默认开关对齐显式开启约束；外发目的地按来源校验（`DestinationOrigin = ModelControlled \| UserSetting \| RepoConfig`，统一取代各处不一致的地址校验）；信任表、定时任务与投递记录迁入数据库 | `apps/single-workspace/src/{settings,runtime,transport}`, `packages/{domain,tool-runtime}` |
+| **`V4-S4` 收敛与清理** | 退役 `merge_child`、`initialPrompt`、`spawn_agent`（更新提示词、调用旧名显式报错引导至 `dispatch_executor(ParallelReadOnly)`、保留历史回放、补并行只读调研功能测试）及旧控制工具（`wait@3` / `update_plan@1` / `select_current_work@1`）；补齐 `inspect_peer_workspace` / `workspace_memory_read` / `assert` / `memory_read` 角色暴露对齐；新增 `RequestWorkRework` / `MergeWorkspaceToParent` / `AddWorkspacePermissionRule` 与 `CommandGateway` 旁路端点收口（含 Web 终端逐条命令审计、`/api/v1/workspaces/:id/ide-bridge`、雇主集成验证豁免）；退役 `ResolveExecutableApproval` / `ResolveControlApproval` / `GrantPermission` / `RevokePermission` / `DecideSandboxPolicy`（迁移有效 `WorkspaceAgent` 授权、保留限时选项、切换前端审批卡/设置页表单并移除 `DecideSandboxPolicyForm`；确认 `RecordDecision` 去留）；删除 `memory_write` 实现；移除 `/host-workspace/{arena,evals}` 与提示词清单查看器；按 `00-naming-conventions` 的对照表逐步采用平实命名（不强制重命名既有表名） | 全仓 |
 
 ---
 
