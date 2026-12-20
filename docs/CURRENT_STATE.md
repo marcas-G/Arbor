@@ -67,11 +67,11 @@ Each item names the current behavior and the v4.0 target. Items are grouped by t
 | New Workspaces start at `WorkspaceWrite × Enabled` (host network) | Start at `Restricted`; host network only by explicit grant |
 | `Restricted` proxy already enforces an explicit HTTPS `destinations` allowlist (blocking non-allowlisted hosts and HTTP), but has no preset domain list, interactive Domain approval card, per-Workspace remembered domains, or `Bypass` public pass-through | Domain list (preset + remembered per Workspace); new domains need approval in `Plan`/`Ask`, pass in `Bypass` |
 | `fetch` allows any public URL | Shares the sandbox domain list and per-mode rules |
-| No grant/revoke commands for network relaxations | `GrantNetworkRelaxation` / `RevokeNetworkRelaxation` with human-first grant and in-ceiling parent delegation |
+| `AuthorizeWorkspaceSandbox` locks full human revocation (`state === "Revoked"`), but does **not** lock partial human tightening (`origin.kind === "Human"` narrower `Granted` head), has no `sshAgentForwarding` field, and `RevokeWorkspaceSandboxAuthorization` does not clear remembered domains | Extend existing `WorkspaceSandboxAuthorization` ledger (single authority per Issue #411 R1; no parallel `WorkspaceNetworkGrant`) with `sshAgentForwarding: boolean`, a human-tightening lock preventing Parent re-widening on any dimension, effective domain union (`Preset ∪ ledger destinations ∪ remembered domains`), and clearing remembered domains on full revocation |
 | Host SSH agent is mounted whenever the Workspace is `Enabled` and `SSH_AUTH_SOCK` exists | Mounted only under an explicit SSH-agent grant |
 | Abstract `AF_UNIX` sockets reachable under `Enabled` | Blocked by seccomp |
 | Git `receive-pack` (push) through the proxy is not distinguished | Requires approval in `Ask` |
-| Approvals cover commands, MCP tools and workspace formation; there is no domain approval | Unified approval model adds `Domain`; remembered commands, domains and tools are not inherited by Children |
+| Approvals cover commands, MCP tools and workspace formation via split `ResolveExecutableApproval` / `ResolveControlApproval`; no `Domain` approval; `workspace_permission_rules` has no `rule_kind`, `match_mode` or `expires_at` | Unified `ResolveApproval` (preserving `expectedRevision`, `Command: Exact\|Prefix`, `Domain: Exact`, `Tool: Exact`, non-rememberable `Scope`/`Formation`, and clean in-flight upgrade handling); unified `workspace_permission_rules` with optional `expires_at`; remembered rules not inherited by Children |
 
 ### 4.2 `V4-S2` Protected paths and control-plane hardening
 
@@ -99,8 +99,8 @@ Each item names the current behavior and the v4.0 target. Items are grouped by t
 
 | Current behavior | v4.0 target |
 |---|---|
-| Planner exposes `merge_child`; `propose_workspace` accepts `initialPrompt` | Retired (read-only decode); merging goes through `review_delivery` only |
-| No `RequestWorkRework`, `MergeWorkspaceToParent` or `ResolveApproval` commands | Added as canonical commands |
+| Planner exposes `merge_child` and `spawn_agent`; `propose_workspace` accepts `initialPrompt`; `prompt-assets.ts` still instructs `spawn_agent` | Retire `merge_child`, `initialPrompt` and `spawn_agent` (Issue #411 R4): remove `spawn_agent` from control catalog & system prompts, fail closed with explicit error directing to `dispatch_executor(ParallelReadOnly)`, preserve historical session replay, and add concurrent `ParallelReadOnly` functional test; merging goes through `review_delivery` only |
+| No `RequestWorkRework`, `MergeWorkspaceToParent`, `ResolveApproval` or `AddWorkspacePermissionRule` commands; `ResolveExecutableApproval`, `ResolveControlApproval`, `GrantPermission`, `RevokePermission` and `DecideSandboxPolicy` remain active in backend & Web UI (`InlineApprovalCard`, `WorkspaceFilePermissionForm`, `GrantPermissionForm`, `DecideSandboxPolicyForm`) | Add canonical commands; retire legacy commands to read-only decode compatibility (Issue #411 R2/R3); migrate active unexpired `WorkspaceAgent`-scoped `PermissionGrant` rows into `workspace_permission_rules` (preserving `1h/8h/24h/permanent` via optional `expires_at`; keep unused `HumanPrincipal`/`Execution` rows read-only); cut over Web UI forms and remove `DecideSandboxPolicyForm` |
 | `memory_write` implementation remains in the codebase (filtered from the catalog) | Deleted |
 | Design-chain terms differ from code identifiers | Plain terms in docs; code renames optional, see `docs/design/implementation/00-naming-conventions.md` |
 

@@ -22,8 +22,8 @@ v4.0 起，设计文档（`00`–`02`）使用平实的领域术语，不使用�
 | `ProjectInstructions` | 仓库中人维护的项目指令（`AGENTS.md`、`CLAUDE.md`、`.arbor/rules`、`.arbor/MEMORY.md`、`.arbor/memory.json`） | "项目记忆"、"Project Memory"（易与长期记忆混淆） |
 | `WorkspaceLongTermMemory` | 数据目录中的工作区长期记忆（索引 + 专题），只由离线记忆整理与人类编辑写入 | Agent 实时写仓库的 `memory_write`、`MemoryId` |
 | `BackgroundActivity` | 无人在场时由守护进程发起的活动（离线记忆整理、定时任务、通知投递、周期备份） | 无界后台轮询 |
-| `WorkspaceNetworkGrant` | 网络放宽授权（`HostNetwork \| SshAgentForwarding`），记录授予来源 | 默认 `Enabled`、"有 SSH agent 就挂载" |
-| `Approval` | 统一审批对象（命令 / 域名 / 工具 / 范围 / 拆分） | 只针对 `shell` 的 `ExecutableApproval`（保留为解码兼容子类型） |
+| `WorkspaceSandboxAuthorization` | 工作区单一沙箱与网络授权账本（文件上限、网络模式、显式域名、`sshAgentForwarding`、来源与撤权/收紧锁） | 并行的 `WorkspaceNetworkGrant`、默认 `Enabled`、"有 SSH agent 就挂载" |
+| `Approval` | 统一审批对象（命令 / 域名 / 工具 / 范围 / 拆分，经 `ResolveApproval` 裁决） | `ResolveExecutableApproval`、`ResolveControlApproval`（均退役为只读解码兼容） |
 | `IndependentVerifier` | 在隔离副本中运行、只有只读工具与测试 `shell`、零共享的验证角色 | `VerificationRuntime` |
 | `ChangesetDeliverable` | 子工作区不可变产出（`baseSnapshot → headSnapshot + changedPaths[]`） | 不绑定快照的标签式交付 |
 | `WorkspaceKnowledgeView` | 工作区职责、决策与已验收成果的确定性只读投影 | 自由形式 `Memory` 聚合 |
@@ -77,4 +77,4 @@ v4.0 起，设计文档（`00`–`02`）使用平实的领域术语，不使用�
 
 ## 5. 退役名称
 
-以下名称不得出现在新写路径中（只读解码兼容除外）：`merge_child`、`initialPrompt`（子工作区委派）、`memory_write`、`accept_result`、`send_message`、`produce_deliverable`、`deliver`、`declare_dependency`、`resolve_work_blocker`、`spawn_agent`、`spawn_specialist`、`compute`、`update_plan`、`workspace-verify-agent`、`classic_react`、`ExecutionFocus`、`CoordinationCompleted`、`QueryCompleted`、`ConversationOnly`、`TrustedLocal`、`FullAccess`、`DecideSandboxPolicy`。
+以下名称不得出现在新写路径中（只读解码兼容除外）：`merge_child`、`initialPrompt`（子工作区委派）、`memory_write`、`accept_result`、`send_message`、`produce_deliverable`、`deliver`、`declare_dependency`、`resolve_work_blocker`、`spawn_agent`、`spawn_specialist`、`compute`、`update_plan`、`workspace-verify-agent`、`classic_react`、`ExecutionFocus`、`CoordinationCompleted`、`QueryCompleted`、`ConversationOnly`、`TrustedLocal`、`FullAccess`、`DecideSandboxPolicy`、`ResolveExecutableApproval`、`ResolveControlApproval`、`GrantPermission`、`RevokePermission`。

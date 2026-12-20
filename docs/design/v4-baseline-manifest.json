@@ -2,7 +2,7 @@
   "status": "ACCEPTED_AND_APPLIED",
   "version": "4.0",
   "decisionRecord": "docs/decisions/2026-12-20-arbor-v4-0-docs-reorganization-network-and-extensions.md",
-  "decisionSha256": "87664cf58a81446d91419d065b960df897a659ff39bb6870664b2312dab93df2",
+  "decisionSha256": "8458f4437da45a3f8eeee92ea24f150b36138dca3e80cca3c832ddd2887dd740",
   "files": [
     {
       "path": "docs/design/00-problem-goals.md",
@@ -14,15 +14,15 @@
     },
     {
       "path": "docs/design/02-system-design.md",
-      "sha256": "0555ee4762c691985e5f7f5c8e91f0181e05505f16c7f63b72fb17c9dd42e858"
+      "sha256": "dff22897bf3f40295f916ee4675a52f35fa0403cae71a2857bb70b1b27e19823"
     },
     {
       "path": "docs/design/03-detailed-implementation-design.md",
-      "sha256": "e531fe8eb8ab0822f68e1b74d0f77b815c15fd245d3ece1e49408a2f895a598f"
+      "sha256": "b432ae024348344b81c5fdad5bf7d2412bd889d1f317e25d8ae756547146f92a"
     },
     {
       "path": "docs/design/implementation/00-naming-conventions.md",
-      "sha256": "736f48184693d72efc920e268b6e0392c39cc30a4e249a6bc76bf1beb131291a"
+      "sha256": "61ce3eb85ba28a5665d09829b5fc99c58668d216501c30a7765552bb0faa3c02"
     },
     {
       "path": "docs/design/implementation/README.md",
@@ -38,7 +38,7 @@
     },
     {
       "path": "docs/design/implementation/domains/03-permissions-sandbox-network.md",
-      "sha256": "ed389e43cdf02e6fdc52931e38a53aa16fa30870e04118174c1424215ae243f7"
+      "sha256": "a513c3e280ce7fc9cd338ccc787ee69c313a0ece43dc3055b6fff89cb1728d8c"
     },
     {
       "path": "docs/design/implementation/domains/04-conversation-context-runtime.md",
@@ -50,7 +50,7 @@
     },
     {
       "path": "docs/design/implementation/domains/06-persistence-recovery-ops.md",
-      "sha256": "d0f3d1bdd7858ac14d41a175abe4dbf6815a3c8d953b36daaef1589099f70bc7"
+      "sha256": "95e1b4262b79992380000465b7247eddd68a7227525c9170c3f678c147b62176"
     },
     {
       "path": "docs/design/implementation/domains/07-transport-and-web-surface.md",
