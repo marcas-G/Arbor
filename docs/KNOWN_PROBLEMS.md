@@ -37,7 +37,7 @@ The full historical log is preserved in Git history (final pre-migration snapsho
 | `KP-013` | [#87](https://github.com/marcas-G/Arbor/issues/87) | CLOSED (`completed`) | `priority/p0` | Built-in `edit`/`delete`/`move`, `fetch`, and optional user-keyed `websearch` tools |
 | `KP-014` | [#88](https://github.com/marcas-G/Arbor/issues/88) | CLOSED (`completed`) | `priority/p0` | Network V2 isolated execution boundaries and disabled unbacked dynamic tools |
 | `KP-015` | [#89](https://github.com/marcas-G/Arbor/issues/89) | OPEN | `priority/p0` | Unified real-world acceptance for parallel Child Workspaces, `merge_child`, networking, and stop/resume |
-| `KP-016` | [#90](https://github.com/marcas-G/Arbor/issues/90) | OPEN | `priority/p0` | Full release-bundle & 3-protocol L3 real-provider acceptance matrix (`v3.1.0` Schema 61) |
+| `KP-016` | [#90](https://github.com/marcas-G/Arbor/issues/90) | OPEN | `priority/p0` | Workspace-sandbox allocate → bind → native `linux-bwrap` execute → teardown acceptance (3-protocol real-provider L3 matrix tracked separately in [#85](https://github.com/marcas-G/Arbor/issues/85)) |
 | `KP-017` | [#76](https://github.com/marcas-G/Arbor/issues/76) | OPEN | `priority/p0` | Independent verifier & approval/cancellation restart recovery release-bundle qualification |
 | `KP-018` | [#75](https://github.com/marcas-G/Arbor/issues/75) | CLOSED (`completed`) | `priority/p1` | Transparent unredacted executable command approval form context |
 | `KP-019` | [#91](https://github.com/marcas-G/Arbor/issues/91) | CLOSED (`completed`) | `priority/p1` | Strict separation of `provider-fake` / `provider-testecho` from production composition root |

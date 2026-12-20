@@ -77,6 +77,7 @@
     "tests/functional/process/stop-held-provider.functional.test.ts": 6.52,
     "tests/functional/process/tool-settlement-lease-fencing.functional.test.ts": 15.31,
     "tests/functional/process/verification-recorded-at-fingerprint.functional.test.ts": 2.37,
-    "tests/functional/process/w2w-v1-tree-protocol.functional.test.ts": 40
+    "tests/functional/process/w2w-v1-tree-protocol.functional.test.ts": 40,
+    "tests/functional/process/workspace-sandbox-lifecycle.functional.test.ts": 15
   }
 }

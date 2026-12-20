@@ -16,7 +16,7 @@ Updated: 2026-12-20
 | SQLite schema | **Schema 61** (`arbor_release_lineage` `v3.1.0`; upgraded non-destructively from `v1.0.0` Schema 59 and `v3.0.0` Schema 60) |
 | Public upgrade commitment | Automatic migration from `v1.0.0` onward, with consistent SQLite + `.blobs` backups before migration and non-destructive abort on failure; development schemas 1–58 are outside the commitment |
 | Release assets | Linux `x64` and `arm64` self-contained `.tar.gz` bundles + `.sha256`, CycloneDX SBOMs + `.sha256`, `install.sh`, `release-manifest.json`, `SHA256SUMS`, SLSA provenance attestation |
-| Issues | **55** open GitHub issues, **12** labelled `priority/p0` (checked 2026-12-20; the previous snapshot's figure of 11 was stale) |
+| Issues | **40** open GitHub issues, **6** labelled `priority/p0` (checked 2026-12-20, excluding open PRs; the previous snapshot's figure of 11 was stale) |
 | Security scanning | `0` open CodeQL, Dependabot and Secret Scanning alerts as recorded on 2026-12-19 (not re-checked in this update) |
 
 ---
@@ -45,14 +45,14 @@ Updated: 2026-12-20
 |---|---|---|
 | Workspace runtime and long-horizon autonomy | Landed and released (`v3.1.0`) | — |
 | Workspaces, isolation roots, atomic acceptance | Landed and released | — |
-| Linux sandbox and networking | Landed; clean-host journey with a real provider not yet archived | [#79](https://github.com/marcas-G/Arbor/issues/79), [#90](https://github.com/marcas-G/Arbor/issues/90) |
-| Real providers (three protocol families) | Landed; L3 evidence matrix not yet archived | [#85](https://github.com/marcas-G/Arbor/issues/85), [#90](https://github.com/marcas-G/Arbor/issues/90) |
+| Linux sandbox and networking | Landed, including end-to-end Workspace sandbox allocate → bind → native `linux-bwrap` execute → teardown acceptance ([#90](https://github.com/marcas-G/Arbor/issues/90)); clean-host bundle journey with a real provider not yet archived | [#79](https://github.com/marcas-G/Arbor/issues/79) |
+| Real providers (three protocol families) | Landed; L3 evidence matrix not yet archived | [#85](https://github.com/marcas-G/Arbor/issues/85) |
 | Independent verification and delivery gate | Landed; same-bundle real acceptance pending | [#76](https://github.com/marcas-G/Arbor/issues/76), [#89](https://github.com/marcas-G/Arbor/issues/89) |
 | Backup, restore, Schema 59 → 61 upgrade | Landed; release-bundle upgrade drill on a retained `v1.0.0` database pending | [#78](https://github.com/marcas-G/Arbor/issues/78) |
 | Web workbench, settings and extensions, CLI | Landed and released (`v3.2.0`) | v4.0 governance gaps in §4.3 |
 | CI and security gates | Running (`Arbor CI`, `Arbor CodeQL`, `Arbor Release`) | — |
 
-Follow-up focus: real-provider L3 qualification ([#85](https://github.com/marcas-G/Arbor/issues/85), [#90](https://github.com/marcas-G/Arbor/issues/90)); cross-restart recovery and parent/child delivery evidence at bundle level ([#76](https://github.com/marcas-G/Arbor/issues/76), [#78](https://github.com/marcas-G/Arbor/issues/78), [#79](https://github.com/marcas-G/Arbor/issues/79), [#89](https://github.com/marcas-G/Arbor/issues/89), [#92](https://github.com/marcas-G/Arbor/issues/92)); structural convergence ([#93](https://github.com/marcas-G/Arbor/issues/93), [#95](https://github.com/marcas-G/Arbor/issues/95)).
+Follow-up focus: real-provider L3 qualification ([#85](https://github.com/marcas-G/Arbor/issues/85)); cross-restart recovery and parent/child delivery evidence at bundle level ([#76](https://github.com/marcas-G/Arbor/issues/76), [#78](https://github.com/marcas-G/Arbor/issues/78), [#79](https://github.com/marcas-G/Arbor/issues/79), [#89](https://github.com/marcas-G/Arbor/issues/89), [#92](https://github.com/marcas-G/Arbor/issues/92)); structural convergence ([#93](https://github.com/marcas-G/Arbor/issues/93), [#95](https://github.com/marcas-G/Arbor/issues/95)).
 
 ---
 
@@ -65,7 +65,7 @@ Each item names the current behavior and the v4.0 target. Items are grouped by t
 | Current behavior | v4.0 target |
 |---|---|
 | New Workspaces start at `WorkspaceWrite × Enabled` (host network) | Start at `Restricted`; host network only by explicit grant |
-| `Restricted` proxy allows every public destination | Domain list (preset + remembered per Workspace); new domains need approval in `Plan`/`Ask`, pass in `Bypass` |
+| `Restricted` proxy already enforces an explicit HTTPS `destinations` allowlist (blocking non-allowlisted hosts and HTTP), but has no preset domain list, interactive Domain approval card, per-Workspace remembered domains, or `Bypass` public pass-through | Domain list (preset + remembered per Workspace); new domains need approval in `Plan`/`Ask`, pass in `Bypass` |
 | `fetch` allows any public URL | Shares the sandbox domain list and per-mode rules |
 | No grant/revoke commands for network relaxations | `GrantNetworkRelaxation` / `RevokeNetworkRelaxation` with human-first grant and in-ceiling parent delegation |
 | Host SSH agent is mounted whenever the Workspace is `Enabled` and `SSH_AUTH_SOCK` exists | Mounted only under an explicit SSH-agent grant |
