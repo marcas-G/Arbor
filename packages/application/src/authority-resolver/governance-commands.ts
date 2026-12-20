@@ -386,6 +386,61 @@ const resolveWorkAndToolGovernanceCommand = (
   }
 };
 
+const resolveApprovalCommand = (
+  input: AuthorityDecisionInput,
+): Effect.Effect<CommandAuthorityFact, AuthorityResolutionError, never> => {
+  const commandType = input.envelope.commandType;
+  if (input.submissionContext._tag !== "External") {
+    return Effect.fail({
+      _tag: "UnsupportedOrigin",
+      submissionOrigin: input.submissionContext._tag,
+      commandType,
+    });
+  }
+  const payload = input.envelope.payload;
+  const principal = input.principal;
+  const projectId = input.envelope.projectId;
+  const approvalId = payloadString(payload, "approvalId");
+  const expectedRevision = payloadNumber(payload, "expectedRevision");
+  const approval = input.canonicalFacts.approval;
+  const execution = input.canonicalFacts.execution;
+  const isHuman =
+    principal === "user:local" ||
+    input.governance.authenticatedHumans.includes(principal);
+  const executionValid =
+    approval?.executionId === null
+      ? true
+      : execution !== undefined &&
+        approval !== undefined &&
+        execution.executionId === approval.executionId &&
+        execution.projectId === projectId &&
+        execution.workspaceId === approval.workspaceId &&
+        execution.status === "Active";
+  if (
+    !isHuman ||
+    approvalId === null ||
+    expectedRevision === null ||
+    approval === undefined ||
+    approval.approvalId !== approvalId ||
+    approval.projectId !== projectId ||
+    !executionValid
+  ) {
+    return Effect.fail(denyCommand(input, "ResolveApproval", "Denied"));
+  }
+  return Effect.succeed({
+    _tag: "ApprovalDecisionAuthority",
+    principal,
+    commandId: input.envelope.commandId,
+    semanticRequestFingerprint: input.semanticRequestFingerprint,
+    projectId,
+    workspaceId: approval.workspaceId,
+    executionId: approval.executionId,
+    approvalId,
+    expectedRevision,
+    approvalKind: approval.approvalKind,
+  });
+};
+
 export const governanceCommandFact = (
   input: AuthorityDecisionInput,
   authorizeCommand: AuthorizeCommandFn,
@@ -577,54 +632,8 @@ export const governanceCommandFact = (
         proposalId,
       });
     }
-    case "ResolveApproval": {
-      if (input.submissionContext._tag !== "External") {
-        return Effect.fail({
-          _tag: "UnsupportedOrigin",
-          submissionOrigin: input.submissionContext._tag,
-          commandType,
-        });
-      }
-      const approvalId = payloadString(payload, "approvalId");
-      const expectedRevision = payloadNumber(payload, "expectedRevision");
-      const approval = input.canonicalFacts.approval;
-      const execution = input.canonicalFacts.execution;
-      const isHuman =
-        principal === "user:local" ||
-        input.governance.authenticatedHumans.includes(principal);
-      const executionValid =
-        approval?.executionId === null
-          ? true
-          : execution !== undefined &&
-            approval !== undefined &&
-            execution.executionId === approval.executionId &&
-            execution.projectId === projectId &&
-            execution.workspaceId === approval.workspaceId &&
-            execution.status === "Active";
-      if (
-        !isHuman ||
-        approvalId === null ||
-        expectedRevision === null ||
-        approval === undefined ||
-        approval.approvalId !== approvalId ||
-        approval.projectId !== projectId ||
-        !executionValid
-      ) {
-        return Effect.fail(denyCommand(input, "ResolveApproval", "Denied"));
-      }
-      return Effect.succeed({
-        _tag: "ApprovalDecisionAuthority",
-        principal,
-        commandId,
-        semanticRequestFingerprint,
-        projectId,
-        workspaceId: approval.workspaceId,
-        executionId: approval.executionId,
-        approvalId,
-        expectedRevision,
-        approvalKind: approval.approvalKind,
-      });
-    }
+    case "ResolveApproval":
+      return resolveApprovalCommand(input);
     case "ResolveControlApproval": {
       const approvalId = payloadString(payload, "approvalId");
       const error = guarded("ResolveControlApproval", approvalId);
