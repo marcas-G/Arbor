@@ -9,10 +9,10 @@ import {
 } from "./check-design-chain.mjs";
 
 const fixture = [
-  "**Version:** 3.0\n**Status:** FROZEN",
-  "**Version:** 3.0\n**Status:** FROZEN\n**Depends on:** `Arbor Problem Definition & Goals v3.0`",
-  "**Version:** 3.0\n**Status:** FROZEN\n**Depends on:** `Arbor Problem Definition & Goals v3.0`, `Arbor Scenarios S1–S4 v3.0`",
-  "**Version:** 3.0\n**Status:** FROZEN\n**Depends on:** `Arbor System Design Specification v3.0`",
+  "**Version:** 4.0\n**Status:** FROZEN",
+  "**Version:** 4.0\n**Status:** FROZEN\n**Depends on:** `Arbor Problem Definition & Goals v4.0`",
+  "**Version:** 4.0\n**Status:** FROZEN\n**Depends on:** `Arbor Problem Definition & Goals v4.0`, `Arbor Scenarios v4.0`",
+  "**Version:** 4.0\n**Status:** FROZEN\n**Depends on:** `Arbor System Design Specification v4.0`",
 ];
 
 function sha256(text) {
@@ -66,13 +66,13 @@ function makeManifestFixture(overrides = {}) {
 test("valid design metadata and dependency chain", () => {
   const result = checkDesignChain((path) => fixture[designPaths.indexOf(path)]);
   assert.deepEqual(result.errors, []);
-  assert.deepEqual(result.versions, ["3.0", "3.0", "3.0", "3.0"]);
+  assert.deepEqual(result.versions, ["4.0", "4.0", "4.0", "4.0"]);
 });
 
 test("reject stale dependency header", () => {
   const result = checkDesignChain((path) =>
     path === designPaths[3]
-      ? fixture[3].replace("v3.0", "v2.0")
+      ? fixture[3].replace("v4.0", "v3.0")
       : fixture[designPaths.indexOf(path)],
   );
   assert.ok(
@@ -126,12 +126,12 @@ test("skips target file check when verifyTargetFiles is false for superseded his
 test("validates baseline manifest decision record and target hashes", () => {
   const decisionPath = "docs/decisions/sample-decision.md";
   const targetPath = "docs/design/00-problem-goals.md";
-  const manifestPath = "docs/design/v3-baseline-manifest.json";
+  const manifestPath = "docs/design/v4-baseline-manifest.json";
   const decisionText = "# Accepted Decision\n";
-  const targetText = "# Problem Goals v3.0\n";
+  const targetText = "# Problem Goals v4.0\n";
   const manifest = {
     status: "ACCEPTED_AND_APPLIED",
-    version: "3.0",
+    version: "4.0",
     decisionRecord: decisionPath,
     decisionSha256: sha256(decisionText),
     files: [{ path: targetPath, sha256: sha256(targetText) }],

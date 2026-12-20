@@ -5,13 +5,16 @@
 
 ## Supported Versions
 
-Arbor targets Linux single-user environments starting from the `1.0.0` public baseline (SQLite runtime schema `59`). Security fixes are developed on `master` and released in `1.0.x` updates; historical pre-1.0 preview snapshots (`0.0.0-preview-*`) are not supported.
+Arbor targets Linux single-user environments. Security fixes are developed on `master` and released on the latest minor release line only. Older lines receive no fixes; upgrade with `arbor upgrade`, which backs up and migrates your data automatically (public upgrade baseline: `1.0.0`, SQLite schema `59`).
 
 | Version | Supported |
 |---|---|
-| `1.0.x` | Yes |
+| `3.2.x` (latest release line) | Yes |
 | `master` (current integration head) | Yes |
+| `< 3.2` | No — please upgrade |
 | Historical `0.0.0-preview-*` snapshots | No |
+
+When a new minor version is released, this table moves to that line.
 
 ## Automated Security Controls
 
@@ -25,8 +28,12 @@ The `marcas-G/Arbor` repository enforces continuous automated security gates:
 
 - **Workspace authorization and ceiling enforcement**: Dual-axis Workspace ceilings (`Sandbox Ceiling × Plan/Ask/Bypass`), persistent grants, revocation persistence, and parent-to-child authority ceilings.
 - **Process and filesystem isolation**: Native Linux sandbox isolation (`linux-bwrap` + seccomp BPF filters), symlink/descriptor traversal checks, isolated execution roots (`ProjectRootDirect`, `IsolatedGitWorktree`, `IsolatedSnapshotCopy`), and fail-closed `NativeOsSupportedOnly` qualification boundaries.
-- **Local daemon transport and egress controls**: Loopback binding, request authentication when configured, WebSocket authorization, and network proxy egress validation.
-- **Credential handling**: Local provider configuration storage (`0600` / `0700` permissions) and absence of credential leakage into logs, projections, or evidence artifacts.
+- **Local daemon transport and control plane**: Loopback binding, per-launch access token (`daemon.token`) or configured authenticator, `HttpOnly` session cookies, `Host` / `Origin` validation, WebSocket authorization. The control plane must never be reachable from a workspace sandbox.
+- **Network egress controls**: Proxy-mode destination validation (loopback, private, link-local and metadata blocking with per-connection DNS re-validation), `fetch` redirect re-validation, preview gateway credential stripping.
+- **Extensions**: Command hooks, stdio MCP servers and browser automation running inside the workspace sandbox; repository-provided executable extensions gated by directory trust; extension output treated as untrusted data.
+- **Credential handling**: Local provider, search, Git and MCP credential storage (`0600` / `0700` permissions) and absence of credential leakage into sandboxes, logs, projections, or evidence artifacts.
+
+The v4.0 design adds further boundaries that are being implemented (default proxy-controlled network, read-only Git control files and `.arbor/` inside sandboxes, extension content fingerprints). Their status is listed in [`docs/CURRENT_STATE.md`](docs/CURRENT_STATE.md) §4. A bypass of a boundary that has already landed is in scope; the absence of one that has not landed yet is a known gap, not a vulnerability report.
 
 ## AI-Agent Threat Model & Out of Scope
 

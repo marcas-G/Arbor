@@ -1,78 +1,106 @@
-# Network Requirements & Controlled Egress Guide
+# Network Guide
 
-Arbor enforces strict Linux OS sandboxing while supporting real-world networked software development. Rather than exposing a single global "allow network" toggle, Arbor separates network traffic by **initiator**, **destination**, and **credential boundary** under **Linux Workspace Network V2** (see [`docs/decisions/2026-11-29-v1-backend-product-decisions.md`](../decisions/2026-11-29-v1-backend-product-decisions.md) §2 and historical priority context in `git:0a6b0e39:docs/decisions/2026-11-15-workspace-isolation-priority.md`).
+This guide explains what an Arbor workspace can reach on the network, how to change it, and what the host running Arbor needs. It covers the released behavior (`v3.2.0`) and marks the changes planned by the v4.0 design. For the exact status of each planned item, see [`docs/CURRENT_STATE.md`](../CURRENT_STATE.md) §4.1.
 
 ---
 
-## 1. Outbound Network Model Overview
+## 1. Who Talks to the Network
 
-Arbor distinguishes four separate network paths so credentials and privileges never bleed across boundaries:
+Arbor separates network traffic by who starts it, so credentials never cross boundaries:
 
-| Traffic Path | Initiator | Destination & Protocol | Boundary & Credential Rules |
+| Path | Started by | Destination | Rules |
 |---|---|---|---|
-| **Model Provider APIs** | Arbor trusted host daemon (`provider-*` adapters) | Configured LLM endpoints (OpenAI, Anthropic, Gemini, OpenAI-compatible gateways) over HTTPS | Uses dedicated `SecretMaterial` credentials in the host process; sandboxed commands never receive model API keys or inherit host network access |
-| **Sandboxed Workspace Commands (`shell`)** | Processes inside a Workspace's Linux `bwrap` sandbox | Public HTTPS (`:443` via standard `CONNECT` with end-to-end client TLS), public package registries on HTTP (`:80`), and same-sandbox loopback | Routed through a per-Workspace Unix domain socket to Arbor's host broker (`network-proxy-broker-v2.ts`); private/loopback/link-local/metadata IPs are blocked |
-| **Built-In Web Tools (`fetch`, `websearch`)** | Arbor trusted tool runtime (`net:read` capability) | Public HTTPS/HTTP web pages (`fetch`) and user-configured search APIs (`websearch`) | Decoupled from `shell` outbound write authority; unauthenticated read-only `fetch` re-validates every redirect hop and blocks private/host/`file://` targets; `websearch` requires a user-supplied API key |
-| **Local Dev Preview Gateway** | User's host browser | Explicitly mapped port inside a specific Workspace (`127.0.0.1` isolated preview origin) | One-way forwarding for HTTP and HMR WebSockets via `workspace-preview-gateway.ts`; strips Arbor control-plane credentials, binds loopback only, and tears down on stop/revocation |
+| **Model provider calls** | Arbor daemon (host side) | Your configured model endpoints | API keys stay in the daemon; sandboxed commands never see them |
+| **Workspace commands** (`shell`, background processes, browser automation, stdio MCP servers, command hooks) | Processes inside the workspace's `bwrap` sandbox | Depends on the workspace network mode (§2) | Credentials and Arbor's own environment variables never enter the sandbox |
+| **Built-in web tools** (`fetch`, `websearch`) | Arbor daemon on the model's behalf | Public web pages; your configured search service | `fetch` blocks local, private and metadata addresses and re-checks every redirect; `websearch` only talks to the search service you configured |
+| **Daemon-sent requests you configured** (notification webhooks, webhook hooks, remote MCP servers, Pull Request creation) | Arbor daemon | Addresses you entered in Settings | See §5 |
+| **Local dev preview** | Your browser | A port you explicitly map from one workspace | Loopback only, isolated origin, control-plane credentials stripped |
 
 ---
 
-## 2. What Sandboxed Workspaces Can and Cannot Reach (`v1.0.0`)
+## 2. Workspace Network Modes
 
-### Supported Inside a Qualified Linux Sandbox
+| Mode | What the sandbox can reach |
+|---|---|
+| **`Disabled`** | Nothing outside the sandbox. Loopback inside the same sandbox still works. |
+| **`Restricted`** | Public internet only, through Arbor's proxy. Host loopback, private ranges (RFC1918, CGNAT, IPv6 ULA), link-local and cloud metadata addresses are blocked; DNS answers are re-checked on every connection. Loopback and Unix sockets inside the same sandbox still work. |
+| **`Enabled`** | The host network directly: host services and your LAN are reachable. When a host SSH agent is available it is forwarded, and `~/.ssh/known_hosts` is mounted read-only. Private keys are never mounted. |
 
-- **Public HTTPS & Package Registries**: Standard end-to-end TLS `CONNECT` over IPv4/IPv6 (`:443`) and public package-registry HTTP (`:80`) for tools such as `npm`/`pnpm`, `pip`, `cargo`, `go`, `curl`, and `git` over HTTPS. No TLS MITM inspection is used—native client certificate validation stays intact.
-- **Same-Sandbox IPC**: Loopback TCP (`127.0.0.1` / `::1`) and path-based Unix domain sockets inside the Workspace's private sandbox directory, enabling local test servers, build daemons, and databases started within the same Workspace to communicate without reaching the host or any other Workspace.
-- **Per-Project HTTPS Git Credentials**: Controlled HTTPS credential injection scoped strictly to the configured project and target host.
-- **Controlled Local Preview Forwarding**: Explicit mapping of a Workspace's dev-server port to an isolated `127.0.0.1` origin for viewing in your browser.
+**Default today (`v3.2.0`):** new workspaces start in `Enabled`.
 
-### Blocked by Default (or Deferred to `v1.1+`)
+**Planned in v4.0:**
 
-- **Host Loopback, RFC1918 Private Networks, Link-Local & Cloud Metadata**: Direct access to host services (`127.0.0.1` on the host namespace), LAN/corporate intranet subnets, `169.254.169.254`, and `file://` URLs is blocked fail-closed. Per-project explicit `host:port` allowlisting for host/intranet services is deferred to `v1.1`.
-- **Host `~/.ssh` & Raw Git SSH (`:22`)**: Arbor never mounts or forwards your host `$HOME`, `~/.ssh`, or global credential stores into sandboxes. Raw SSH Git tunnels (`:22`) are deferred to `v1.1`.
-- **Cross-Workspace Network Interference**: Stopping or revoking one Workspace terminates its sandbox processes and network broker channel without disturbing sibling Workspaces.
-- **Agent-Driven Headless Browser & MCP Servers**: Autonomous external web-browsing tools and `stdio`/remote MCP extensions are deferred to `v1.1+`.
+- New workspaces start in `Restricted`.
+- `Restricted` uses a domain list. Common package registries and code hosts (npm, PyPI, crates.io, Go modules, Maven/Gradle, RubyGems, Packagist, NuGet, GitHub, GitLab, Bitbucket) work out of the box.
+  - In `Ask` mode, a new domain pauses the command and shows an approval card; you can allow it once or remember it for the workspace. Unanswered requests fail after a timeout.
+  - In `Plan` mode, new domains need approval too.
+  - In `Bypass` mode, any public domain is allowed.
+  - `git push` over HTTPS needs approval in `Ask` mode.
+- Host network (`Enabled`) and SSH agent forwarding become separate **grants** that you give per workspace. A parent workspace can pass a grant it already holds down to its children, never more.
+- `fetch` follows the same domain list and the same per-mode rules.
 
----
-
-## 3. Built-In Web Tools (`fetch` and `websearch`) under `net:read`
-
-Arbor's built-in network reading tools operate under `net:read` and are governed independently of `shell` outbound writes:
-
-- **`fetch`**: Performs unauthenticated read-only HTTP/HTTPS requests to public URLs. Every redirect hop is re-validated against SSRF/private-network rules, response size and timeouts are strictly bounded, and fetched content is treated strictly as untrusted data (never as instructions or authority).
-- **`websearch`**: Disabled and hidden from the model until you configure your own search provider API key (e.g., Brave or Tavily) in Settings. Arbor does not bundle shared third-party search keys. URLs returned in search results are still subject to full destination validation if subsequently fetched.
-- **Permission Modes**: Both `fetch` and `websearch` are read-only and allowed in `Plan`, `Ask`, and `Bypass` modes (subject to Workspace network policy). Outbound mutating `shell` operations (such as `git push`, package publishing, or deployments) remain gated by approval prompts in `Ask` mode and are blocked in `Plan` mode.
+You change a workspace's mode and grants in its permission panel. A child workspace can never have a wider network than its parent, and a revocation you make stays in force until you reverse it.
 
 ---
 
-## 4. Proxy, Firewall & Corporate Environment Requirements
+## 3. Inside the Sandbox
 
-### Upstream HTTP/HTTPS Proxies
-
-If your Linux host requires an upstream proxy to reach the internet:
-
-1. Export standard proxy environment variables (`HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY`) in the environment that starts the Arbor daemon (or in your `systemd --user` unit).
-2. For Node.js host tooling, ensure `NODE_USE_ENV_PROXY=1` is set if your environment requires explicit proxy opt-in.
-3. Arbor's trusted host broker connects to the upstream proxy on behalf of sandboxed commands—sandboxed processes never receive upstream proxy credentials or arbitrary host-port access.
-
-### Firewall Allowlist Checklist
-
-Ensure the **host machine** running Arbor can make outbound TCP connections to:
-
-- **Your configured LLM provider API endpoints** (for example, `api.openai.com:443`, `api.anthropic.com:443`, `generativelanguage.googleapis.com:443`, or your OpenAI-compatible gateway).
-- **Package registries and Git hosts needed by your projects** (for example, `registry.npmjs.org:443`, `pypi.org:443`, `crates.io:443`, `github.com:443`).
-- **Your optional search API endpoint** if you enable `websearch`.
-- **GitHub Releases (`github.com:443`)** only when running `arbor upgrade` or manually clicking **Check for Updates** in Settings (`v1.0.0` performs zero background telemetry or silent auto-updates).
-
-### Local Workbench Port
-
-- The Arbor daemon and Web UI bind to `127.0.0.1` only (default port `8787`, configurable via `ARBOR_HTTP_PORT`) with `Host` and `Origin` validation enforced on HTTP and WebSocket connections. Do not expose the local control plane directly to untrusted networks.
+- **Package managers and Git over HTTPS** (`npm`/`pnpm`, `pip`, `cargo`, `go`, `curl`, `git`) work through the proxy with normal TLS. Arbor does not inspect or re-sign TLS.
+- **Per-project HTTPS Git credentials** are injected only for the configured project and host.
+- **Local test servers, databases and build daemons** started inside the same workspace can talk to each other over loopback and sandbox-private Unix sockets. They cannot reach other workspaces or the host.
+- **Raw SSH (`:22`)** works only in `Enabled` mode.
+- **The Arbor control plane is never reachable from a sandbox.** It listens on host loopback and requires a per-launch access token.
 
 ---
 
-## 5. Failure Handling & Recovery Semantics
+## 4. Built-In Web Tools
 
-- **Automatic Backoff Retries**: Limited strictly to transient model API failures (`429` / `5xx` before external side effects) and idempotent read-only built-in tools (`fetch`, `websearch`).
-- **No Silent Replay on `OutcomeUnknown`**: If a networked `shell` command (such as `git push`, `npm publish`, or a remote API call) is interrupted by a crash, timeout, or user stop and enters `OutcomeUnknown`, Arbor never replays it automatically—even in `Bypass` mode. Execution pauses and raises an **Attention** item so you can inspect remote state before deciding how to proceed.
+- **`fetch`** makes read-only, unauthenticated GET requests to public URLs, with size and time limits. Fetched content is treated as untrusted data, never as instructions.
+- **`websearch`** stays hidden until you configure your own search provider key in Settings. Arbor ships no shared search key. URLs found by search get no special treatment when fetched later.
+- Mutating network actions from commands (`git push`, publishing packages, deployments) pause for approval in `Ask` mode and are blocked in `Plan` mode.
 
-For step-by-step diagnostics when sandboxed commands fail to connect, see [`TROUBLESHOOTING.md`](TROUBLESHOOTING.md#4-network-proxies-https--corporate-networks).
+---
+
+## 5. Addresses You Configure in Settings
+
+Notification webhooks, webhook hooks, remote MCP servers and model endpoints are addresses that only you can enter.
+
+- **Released behavior:** each feature checks addresses differently. Model endpoints accept HTTPS or loopback. Notification webhooks accept HTTPS or `http://localhost`. Webhook hooks and remote MCP servers reject loopback and private addresses.
+- **Planned in v4.0:** one rule based on where the address comes from:
+  - Addresses you enter in your user settings may point to the public internet, to this machine, or to your LAN (for example a local MCP server or a self-hosted notification service). Settings label local and LAN addresses.
+  - Addresses supplied by a repository's own configuration (for example `.arbor/mcp.json`) must be public, even after you trust the directory.
+  - Cloud metadata and link-local addresses are always blocked.
+
+---
+
+## 6. Host Requirements
+
+### Upstream proxy
+
+If your host needs an upstream proxy to reach the internet:
+
+1. Export `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY` in the environment that starts the Arbor daemon (or in your `systemd --user` unit).
+2. Set `NODE_USE_ENV_PROXY=1` if your Node.js environment needs explicit proxy opt-in.
+3. Arbor's proxy connects upstream on behalf of sandboxed commands. Sandboxed processes never receive upstream proxy credentials.
+
+### Firewall allowlist
+
+The host running Arbor needs outbound access to:
+
+- your model provider endpoints (for example `api.openai.com:443`, `api.anthropic.com:443`, `generativelanguage.googleapis.com:443`);
+- the package registries and Git hosts your projects use;
+- your search service, if you enable `websearch`;
+- `github.com:443`, only when you run `arbor upgrade` or click **Check for Updates**. Arbor sends no telemetry and never updates itself silently.
+
+### Local workbench port
+
+The daemon and Web UI bind to `127.0.0.1` only (default port `8787`, set with `ARBOR_HTTP_PORT`). Do not expose the control plane to untrusted networks.
+
+---
+
+## 7. Failures and Recovery
+
+- **Automatic retries** are limited to transient model API failures before any side effect, and to the read-only `fetch` and `websearch` tools.
+- **No silent replay:** if a networked command (`git push`, `npm publish`, a remote API call) is interrupted and its outcome is unknown, Arbor never replays it automatically, even in `Bypass` mode. It pauses and asks you to check the remote state first.
+
+For connection problems inside sandboxes, see [`TROUBLESHOOTING.md`](TROUBLESHOOTING.md#4-network-proxies-https--corporate-networks).

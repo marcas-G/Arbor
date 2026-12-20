@@ -1,6 +1,6 @@
 # Semantic naming policy — ratchet adoption plan
 
-Status: adopted as architecture-evolution object 11 (owner decision
+Status: adopted as architecture-evolution object 11 (plan retired, see git history; owner decision
 2026-11-26, Rust-tidy precedent). Owner document for the phase-number
 naming debt (P17/AH19-style identifiers leaking project-management
 names into the software namespace).

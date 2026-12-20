@@ -1,7 +1,7 @@
 # Architecture
 
-Updated: 2026-12-18
-Authoritative sources: `docs/design/00-problem-goals.md` v3.1, `docs/design/01-scenarios.md` v3.1, `docs/design/02-system-design.md` v3.1, `docs/design/03-detailed-implementation-design.md` v3.1, and `docs/design/implementation/domains/*` (verified against `docs/design/v3-baseline-manifest.json`).
+Updated: 2026-12-20
+Design chain: `docs/design/00`–`03` and `docs/design/implementation/domains/01`–`09` at v4.0 (verified against `docs/design/v4-baseline-manifest.json`). The design chain is ahead of the code in several areas (default network, protected paths, extension governance, retirement of `merge_child`); this map describes the code as it is, and [`CURRENT_STATE.md`](CURRENT_STATE.md) §4 lists each gap. Design-chain terms map to the code identifiers used below through `docs/design/implementation/00-naming-conventions.md`.
 This document serves as a navigational map of the current implementation and does not alter frozen design contracts.
 
 ---
@@ -199,6 +199,22 @@ The `backup.json` manifest records relative paths, byte lengths, and SHA-256 dig
 - **`api-contracts`**: Stable product boundary between backend DTOs, `Problem` payloads, command receipts, and `@arbor/web`.
 - **`ActionCall` / `ControlTool` / `ToolInvocation`**: Identity (`callRef`, `invocationId`) and observation bindings shared across model context, runtimes, providers, and recovery replay.
 - **SQLite Schema & Migration Descriptors**: Runtime startup, offline upgrader, manifests, test database factories, and functional tests require exact schema version and descriptor hashes (`Schema 61` in `v3.1.0`; `Schema 59` / `arbor_release_lineage` `v1.0.0` public upgrade baseline).
+
+---
+
+## Settings, Extensions & Background Activities
+
+| Concern | Code location |
+|---|---|
+| MCP server, plugin bundle and hook configuration stores (user level in the host config directory, repository level under `.arbor/`) | `apps/single-workspace/src/settings/mcp-and-plugins.ts` |
+| MCP client and tool bridge; remote MCP address checks | `packages/tool-runtime/src/mcp/`, `apps/single-workspace/src/runtime/mcp-tool-bridge.ts`, `apps/single-workspace/src/transport/v1-mcp-ssrf.ts` |
+| Lifecycle hook execution (command hooks through `SandboxProcessRunner`, webhook hooks) | `packages/tool-runtime/src/hooks.ts`, `apps/single-workspace/src/runtime/lifecycle-hooks-runtime.ts` |
+| Skills discovery and management | `apps/single-workspace/src/settings/skills-store.ts` |
+| Project instructions loading (`AGENTS.md`, `CLAUDE.md`, `MEMORY.md`, `.arbor/rules`, `.arbor/MEMORY.md`) and migration from other tools | `apps/single-workspace/src/settings/workspace-customization-loader.ts`, `apps/single-workspace/src/settings/project-memory.ts` |
+| Trusted project directories | `apps/single-workspace/src/settings/trusted-project-directories.ts` |
+| Cron schedules and human-initiated Pull Requests | `apps/single-workspace/src/runtime/cron-and-git-pr.ts` |
+| Cron runner and notification webhook dispatcher | `apps/single-workspace/src/runtime/daemon-automation-runners.ts` |
+| Dreaming settings; scheduled automatic backups | `apps/single-workspace/src/settings/dreaming-settings.ts`, `apps/single-workspace/src/maintenance/scheduled-auto-backup.ts` |
 
 ---
 

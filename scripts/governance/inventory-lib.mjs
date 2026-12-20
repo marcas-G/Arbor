@@ -14,7 +14,7 @@ export function classify(path) {
   )
     return "planning-review-required";
   if (
-    /^docs\/(?:CURRENT_STATE|KNOWN_PROBLEMS|OPEN_QUESTIONS|RELEASE_PROGRESS)\.md$/.test(
+    /^docs\/(?:CURRENT_STATE|KNOWN_PROBLEMS)\.md$/.test(
       path,
     )
   )
@@ -25,7 +25,7 @@ export function classify(path) {
     path === "docs/reports/ENGINEERING_HEALTH.md"
   )
     return "engineering-governance";
-  if (path.startsWith("docs/") || /^(README|FIRST_RELEASE)\.md$/.test(path))
+  if (path.startsWith("docs/") || /^README(?:\.zh-CN)?\.md$/.test(path))
     return "documentation";
   if (path.startsWith("scripts/") || path.startsWith(".github/"))
     return "engineering-tool";

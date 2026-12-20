@@ -56,6 +56,8 @@
 | **你的注意力** | 反复提醒、逐条盯防与高频微管理 | 常规开发自主推进，仅在高风险审批、未知阻塞与最终 Diff 验收时打断你 |
 | **信任与恢复** | 仅靠提示词约束与自写自测 | Linux 操作系统级沙箱（`bwrap` + seccomp）、独立只读验证与崩溃原地恢复 |
 
+**适用范围。** Arbor 是 Linux 优先、本机单用户的编程 Agent：在你选定的项目目录中读写文件、执行命令，在沙箱内构建与测试，并支持审批、验证、停止与原位恢复。它不是纯聊天产品，也不提供多用户或远程共享访问。
+
 ---
 
 ## 工作方式
@@ -87,6 +89,9 @@
 | **`Bypass`** | 在工作区操作系统沙箱上限内全自动执行，不逐条弹窗确认 | 边界清晰、依赖最终 Diff 验收的独立子工作区 |
 
 权限授权在跨任务与进程重启后持续生效，子工作区权限绝不可超出父工作区当前上限。
+
+> [!NOTE]
+> `v3.2.0` 中新工作区默认使用沙箱的共享宿主网络模式。v4.0 设计将默认值改为经代理受控出网（拦截本机与内网地址，`Ask` 档下新域名需审批）；已落地的部分见 [`docs/guides/NETWORK_REQUIREMENTS.md`](docs/guides/NETWORK_REQUIREMENTS.md) 与 [`docs/CURRENT_STATE.md`](docs/CURRENT_STATE.md)。
 
 ---
 
@@ -144,6 +149,7 @@ pnpm check:release                      # 贡献者完整发布验证门禁
 - **Linux 系统级强制沙箱** — 使用 `bwrap` + seccomp 隔离 Agent 命令执行，结合持久化工作区权限上限（`Plan` / `Ask` / `Bypass`）与默认 fail-closed 策略。
 - **注意力优先的治理机制** — 常规编码任务自主完成，只在越界操作审批、未知阻塞决策与最终 Diff 验收时生成聚焦待办队列。
 - **独立验证与显式验收** — 在临时隔离副本中仅使用只读工具与测试命令验证改动；测试通过绝不绕过上级或人工验收流程。
+- **扩展** — MCP 服务器、Skills、生命周期钩子与插件、定时任务与通知 Webhook，全部在同一工作区沙箱与审批规则内运行。
 - **多模型接入与本地可恢复运行时** — 原生支持 OpenAI、Anthropic、Google Gemini 与 OpenAI 兼容端点，配合本地 SQLite 持久化、崩溃原地恢复及[备份与恢复](docs/guides/BACKUP_RESTORE.md)。
 
 ---
@@ -153,7 +159,9 @@ pnpm check:release                      # 贡献者完整发布验证门禁
 | 类别 | 文档 | 内容说明 |
 |---|---|---|
 | 日常工作流 | [`docs/guides/WORKFLOW.md`](docs/guides/WORKFLOW.md) | Workspace 分区、`Plan`/`Ask`/`Bypass` 权限模式、独立验证与 Diff 验收端到端示例 |
-| 模型配置 | [`docs/guides/PROVIDERS.md`](docs/guides/PROVIDERS.md) | 四大原生协议族支持矩阵、`arbor.config.json` 配置、密钥管理与连通性测试 |
+| 模型配置 | [`docs/guides/PROVIDERS.md`](docs/guides/PROVIDERS.md) | 三大原生协议族支持矩阵、`arbor.config.json` 配置、密钥管理与连通性测试 |
+| 网络 | [`docs/guides/NETWORK_REQUIREMENTS.md`](docs/guides/NETWORK_REQUIREMENTS.md) | 网络模式、域名审批、代理设置与工作区可访问范围 |
+| 备份与恢复 | [`docs/guides/BACKUP_RESTORE.md`](docs/guides/BACKUP_RESTORE.md) | 手动、定时与升级前备份，校验与恢复 |
 | 环境排错 | [`docs/guides/TROUBLESHOOTING.md`](docs/guides/TROUBLESHOOTING.md) | Linux 下 `bwrap`/seccomp、`systemd --user`、网络代理、端口冲突与恢复排查 |
 | 文档总览 | [`docs/README.md`](docs/README.md) | 用户指南、规范设计链、工程实践与决策记录完整索引 |
 | 问题与目标 | [`docs/design/00-problem-goals.md`](docs/design/00-problem-goals.md) | 核心产品目标与规范设计链入口 |

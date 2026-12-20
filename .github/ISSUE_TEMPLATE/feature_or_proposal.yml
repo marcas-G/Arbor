@@ -70,7 +70,7 @@ body:
     id: evidence
     attributes:
       label: Evidence
-      description: Concrete references (`KP-*`, `docs/OPEN_QUESTIONS.md`, scenario IDs, benchmark data, or Design Gap counterexamples).
+      description: Concrete references (`KP-*`, decision records under `docs/decisions/`, scenario IDs, benchmark data, or Design Gap counterexamples).
     validations:
       required: true
   - type: textarea

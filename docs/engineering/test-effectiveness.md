@@ -1,7 +1,7 @@
 # Test effectiveness — diagnosis and remediation program
 
 Status: adopted 2026-11-26. Owner document for the test-system overhaul
-(architecture-evolution object 6 and the testing-pyramid landing).
+(architecture-evolution object 6, plan retired and preserved in git history; and the testing-pyramid landing).
 
 ## The weight is real
 

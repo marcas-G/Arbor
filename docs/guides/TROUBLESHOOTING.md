@@ -77,12 +77,12 @@ Ubuntu 23.10+ and 24.04 enable `kernel.apparmor_restrict_unprivileged_userns=1` 
 
 ## 4. Network Proxies, HTTPS & Corporate Networks
 
-- Arbor uses **Linux Workspace Network V2**: sandboxed commands cannot reach the host network or private subnets directly. Public HTTPS/HTTP egress is bridged through the trusted host proxy broker, which automatically chains to host upstream proxy variables (`HTTPS_PROXY` / `HTTP_PROXY` / `NO_PROXY`).
+- First check the workspace's network mode in its permission panel (see [`NETWORK_REQUIREMENTS.md`](NETWORK_REQUIREMENTS.md) §2). In `Restricted` mode, sandboxed commands cannot reach the host or private subnets; public HTTPS/HTTP egress goes through Arbor's proxy, which chains to the host's upstream proxy variables (`HTTPS_PROXY` / `HTTP_PROXY` / `NO_PROXY`). In `Enabled` mode, commands use the host network directly. In `Disabled` mode, nothing outside the sandbox is reachable.
 - If `npm install`, `pip`, `curl`, or `git fetch` fails inside a sandbox:
   1. Confirm the host itself can reach the public endpoint.
   2. Verify whether host proxy variables point to a loopback-only proxy and review [`NETWORK_REQUIREMENTS.md`](NETWORK_REQUIREMENTS.md).
-  3. Confirm the target is not a policy-blocked host loopback, private/link-local subnet, metadata endpoint, or `file://` URL.
-  4. For private Git repositories, configure per-project HTTPS Git credentials rather than relying on host `~/.ssh` (`v1.0.0` does not forward host SSH keys or raw `:22` traffic).
+  3. In `Restricted` mode, confirm the target is not a blocked host loopback, private/link-local subnet, metadata endpoint, or `file://` URL.
+  4. For private Git repositories, prefer per-project HTTPS Git credentials. Raw SSH (`:22`) and the host SSH agent are only available in `Enabled` mode; private keys are never mounted.
 
 ---
 

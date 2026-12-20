@@ -1,0 +1,160 @@
+# 决策记录 — Arbor v4.0 文档整理、受控网络默认与扩展治理
+
+- **日期**：2026-12-20
+- **状态**：ACCEPTED_AND_APPLIED
+- **授权**：项目维护者在本轮自顶向下的文档整理中逐项裁决了下文 D1–D24。整理过程中凡需决策之处都先提出选项与同类产品对比，由维护者拍板；整理者补全的推导细节单列于 §5，未经单独裁决，维护者可随时推翻。
+- **基线清单**：以 `docs/design/v4-baseline-manifest.json` 取代 `docs/design/v3-baseline-manifest.json`（v3.1，2026-12-17）。
+- **基线范围**（均为 v4.0）：
+  - `docs/design/00-problem-goals.md`
+  - `docs/design/01-scenarios.md`（标题改为 "Arbor Scenarios"，场景扩展为 S0–S5）
+  - `docs/design/02-system-design.md`
+  - `docs/design/03-detailed-implementation-design.md`
+  - `docs/design/implementation/README.md`
+  - `docs/design/implementation/00-naming-conventions.md`
+  - `docs/design/implementation/domains/01` – `09`（`09-extensions.md` 为新增）
+  - `docs/design/v4-baseline-manifest.json`
+
+---
+
+## 1. 背景
+
+整理前的文档存在以下问题：
+
+1. **设计链落后于发布**：`v3.2.0`（2026-12-19）发布了 MCP、Skills、钩子、插件、项目记忆、角色分模、定时任务、通知、Web 终端、浏览器自动化、IDE 桥接、评测工具等一整套扩展系统，但冻结设计链（v3.1）中只有零散提及，没有统一的治理语义，也没有对应决策记录。
+2. **网络默认值缺少审视**：2026-11-29 的 v1 后端决策确定了 `WorkspaceWrite × Enabled`（共享宿主网络）默认基线；之后设计链引入 `Restricted` 白名单代理模式，但没有决策记录，默认值也一直未重新审视。同类产品（Claude Code、Codex、Cursor、Copilot 编码代理、Docker 沙箱）默认都是拒绝或白名单。
+3. **命名与层次**：设计链大量使用隐喻式命名（Semantic-CPU、IRQ、D-Cache、SSA 寄存器、Pipeline Flush 等）；具体数值散落在 00–02；领域契约多为英文，与 D1 的语言约定不符；`PROJECT_INTENT.md`、`FIRST_RELEASE.md`、`reports/RELEASE_PROGRESS.md` 与 `CURRENT_STATE.md` 内容重叠。
+
+---
+
+## 2. 裁决（D1–D24）
+
+| # | 主题 | 裁决 |
+|---|---|---|
+| D1 | 文档语言 | 设计链与决策记录用中文；面向用户的文档（README、guides、SECURITY 等）用英文；保留 `README.zh-CN.md`。领域契约属设计链，改写为中文。工程与状态文档的范围见 D22。 |
+| D2 | 冻结方式 | 维持全链冻结：新决策记录 + 新基线清单（重算 SHA-256）+ `CURRENT_STATE` 差距条目。 |
+| D3 | 扩展的位置 | 并入设计链，与内核同等治理级别。 |
+| D4 | 网络默认 | 默认 `Restricted`，经代理出网，拦截本机、私网与云元数据。`Ask`：预置名单（包仓库、代码托管）放行，新域名弹出审批卡，可"本工作区记住"。`Bypass`：所有公网域名放行。控制面在任何档位下都需每次启动随机签发的凭据，新增不变量"控制面不得从任何工作区沙箱访问"。 |
+| D5 | 网络放宽 | 共享宿主网络与 SSH agent 转发由人类首次授予；父工作区可在自身已获范围内下放。 |
+| D6 | 定时任务 | 纳入白名单并加护栏：受用量预算约束；有效档位上限 `Ask`；需审批的动作成为待处理事项；一键停用全部定时任务。 |
+| D7 | 项目记忆 | 仓库 `.arbor/MEMORY.md` 归为人维护的项目指令，与 `AGENTS.md`、`.arbor/rules` 同类，界面称"项目指令"；Agent 记忆只存在于数据目录；删除已退役的 `memory_write` 实现。 |
+| D8 | 目标体系 | 新增 P9（扩展游离于治理之外）与 G9（扩展在统一治理边界内接入）。 |
+| D9 | 版本号 | v4.0。 |
+| D10 | 重叠文档 | `PROJECT_INTENT.md` 并入 README 与 00；`reports/RELEASE_PROGRESS.md` 并入 `CURRENT_STATE.md`；`FIRST_RELEASE.md` 删除；历史留在 git。 |
+| D11 | 工程史料 | 删除 `agent-runtime-module-audit.md`、`source-governance-backlog.md`、`naming-vocabulary.md`、`architecture-evolution.md`，历史留在 git；修正 issue 模板中的失效链接。 |
+| D12 | 扩展契约 | 新建 `domains/09-extensions.md`。 |
+| D13 | `AGENTS.md` | 精简为规则 + 指针。 |
+| D14 | 数值位置 | 全部数值参数集中在 03（§10 参数表）与领域契约；00–02 只写语义。 |
+| D15 | 附加功能取舍 | 保留：开发辅助（Web 终端、后台进程、LSP/仓库地图、全局搜索、检查点与撤销、附件）、外部集成（人类发起的 GitHub PR、CDP 无头浏览器、IDE 桥接）、终端入口（TUI、`arbor run`）。移除：评测工具（Best-of-N 竞技、评测 harness、提示词清单查看器），在 `CURRENT_STATE` 标为"待移除"。 |
+| D16 | `fetch` | 与沙箱共用同一域名名单：`Plan`/`Ask` 下新域名弹审批卡，`Bypass` 自动放行；`websearch` 只连接配置的搜索服务，不受影响。 |
+| D17 | 仓库扩展信任 | 仓库提供的可执行扩展（`.arbor/plugins`、钩子、MCP）需要目录信任，内容指纹变化后重新确认；指令文本始终作为不可信软参考加载；仓库插件不得覆盖用户级插件。 |
+| D18 | 受保护路径 | `.git/hooks`、`.git/config` 等由宿主执行的 Git 控制文件与 `.arbor/` 在所有沙箱内只读；Agent 仍可 `git add` / `git commit` / 建分支。 |
+| D19 | 模型侧合入 | 模型侧只保留 `review_delivery`；退役 `merge_child` 与 `initialPrompt`；工作区级 Diff/验证/合入保留为人类界面动作。 |
+| D20 | Semantic-CPU | "提取有价值机制，优化设计，避免命名天花乱坠"。维护者把具体取舍交给整理者，结果见 §8。 |
+| D21 | 外发目的地地址规则 | 按来源区分：模型可控的地址（`fetch`、浏览器）严格拦截本机与内网；人类在用户级设置中配置的目的地（通知 Webhook、Webhook 钩子、远程 MCP、模型服务）允许本机与局域网并在界面标明；仓库级配置即使已受信任也只允许公网；云元数据与链路本地地址在任何来源下都拦截。 |
+| D22 | 工程与状态文档语言 | D1 提问时对现状判断有误（工程规范实际全为英文）。更正为：`docs/engineering/`、`CURRENT_STATE.md`、`ARCHITECTURE.md`、`KNOWN_PROBLEMS.md`、`AGENTS.md` 等工程与状态文档保持英文，只更新内容；中文范围限于设计链与决策记录。 |
+| D23 | `OPEN_QUESTIONS.md` | 删除，历史留在 git；同步修改 `scripts/governance/inventory-lib.mjs` 与 `feature_or_proposal.yml` 的引用。 |
+| D24 | 安全支持版本 | 只为最新的次版本线（当前 `3.2.x`）与 `master` 提供安全修复，更早版本请升级；发布新的次版本时顺延。 |
+
+---
+
+## 3. 文档结构变更
+
+### 3.1 新增
+- `docs/design/implementation/domains/09-extensions.md`（D12）。
+- `docs/design/v4-baseline-manifest.json`（取代 v3 清单）。
+- 本决策记录。
+
+### 3.2 删除（历史留在 git）
+- `docs/PROJECT_INTENT.md`、`docs/FIRST_RELEASE.md`、`docs/reports/RELEASE_PROGRESS.md`（D10）。
+- `docs/engineering/agent-runtime-module-audit.md`、`source-governance-backlog.md`、`naming-vocabulary.md`、`architecture-evolution.md`（D11）。
+- `docs/OPEN_QUESTIONS.md`（D23）。
+- `docs/design/v3-baseline-manifest.json`。
+
+### 3.3 层间迁移
+- **下沉到 03 §10 与领域契约**（D14）：工作区深度、外置阈值、预览长度、草稿本容量、记忆索引上限、回滚阈值、复位水位、轮次上限、离线整理护栏、定时任务周期、返工轮次、`fetch` 上限、审批超时、通知重试、钩子超时、备份保留等全部数值。
+- **下沉到 03 与 `domains/04`**（D20）：规划者四段前缀布局、句柄绑定语法（`$name` / `{{name}}`）、外置引用钉住、五类预览器。02 只保留机制语义。
+- **上移到 00**：`PROJECT_INTENT.md` 中的产品意图与非目标。
+- **并入 `CURRENT_STATE.md`**：`RELEASE_PROGRESS.md` 中的发布进度事实。
+
+---
+
+## 4. 退役项
+
+| 退役项 | 替代 |
+|---|---|
+| 模型侧 `merge_child` | `review_delivery(Accept)` → `AcceptWorkOutcome`（D19） |
+| 子工作区委派的 `initialPrompt` | `propose_workspace` 同事务创建首个结构化 `Work`（D19） |
+| `memory_write` 实现 | 无；Agent 记忆只经离线记忆整理写入数据目录（D7） |
+| 默认 `WorkspaceWrite × Enabled` 基线；有宿主 SSH agent 即自动转发 | 默认 `Restricted`；放宽由人授予（D4、D5） |
+| 仓库插件按 ID 覆盖用户级插件 | 用户级优先（D17） |
+| Best-of-N 竞技、评测 harness、提示词清单查看器及其路由 | 无（D15） |
+| 隐喻式命名作为文档术语 | 平实术语；代码标识符不变，见 `00-naming-conventions.md`（D20） |
+
+所有退役名称保留只读解码兼容，不破坏 Schema 59 → 60 → 61 的历史记录。
+
+---
+
+## 5. 整理时补全的推导细节
+
+以下细节由整理者在落实上述裁决时补全，未经单独裁决。它们均从既有裁决或现有代码推导而来，维护者可逐项推翻。
+
+1. 工作区"记住"的命令模式、域名与 MCP 工具名**不被子工作区继承**（与权限单调继承相区别：记住的是便利，不是上限）。
+2. 验证沙箱始终为 `Restricted` 且不带任何网络放宽。
+3. 域名审批等待 300 秒，超时代理返回 HTTP 403；守护进程重启时挂起的域名审批作废。
+4. 生产发行包检测到 `ARBOR_ALLOW_UNAUTHENTICATED_LOOPBACK` 时拒绝启动。
+5. `Enabled` 模式下 seccomp 拦截抽象 `AF_UNIX` 套接字（防止经共享网络命名空间触达宿主抽象套接字服务）。
+6. 受保护路径包含 `git rev-parse --git-path hooks` 解析出的钩子目录（覆盖 `core.hooksPath`，如 `.husky/`）以及 `.git/info/`、`.git/modules/*/{hooks,config}`、`config.worktree`。
+7. `browser@1` 按 `shell:exec` + `NonIdempotent` 归类（`Plan` 禁用），而非现有代码的 `net:read` / `Idempotent`。
+8. 预置域名名单的初始内容（`domains/03` §3.3）。
+9. 定时任务提交的消息带 `senderKind: "Schedule"`；定时任务定义随存时区，默认宿主本地时区。
+10. v4.0 新增的持久状态（网络授权、记住的域名与工具、审批种类、扩展信任与指纹、后台活动记录）迁入下一个 Schema 版本。
+11. 仓库内的 Skills 属于指令文本，始终加载（D17 "文本始终加载"的直接推论）。
+12. 扩展同名优先级的完整顺序：仓库插件 < 仓库配置 < 用户插件 < 用户配置。
+13. 插件清单中的 `agents` 字段不生效（Agent 是运行时角色而非持久实体）。
+14. 宿主进程的 `ARBOR_*` 环境变量不进入沙箱；命令型钩子的事件变量 `ARBOR_HOOK_EVENT`、`ARBOR_WORKSPACE_ID`、`ARBOR_TOOL_NAME` 是显式例外。
+15. 内容指纹的计算范围：`.arbor/plugins/**`、`.arbor/hooks.json`、`.arbor/mcp.json`。
+
+---
+
+## 6. 事实更正
+
+整理初期的审阅曾认为"未配置认证器时所有请求都被视为 `user:local`"。核对代码后确认这不正确：`apps/single-workspace/src/main.ts` 在未配置 `ARBOR_SERVER_PASSWORD` / `ARBOR_AUTH_TOKENS` 且未设置 `ARBOR_ALLOW_UNAUTHENTICATED_LOOPBACK=1` 时，默认每次启动签发临时 `daemon.token`。D4 的"控制面需要每次启动随机签发的凭据"**在代码中已经成立**；v4.0 在此基础上新增的只有：凭据与守护进程 `ARBOR_*` 变量永不进入沙箱（需测试证明）、生产包拒绝无认证开关（§5.4）。
+
+---
+
+## 7. 整理中发现的未记录漂移
+
+1. `Restricted` 网络模式与 V2 代理进入了设计链，但没有决策记录；默认基线一直沿用 2026-11-29 的 `Enabled`，未重新审视（本记录 D4 处理）。
+2. `v3.2.0` 发布的扩展系统没有设计与决策记录（本记录 D3、D6、D12、D15–D17 处理）。
+3. `CURRENT_STATE.md` 记载的 GitHub 未关闭 issue 数（11）与实际（2026-12-20 查看为 55，其中 P0 12 个）不符（已在 `CURRENT_STATE.md` 更正）。
+4. 外发目的地的地址校验各处不一致（模型服务、通知 Webhook、Webhook 钩子、远程 MCP 各用一套规则）（本记录 D21 处理）。
+
+---
+
+## 8. Semantic-CPU 机制提炼（D20）
+
+| 处理 | 内容 |
+|---|---|
+| **保留（改用平实名称）** | 规划与执行分离（规划者 / 执行者）；只读并行调研；无工具提炼；大输出外置 + 句柄 + 确定性算子；只追加上下文 + 文件版本失效标记；失败步骤回滚；边界复位；事件收件箱；会话代次；离线记忆整理 |
+| **合并** | IRQ 队列与 Inbox → "事件收件箱"；命令、域名、MCP 工具、范围、拆分五类审批 → 统一审批模型；离线记忆整理、定时任务、通知投递、周期备份 → "后台活动" |
+| **下沉到 03 / 领域契约** | 全部数值；四段前缀布局；句柄绑定语法；引用钉住；预览器种类 |
+| **改名** | 文档术语按 `00-naming-conventions.md` §3 对照表；代码标识符（`semantic-cpu`、`cpu_*`、`frontier_epoch` 等）不变，建议的新标识符只用于新代码 |
+
+---
+
+## 9. 设计领先于代码的差距
+
+v4.0 设计中尚未实现或与代码不一致的部分，逐项列在 `docs/CURRENT_STATE.md` 的"v4.0 设计差距"一节，并按 03 §9 的 `V4-S1`–`V4-S4` 路线图落地。差距存在期间，`CURRENT_STATE.md` 是"代码现在做什么"的事实来源，设计链是"代码应当做什么"的规范来源。
+
+---
+
+## 10. 一致性审查
+
+- [x] 00–03 的 Version / Status 头与 "Depends on" 行指向 v4.0 标题。
+- [x] 01 场景—目标覆盖矩阵覆盖 G1–G9。
+- [x] 02 §8 不变量 1–14 与领域契约无冲突；退役名称只出现在退役清单中。
+- [x] 00–02 中无具体数值（只在 03 §10 与领域契约中）。
+- [x] 领域契约 01–09 的 Version 均为 4.0，Owner 指向 03 对应章节。
+- [x] `scripts/governance/check-design-chain.mjs` 与其测试指向 v4 清单与新标题；`inventory-lib.mjs` 与其测试不再引用已删除文档。
+- [x] 仓库内相对链接无失效（指向已删除文档的链接已改为纯文本或新位置）。
+- [x] `docs/CURRENT_FOCUS.md` 的优先级未改动，只把术语换成平实名称（维护者认为该文件用处不大，未扩展其内容）。
