@@ -2,7 +2,7 @@
   "status": "ACCEPTED_AND_APPLIED",
   "version": "4.0",
   "decisionRecord": "docs/decisions/2026-12-20-arbor-v4-0-docs-reorganization-network-and-extensions.md",
-  "decisionSha256": "492fef5ede72cb7091a3fa35add1c0e1ae691e5349bb32a293ca244cf9b447eb",
+  "decisionSha256": "564efd4f3961d518a13ea8056394e0017f00942041e4c5d5231a32202594cf2c",
   "files": [
     {
       "path": "docs/design/00-problem-goals.md",
@@ -18,7 +18,7 @@
     },
     {
       "path": "docs/design/03-detailed-implementation-design.md",
-      "sha256": "180d5b68fae24edbc93833d304839bdcac50b0602e27faff36d62f7aab6afe8d"
+      "sha256": "0f9aaef4f452a5d09b5b3dc5b76d65410de32fe4368580206c12e18e5bc7a9f3"
     },
     {
       "path": "docs/design/implementation/00-naming-conventions.md",

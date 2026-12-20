@@ -1,8 +1,9 @@
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { checkCommandContract } from "./check-command-contract.mjs";
+import { checkDesignTraceability } from "./check-design-traceability.mjs";
 
 export const designPaths = [
   "docs/design/00-problem-goals.md",
@@ -210,6 +211,9 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const readText = (path) => readFileSync(join(root, path), "utf8");
   const result = checkDesignChain(readText);
   const commandContract = checkCommandContract(readText);
+  const traceability = checkDesignTraceability(readText, (path) =>
+    existsSync(join(root, path)),
+  );
   const manifestErrors = [
     ...checkBaselineManifest(readBytes, activeBaselineManifestPath),
   ];
@@ -239,7 +243,12 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     );
   }
   const output = {
-    errors: [...result.errors, ...manifestErrors, ...commandContract.errors],
+    errors: [
+      ...result.errors,
+      ...manifestErrors,
+      ...commandContract.errors,
+      ...traceability.errors,
+    ],
     versions: result.versions,
     verifiedBaseline: activeBaselineManifestPath,
     verifiedManifests: activeManifestSpecs.map((spec) => spec.manifestPath),
@@ -248,6 +257,11 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
       documentedActiveCount: commandContract.documentedActiveCount,
       documentedRetiredCount: commandContract.documentedRetiredCount,
       missingFromDesign: commandContract.missingFromDesign,
+    },
+    traceability: {
+      invariantCount: traceability.invariantCount,
+      scenarioCount: traceability.scenarioCount,
+      verifiedTestPaths: traceability.verifiedTestPaths,
     },
   };
   console.log(JSON.stringify(output, null, 2));
