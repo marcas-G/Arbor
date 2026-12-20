@@ -23,7 +23,7 @@ Arbor separates network traffic by who starts it, so credentials never cross bou
 | Mode | What the sandbox can reach |
 |---|---|
 | **`Disabled`** | Nothing outside the sandbox. Loopback inside the same sandbox still works. |
-| **`Restricted`** | Public internet only, through Arbor's proxy. Host loopback, private ranges (RFC1918, CGNAT, IPv6 ULA), link-local and cloud metadata addresses are blocked; DNS answers are re-checked on every connection. Loopback and Unix sockets inside the same sandbox still work. |
+| **`Restricted`** | Public HTTPS (`:443`) to explicitly allowlisted `destinations` only, through Arbor's proxy (non-allowlisted hosts and plaintext HTTP `:80` are blocked). Host loopback, private ranges (RFC1918, CGNAT, IPv6 ULA), link-local and cloud metadata addresses are blocked; DNS answers are re-checked on every connection. Loopback and Unix sockets inside the same sandbox still work. |
 | **`Enabled`** | The host network directly: host services and your LAN are reachable. When a host SSH agent is available it is forwarded, and `~/.ssh/known_hosts` is mounted read-only. Private keys are never mounted. |
 
 **Default today (`v3.2.0`):** new workspaces start in `Enabled`.
@@ -31,7 +31,7 @@ Arbor separates network traffic by who starts it, so credentials never cross bou
 **Planned in v4.0:**
 
 - New workspaces start in `Restricted`.
-- `Restricted` uses a domain list. Common package registries and code hosts (npm, PyPI, crates.io, Go modules, Maven/Gradle, RubyGems, Packagist, NuGet, GitHub, GitLab, Bitbucket) work out of the box.
+- `Restricted` uses an HTTPS-only (`:443`, plaintext HTTP `:80` blocked) domain list. Common package registries and code hosts (npm, PyPI, crates.io, Go modules, Maven/Gradle, RubyGems, Packagist, NuGet, GitHub, GitLab, Bitbucket) work out of the box.
   - In `Ask` mode, a new domain pauses the command and shows an approval card; you can allow it once or remember it for the workspace. Unanswered requests fail after a timeout.
   - In `Plan` mode, new domains need approval too.
   - In `Bypass` mode, any public domain is allowed.

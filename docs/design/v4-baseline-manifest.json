@@ -2,7 +2,7 @@
   "status": "ACCEPTED_AND_APPLIED",
   "version": "4.0",
   "decisionRecord": "docs/decisions/2026-12-20-arbor-v4-0-docs-reorganization-network-and-extensions.md",
-  "decisionSha256": "8458f4437da45a3f8eeee92ea24f150b36138dca3e80cca3c832ddd2887dd740",
+  "decisionSha256": "492fef5ede72cb7091a3fa35add1c0e1ae691e5349bb32a293ca244cf9b447eb",
   "files": [
     {
       "path": "docs/design/00-problem-goals.md",
@@ -18,7 +18,7 @@
     },
     {
       "path": "docs/design/03-detailed-implementation-design.md",
-      "sha256": "b432ae024348344b81c5fdad5bf7d2412bd889d1f317e25d8ae756547146f92a"
+      "sha256": "180d5b68fae24edbc93833d304839bdcac50b0602e27faff36d62f7aab6afe8d"
     },
     {
       "path": "docs/design/implementation/00-naming-conventions.md",
@@ -38,7 +38,7 @@
     },
     {
       "path": "docs/design/implementation/domains/03-permissions-sandbox-network.md",
-      "sha256": "a513c3e280ce7fc9cd338ccc787ee69c313a0ece43dc3055b6fff89cb1728d8c"
+      "sha256": "e156b0c0aa4b4c4274d2ed326f251b0c5bf2b3a2501c316ca688e27b8567a22b"
     },
     {
       "path": "docs/design/implementation/domains/04-conversation-context-runtime.md",

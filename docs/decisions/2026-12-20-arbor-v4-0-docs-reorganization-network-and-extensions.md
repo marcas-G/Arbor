@@ -203,3 +203,25 @@ v4.0 设计中尚未实现或与代码不一致的部分，逐项列在 `docs/CU
 - [x] `03 §3` 明确给出了 `AuthorizeWorkspaceSandbox`、`RevokeWorkspaceSandboxAuthorization`、`ResolveApproval`、`AddWorkspacePermissionRule`、`RevokeWorkspacePermissionRule` 以及退役命令 `ResolveExecutableApproval`、`ResolveControlApproval`、`GrantPermission`、`RevokePermission`、`DecideSandboxPolicy` 的去留结论。
 - [x] `02` 保持零具体数值（`1 / 8 / 24` 小时等数值仅出现于 `03`、领域契约与本附录）。
 - [x] `v4-baseline-manifest.json` 已重算并经 `check-design-chain.mjs` 全量验证通过。
+
+---
+
+## 附录 B — `Restricted` 代理仅放行 HTTPS `:443` 与对外接口对账补齐（2026-12-20，Issue #412，R5）
+
+- **授权**：维护者在 PR #415 审阅与 Issue [#412](https://github.com/marcas-G/Arbor/issues/412) 启动前明确裁决 **R5**，并要求随 #412 全量对外接口对账一并收口用户指南、设计契约与基线清单。
+- **代码核实基线**：`origin/master@cff4b9e0`。
+
+### B.1 裁决与收口清单
+
+| # | 主题 | 裁决与落地要求 |
+|---|---|---|
+| **R5** | `Restricted` 出站代理协议边界 | **名单内域名仅放行客户端端到端 TLS 的 HTTPS `:443` CONNECT，拒绝明文 HTTP `:80`**。与现有代码 `apps/single-workspace/src/transport/network-egress.ts`（`authorizeEgressHttpV2` 在 `Restricted` 下直接拒绝明文 HTTP `:80`）完全一致，并消除明文降级与中间人篡改面。同步修正 `03 §5.3`、`domains/03 §3.1–§3.2` 以及用户文档 `docs/guides/NETWORK_REQUIREMENTS.md §2` 与 `docs/guides/TROUBLESHOOTING.md §4`。 |
+| **#412 命令覆盖** | `command-payloads.ts` 全量纳入 `03 §3` | 将 `packages/api-contracts/src/command-payloads.ts` 中既有但原 `03 §3` 漏列的 6 个活跃命令（`RenameProject`、`CloseProject`、`RecordDecision`、`CancelWork`、`CancelConversationResponse`、`RetryVerification`）补入 `03 §3` 命令表，并新增 CI 门禁 `scripts/governance/check-command-contract.mjs` 防止今后漂移。注：`RecordDecision` 现承接 `FormationProposal` 的 `Approve \| Reject \| Modify`，`V4-S4` 收敛时须由维护者确认是因 `Modify` 保留还是并入 `ResolveApproval(Formation)`。 |
+| **#412 路线图对账** | `03 §9` 与 `CURRENT_STATE.md §4` 双向对齐 | 同步补齐 `03 §9` 摘要与已冻结 `domains/*` / `CURRENT_STATE.md §4` 的一一对应关系（明确 `ResolveApproval` 与 `workspace_permission_rules` 迁移在 `V4-S1` 落表与域名审批、在 `V4-S4` 完成旧命令退役与前端切换；补回 `V4-S3` 已有领域契约条目的摘要：`browser` 重分类、定时任务时区与预算约束、插件 `agents` 提示、全部仓库扩展不可覆盖用户级、扩展执行可追溯审计；修正 `V4-S4` 退役路径为 `/host-workspace/{arena,evals}`）。不引入任何新产品语义。 |
+
+### B.2 附录 B 一致性审查
+
+- [x] `03 §5.3`、`domains/03 §3.1–§3.2`、`docs/guides/NETWORK_REQUIREMENTS.md §2` 与 `docs/guides/TROUBLESHOOTING.md §4` 均已统一为 `Restricted` 仅放行 HTTPS `:443`、拒绝明文 HTTP `:80`。
+- [x] `packages/api-contracts/src/command-payloads.ts` 中全部 23 个外部命令均在 `03 §3` 明确列出，并由 `scripts/governance/check-command-contract.mjs` 接入 CI 守门。
+- [x] `03 §9` 与 `docs/CURRENT_STATE.md §4` 建立按 `V4-S1`–`V4-S4` 切片的双向映射；完整对外接口对账与 ≥25% 源码抽查记录于 `docs/reports/v4-interface-reconciliation.md`。
+- [x] `v4-baseline-manifest.json` 已重算并经 `check-design-chain.mjs` 验证通过。
