@@ -108,15 +108,15 @@ export const runExhaustiveResumeAndTamperQualification = async (previewCache: {
       });
     }
     await runPreparedUpgrade(resumeArgs);
-    expect(readUserVersion(args.database)).toBe(61);
+    expect(readUserVersion(args.database)).toBe(62);
     const beforeNoOpDigest = logicalSqliteDigest(args.database);
-    let version61ReopenedNoOp = false;
+    let version62ReopenedNoOp = false;
     await runPreparedUpgrade(resumeArgs, {
       afterLatestVersionNoOpVerification: () => {
-        version61ReopenedNoOp = true;
+        version62ReopenedNoOp = true;
       },
     });
-    expect(version61ReopenedNoOp).toBe(true);
+    expect(version62ReopenedNoOp).toBe(true);
     expect(logicalSqliteDigest(args.database)).toBe(beforeNoOpDigest);
     const completeHeadLength = readSchemaUpgradeManifest(args.copyManifest)
       .records.length;
@@ -127,7 +127,7 @@ export const runExhaustiveResumeAndTamperQualification = async (previewCache: {
     ) => {
       const targetDigest = logicalSqliteDigest(args.database);
       await expect(runPreparedUpgrade(altered, hooks)).rejects.toThrow(message);
-      expect(readUserVersion(args.database)).toBe(61);
+      expect(readUserVersion(args.database)).toBe(62);
       expect(logicalSqliteDigest(args.database)).toBe(targetDigest);
       expect(readSchemaUpgradeManifest(args.copyManifest).records).toHaveLength(
         completeHeadLength,
@@ -275,16 +275,16 @@ export const runCompetingCliResumeRaceQualification =
       await expect(
         runSchemaUpgrade(args, {
           beforeDatabaseTransaction: (version) => {
-            if (version === 61) throw new Error("stop before schema 61 commit");
+            if (version === 62) throw new Error("stop before schema 62 commit");
           },
         }),
-      ).rejects.toThrow("stop before schema 61 commit");
+      ).rejects.toThrow("stop before schema 62 commit");
       const complete = readSchemaUpgradeManifest(args.copyManifest);
       const preparedIndex = complete.records.findIndex(
-        ({ record }) => record.kind === "Prepared" && record.step === "0061",
+        ({ record }) => record.kind === "Prepared" && record.step === "0062",
       );
       if (preparedIndex < 0)
-        throw new Error("schema 61 Prepared boundary was not recorded");
+        throw new Error("schema 62 Prepared boundary was not recorded");
       const lines = readFileSync(args.copyManifest, "utf8")
         .trimEnd()
         .split("\n");
@@ -297,7 +297,7 @@ export const runCompetingCliResumeRaceQualification =
       );
       expect(
         readSchemaUpgradeManifest(args.copyManifest).records.filter(
-          ({ record }) => record.kind === "Committed" && record.step === "0061",
+          ({ record }) => record.kind === "Committed" && record.step === "0062",
         ),
       ).toHaveLength(1);
 
@@ -311,11 +311,11 @@ export const runCompetingCliResumeRaceQualification =
         concurrent.map(({ code }) => code),
         JSON.stringify(concurrent.map(({ output }) => output)),
       ).toEqual([0, 0]);
-      expect(readUserVersion(args.database)).toBe(61);
+      expect(readUserVersion(args.database)).toBe(62);
       const completed = readSchemaUpgradeManifest(args.copyManifest);
       expect(
         completed.records.filter(
-          ({ record }) => record.kind === "Committed" && record.step === "0061",
+          ({ record }) => record.kind === "Committed" && record.step === "0062",
         ),
       ).toHaveLength(1);
       expect(completed.records.length).toBe(before + 1);
@@ -383,7 +383,7 @@ export const runSchema51BackfillQualification = async (
       { ...args, mode: "resume-copy" },
       {
         afterLatestVersionNoOpVerification: (evidence) => {
-          reopened = evidence.userVersion === 61 && evidence.reopenedReadOnly;
+          reopened = evidence.userVersion === 62 && evidence.reopenedReadOnly;
         },
       },
     );
@@ -392,7 +392,7 @@ export const runSchema51BackfillQualification = async (
     expect(logicalSqliteDigest(sourceFixture.databaseFilename)).toBe(
       sourceDigest,
     );
-    expect(readUserVersion(args.database)).toBe(61);
+    expect(readUserVersion(args.database)).toBe(62);
     withReadOnlyTarget(args.database, (target) => {
       const backfill = target
         .prepare(
@@ -421,34 +421,34 @@ export const runSchema51BackfillQualification = async (
     });
     const targetDigest = logicalSqliteDigest(args.database);
     await runSchemaUpgrade({ ...args, mode: "resume-copy" });
-    expect(readUserVersion(args.database)).toBe(61);
+    expect(readUserVersion(args.database)).toBe(62);
     expect(logicalSqliteDigest(args.database)).toBe(targetDigest);
-    const schema61Source = await createSchema58Source();
+    const schema62Source = await createSchema58Source();
     try {
-      const schema61Args = {
-        ...schema48CopyArgs(directory, schema61Source.databaseFilename),
-        database: join(directory, "schema61-source-copy.sqlite"),
-        p39ReportDatabase: join(directory, "schema61-source-report.sqlite"),
-        copyManifest: join(directory, "schema61-source-manifest.jsonl"),
+      const schema62Args = {
+        ...schema48CopyArgs(directory, schema62Source.databaseFilename),
+        database: join(directory, "schema62-source-copy.sqlite"),
+        p39ReportDatabase: join(directory, "schema62-source-report.sqlite"),
+        copyManifest: join(directory, "schema62-source-manifest.jsonl"),
       };
-      expect(readUserVersion(schema61Source.databaseFilename)).toBe(61);
-      const source61Digest = logicalSqliteDigest(
-        schema61Source.databaseFilename,
+      expect(readUserVersion(schema62Source.databaseFilename)).toBe(62);
+      const source62Digest = logicalSqliteDigest(
+        schema62Source.databaseFilename,
       );
-      await runSchemaUpgrade(schema61Args);
-      expect(readUserVersion(schema61Args.database)).toBe(61);
-      expect(logicalSqliteDigest(schema61Args.database)).toBe(source61Digest);
+      await runSchemaUpgrade(schema62Args);
+      expect(readUserVersion(schema62Args.database)).toBe(62);
+      expect(logicalSqliteDigest(schema62Args.database)).toBe(source62Digest);
       expect(
-        readSchemaUpgradeManifest(schema61Args.copyManifest).header
+        readSchemaUpgradeManifest(schema62Args.copyManifest).header
           .sourceUserVersion,
-      ).toBe(61);
+      ).toBe(62);
       expect(
-        readSchemaUpgradeManifest(schema61Args.copyManifest).records.some(
+        readSchemaUpgradeManifest(schema62Args.copyManifest).records.some(
           ({ record }) => record.kind === "Prepared",
         ),
       ).toBe(false);
     } finally {
-      schema61Source.cleanup();
+      schema62Source.cleanup();
     }
   } finally {
     sourceFixture.cleanup();
@@ -495,15 +495,15 @@ export const runSchema57InterruptedResumeQualification = async (
       expect(interrupted.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
     });
     await runSchemaUpgrade({ ...args, mode: "resume-copy" });
-    expect(readUserVersion(args.database)).toBe(61);
+    expect(readUserVersion(args.database)).toBe(62);
     expect(sqliteSchemaSignature(args.database)).toBe(
-      "305c4041c88c0253e93301cb4ab7eae759f65ffff962a9c1144405946b1e6f3b",
+      "df687caff2e892ba7471949838bb70c5609cabb05fd7f7a566f1033d1c386953",
     );
     expect(lastManifestRecord(args)).toMatchObject({
       kind: "Committed",
-      step: "0061",
-      fromVersion: 60,
-      toVersion: 61,
+      step: "0062",
+      fromVersion: 61,
+      toVersion: 62,
     });
     const targetDigest = logicalSqliteDigest(args.database);
     await runSchemaUpgrade({ ...args, mode: "resume-copy" });

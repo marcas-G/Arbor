@@ -58,6 +58,14 @@ const SAMPLE_PAYLOADS: {
     expectedProposalRevision: 1,
     outcome: { _tag: "Approve" },
   },
+  ResolveApproval: {
+    approvalId: "dap_1",
+    expectedRevision: 0,
+    decision: "ApproveAndRemember",
+    reason: null,
+    rememberPatternMode: "Exact",
+    rememberExpiresAt: ISO_FUTURE,
+  },
   ResolveControlApproval: {
     approvalId: "apr_1",
     expectedRevision: 1,

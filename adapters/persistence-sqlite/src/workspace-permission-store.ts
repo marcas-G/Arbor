@@ -1,11 +1,16 @@
 import {
   isWorkspacePermissionMode,
+  isWorkspacePermissionRuleKind,
+  isWorkspacePermissionRuleMatchMode,
+  type NormalizedWorkspacePermissionRule,
+  normalizeWorkspacePermissionRule,
   type Principal,
   type ProjectId,
   type WorkspaceId,
   type WorkspacePermissionMode,
   type WorkspacePermissionModeRecord,
-  type WorkspacePermissionRule,
+  type WorkspacePermissionRuleKind,
+  type WorkspacePermissionRuleMatchMode,
 } from "@arbor/domain";
 import {
   TransactionScope,
@@ -34,13 +39,21 @@ interface RuleRow {
   readonly rule_id: string;
   readonly workspace_id: string;
   readonly project_id: string;
+  readonly rule_kind: string;
+  readonly match_mode: string;
+  readonly target_pattern: string;
   readonly tool_name: string;
   readonly command_pattern: string | null;
+  readonly expires_at: string | null;
   readonly created_at: string;
   readonly created_by: string;
   readonly revoked_at: string | null;
   readonly revoked_by: string | null;
 }
+
+const RULE_SELECT_COLUMNS = `rule_id, workspace_id, project_id, rule_kind,
+  match_mode, target_pattern, tool_name, command_pattern, expires_at,
+  created_at, created_by, revoked_at, revoked_by`;
 
 const decodeModeRow = (
   row: ModeRow,
@@ -70,17 +83,36 @@ const decodeModeRow = (
   });
 };
 
-const decodeRuleRow = (row: RuleRow): WorkspacePermissionRule => ({
-  ruleId: row.rule_id,
-  workspaceId: row.workspace_id as WorkspaceId,
-  projectId: row.project_id as ProjectId,
-  toolName: row.tool_name,
-  commandPattern: row.command_pattern,
-  createdAt: row.created_at,
-  createdBy: row.created_by as Principal,
-  revokedAt: row.revoked_at,
-  revokedBy: row.revoked_by as Principal | null,
-});
+const decodeRuleRow = (row: RuleRow): NormalizedWorkspacePermissionRule => {
+  const ruleKind: WorkspacePermissionRuleKind = isWorkspacePermissionRuleKind(
+    row.rule_kind,
+  )
+    ? row.rule_kind
+    : row.tool_name === "shell" && row.command_pattern !== null
+      ? "Command"
+      : row.tool_name === "network:domain"
+        ? "Domain"
+        : "Tool";
+  const matchMode: WorkspacePermissionRuleMatchMode =
+    isWorkspacePermissionRuleMatchMode(row.match_mode)
+      ? row.match_mode
+      : "Exact";
+  return {
+    ruleId: row.rule_id,
+    workspaceId: row.workspace_id as WorkspaceId,
+    projectId: row.project_id as ProjectId,
+    ruleKind,
+    matchMode,
+    targetPattern: row.target_pattern,
+    toolName: row.tool_name,
+    commandPattern: row.command_pattern,
+    expiresAt: row.expires_at,
+    createdAt: row.created_at,
+    createdBy: row.created_by as Principal,
+    revokedAt: row.revoked_at,
+    revokedBy: row.revoked_by as Principal | null,
+  };
+};
 
 export const WorkspacePermissionStoreLive = Layer.effect(
   WorkspacePermissionStore,
@@ -224,22 +256,28 @@ export const WorkspacePermissionStoreLive = Layer.effect(
         Effect.gen(function* () {
           yield* TransactionScope;
           const includeRevoked = options?.includeRevoked === true;
+          const includeExpired = options?.includeExpired === true;
+          const asOf = options?.asOf ?? new Date().toISOString();
+          const clauses = ["workspace_id = ?"];
+          const params: unknown[] = [workspaceId];
+          if (!includeRevoked) {
+            clauses.push("revoked_at IS NULL");
+          }
+          if (!includeExpired) {
+            clauses.push("(expires_at IS NULL OR expires_at > ?)");
+            params.push(asOf);
+          }
+          if (options?.ruleKind !== undefined) {
+            clauses.push("rule_kind = ?");
+            params.push(options.ruleKind);
+          }
           const rows = yield* sql
             .unsafe<RuleRow>(
-              includeRevoked
-                ? `SELECT rule_id, workspace_id, project_id, tool_name,
-                          command_pattern, created_at, created_by, revoked_at,
-                          revoked_by
-                     FROM workspace_permission_rules
-                    WHERE workspace_id = ?
-                    ORDER BY created_at, rule_id`
-                : `SELECT rule_id, workspace_id, project_id, tool_name,
-                          command_pattern, created_at, created_by, revoked_at,
-                          revoked_by
-                     FROM workspace_permission_rules
-                    WHERE workspace_id = ? AND revoked_at IS NULL
-                    ORDER BY created_at, rule_id`,
-              [workspaceId],
+              `SELECT ${RULE_SELECT_COLUMNS}
+                 FROM workspace_permission_rules
+                WHERE ${clauses.join(" AND ")}
+                ORDER BY created_at, rule_id`,
+              params,
             )
             .pipe(
               Effect.mapError(
@@ -254,9 +292,7 @@ export const WorkspacePermissionStoreLive = Layer.effect(
           yield* TransactionScope;
           const rows = yield* sql
             .unsafe<RuleRow>(
-              `SELECT rule_id, workspace_id, project_id, tool_name,
-                      command_pattern, created_at, created_by, revoked_at,
-                      revoked_by
+              `SELECT ${RULE_SELECT_COLUMNS}
                  FROM workspace_permission_rules
                 WHERE rule_id = ?`,
               [ruleId],
@@ -272,25 +308,23 @@ export const WorkspacePermissionStoreLive = Layer.effect(
             : Option.some(decodeRuleRow(row));
         }),
 
-      putRule: (rule) =>
+      putRule: (rawRule) =>
         Effect.gen(function* () {
           yield* TransactionScope;
+          const rule = normalizeWorkspacePermissionRule(rawRule);
           const existing = yield* sql
             .unsafe<RuleRow>(
-              `SELECT rule_id, workspace_id, project_id, tool_name,
-                      command_pattern, created_at, created_by, revoked_at,
-                      revoked_by
+              `SELECT ${RULE_SELECT_COLUMNS}
                  FROM workspace_permission_rules
-                WHERE workspace_id = ? AND tool_name = ?
-                  AND ((command_pattern IS NULL AND ? IS NULL)
-                    OR command_pattern = ?)
+                WHERE workspace_id = ? AND rule_kind = ?
+                  AND match_mode = ? AND target_pattern = ?
                   AND revoked_at IS NULL
                 LIMIT 1`,
               [
                 rule.workspaceId,
-                rule.toolName,
-                rule.commandPattern,
-                rule.commandPattern,
+                rule.ruleKind,
+                rule.matchMode,
+                rule.targetPattern,
               ],
             )
             .pipe(
@@ -299,20 +333,47 @@ export const WorkspacePermissionStoreLive = Layer.effect(
               ),
             );
           if (existing[0] !== undefined) {
-            return decodeRuleRow(existing[0]);
+            const current = decodeRuleRow(existing[0]);
+            const shouldWidenExpiry =
+              current.expiresAt !== null &&
+              (rule.expiresAt === null || rule.expiresAt > current.expiresAt);
+            if (!shouldWidenExpiry) {
+              return current;
+            }
+            yield* sql
+              .unsafe(
+                `UPDATE workspace_permission_rules
+                    SET expires_at = ?
+                  WHERE rule_id = ?`,
+                [rule.expiresAt, current.ruleId],
+              )
+              .pipe(
+                Effect.mapError(
+                  repositoryFailure(
+                    "WorkspacePermissionStore",
+                    "put-rule-refresh-expiry",
+                  ),
+                ),
+              );
+            return { ...current, expiresAt: rule.expiresAt };
           }
           yield* sql
             .unsafe(
               `INSERT INTO workspace_permission_rules (
-                 rule_id, workspace_id, project_id, tool_name, command_pattern,
+                 rule_id, workspace_id, project_id, rule_kind, match_mode,
+                 target_pattern, tool_name, command_pattern, expires_at,
                  created_at, created_by, revoked_at, revoked_by
-               ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+               ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
               [
                 rule.ruleId,
                 rule.workspaceId,
                 rule.projectId,
+                rule.ruleKind,
+                rule.matchMode,
+                rule.targetPattern,
                 rule.toolName,
                 rule.commandPattern,
+                rule.expiresAt,
                 rule.createdAt,
                 rule.createdBy,
                 rule.revokedAt,
@@ -335,9 +396,7 @@ export const WorkspacePermissionStoreLive = Layer.effect(
           yield* TransactionScope;
           const existing = yield* sql
             .unsafe<RuleRow>(
-              `SELECT rule_id, workspace_id, project_id, tool_name,
-                      command_pattern, created_at, created_by, revoked_at,
-                      revoked_by
+              `SELECT ${RULE_SELECT_COLUMNS}
                  FROM workspace_permission_rules
                 WHERE rule_id = ? AND workspace_id = ?`,
               [ruleId, workspaceId],
@@ -375,6 +434,28 @@ export const WorkspacePermissionStoreLive = Layer.effect(
             revokedAt,
             revokedBy,
           });
+        }),
+
+      revokeRulesByKind: ({ workspaceId, ruleKind, revokedAt, revokedBy }) =>
+        Effect.gen(function* () {
+          yield* TransactionScope;
+          const revoked = yield* sql
+            .unsafe<{ readonly rule_id: string }>(
+              `UPDATE workspace_permission_rules
+                  SET revoked_at = ?, revoked_by = ?
+                WHERE workspace_id = ? AND rule_kind = ? AND revoked_at IS NULL
+                RETURNING rule_id`,
+              [revokedAt, revokedBy, workspaceId, ruleKind],
+            )
+            .pipe(
+              Effect.mapError(
+                repositoryFailure(
+                  "WorkspacePermissionStore",
+                  "revoke-rules-by-kind",
+                ),
+              ),
+            );
+          return revoked.length;
         }),
     });
   }),

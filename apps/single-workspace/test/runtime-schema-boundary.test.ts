@@ -91,6 +91,7 @@ const upgradeSchema48FixtureToCurrent = (filename: string) =>
         PersistenceSqlite.V59_RELEASE_LINEAGE_AND_SEALING_MIGRATION,
         PersistenceSqlite.V60_SEMANTIC_CPU_AND_DREAMING_MIGRATION,
         PersistenceSqlite.V61_LONG_HORIZON_AUTONOMY_MIGRATION,
+        PersistenceSqlite.V62_UNIFIED_APPROVALS_AND_PERMISSION_RULES_MIGRATION,
       ],
       { allowOfflineOnly: true },
     ),
@@ -118,8 +119,8 @@ const readReadiness = (filename: string) => {
   );
 };
 
-describe("schema 61 runtime startup boundary", () => {
-  it.each([38, 48, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60])(
+describe("schema 62 runtime startup boundary", () => {
+  it.each([38, 48, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61])(
     "refuses schema %i during composition before exposing runtime services",
     async (version) => {
       const filename = databaseFile();
@@ -142,14 +143,14 @@ describe("schema 61 runtime startup boundary", () => {
       }
 
       expect(JSON.stringify(failure)).toContain(
-        `database user_version ${version} requires an offline upgrade to schema 61`,
+        `database user_version ${version} requires an offline upgrade to schema 62`,
       );
       expect(await readVersion(filename)).toBe(version);
     },
     60_000,
   );
 
-  it.each([38, 48, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60])(
+  it.each([38, 48, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61])(
     "refuses schema %i on the direct --once path before migration or Web bind",
     async (version) => {
       const filename = databaseFile();
@@ -179,7 +180,7 @@ describe("schema 61 runtime startup boundary", () => {
       }
 
       expect(JSON.stringify(failure)).toContain(
-        `database user_version ${version} requires an offline upgrade to schema 61`,
+        `database user_version ${version} requires an offline upgrade to schema 62`,
       );
       expect(webListening).toBe(false);
       expect(await readVersion(filename)).toBe(version);
@@ -187,7 +188,7 @@ describe("schema 61 runtime startup boundary", () => {
     60_000,
   );
 
-  it("admits schema61, composes mandatory Workspace policy services and keeps runtime migration a no-op", async () => {
+  it("admits schema62, composes mandatory Workspace policy services and keeps runtime migration a no-op", async () => {
     const fixture = await createSchema48TestDatabase();
     const filename = fixture.databaseFilename;
     try {
@@ -221,13 +222,13 @@ describe("schema 61 runtime startup boundary", () => {
       );
 
       expect(result).toBe(0);
-      expect(await readVersion(filename)).toBe(61);
+      expect(await readVersion(filename)).toBe(62);
     } finally {
       fixture.cleanup();
     }
   }, 120_000);
 
-  it("completes a real --once daemon startup and Web bind from the schema-61 fixture", async () => {
+  it("completes a real --once daemon startup and Web bind from the schema-62 fixture", async () => {
     const fixture = await createSchema48TestDatabase({
       prefix: ".schema-48-runtime-once-",
     });
@@ -258,7 +259,7 @@ describe("schema 61 runtime startup boundary", () => {
         ),
       );
       expect(listeningPort).toBeGreaterThan(0);
-      expect(await readVersion(fixture.databaseFilename)).toBe(61);
+      expect(await readVersion(fixture.databaseFilename)).toBe(62);
     } finally {
       fixture.cleanup();
     }
@@ -266,7 +267,7 @@ describe("schema 61 runtime startup boundary", () => {
 
   it("rejects schemas newer than the explicit runtime target", async () => {
     const filename = databaseFile();
-    await seedVersion(filename, 62);
+    await seedVersion(filename, 63);
 
     let failure: unknown;
     try {
@@ -285,12 +286,12 @@ describe("schema 61 runtime startup boundary", () => {
     }
 
     expect(JSON.stringify(failure)).toContain(
-      "database user_version 62 is newer than latest migration 61",
+      "database user_version 63 is newer than latest migration 62",
     );
-    expect(await readVersion(filename)).toBe(62);
+    expect(await readVersion(filename)).toBe(63);
   });
 
-  it("marks readiness only when user_version exactly matches schema 61", async () => {
+  it("marks readiness only when user_version exactly matches schema 62", async () => {
     const filename = databaseFile();
     await seedVersion(filename, 41);
     expect(await readReadiness(filename)).toEqual({
@@ -377,14 +378,20 @@ describe("schema 61 runtime startup boundary", () => {
     await seedVersion(filename, 61);
     expect(await readReadiness(filename)).toEqual({
       dbOpen: true,
+      migrationBaseline: false,
+      t1RecoveryComplete: false,
+    });
+    await seedVersion(filename, 62);
+    expect(await readReadiness(filename)).toEqual({
+      dbOpen: true,
       migrationBaseline: true,
       t1RecoveryComplete: false,
     });
   });
 
-  it("keeps maintenance outside the ordinary 40–61 schema suffix", () => {
-    expect(PersistenceSqlite.CURRENT_SCHEMA_VERSION).toBe(61);
-    expect(PersistenceSqlite.CURRENT_MIGRATION_BASELINE).toBe(61);
+  it("keeps maintenance outside the ordinary 40–62 schema suffix", () => {
+    expect(PersistenceSqlite.CURRENT_SCHEMA_VERSION).toBe(62);
+    expect(PersistenceSqlite.CURRENT_MIGRATION_BASELINE).toBe(62);
     expect(PersistenceSqlite.V38_MIGRATIONS.at(-1)?.id).toBe(38);
     expect(PersistenceSqlite.CURRENT_MIGRATIONS.map(({ id }) => id)).toEqual([
       ...PersistenceSqlite.V38_MIGRATIONS.map(({ id }) => id),
@@ -410,6 +417,7 @@ describe("schema 61 runtime startup boundary", () => {
       59,
       60,
       61,
+      62,
     ]);
     expect(
       PersistenceSqlite.CURRENT_MIGRATIONS.some(({ id }) => id === 39),

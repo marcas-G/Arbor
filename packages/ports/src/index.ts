@@ -1,3 +1,4 @@
+export * from "./action-approval.js";
 export * from "./agent-loop-step.js";
 export * from "./assign-work-target-binding.js";
 export * from "./attention-poll.js";

@@ -57,6 +57,7 @@ const externalOriginPolicies: Readonly<
   ProduceDeliverable: "reject external; producer Agent",
   SatisfyDependency: "reject external; dependency coordinator",
   RecordDecision: "external human governance",
+  ResolveApproval: "external human approval",
   ResolveControlApproval: "external human approval",
   ResolveExecutableApproval: "external human approval",
   SteerWork: "external human",
@@ -110,6 +111,7 @@ export const makeCommandInputContractRegistry = (
   const knownTypes = new Set<string>(COMMAND_TYPES);
   const requiredTypes = COMMAND_TYPES.filter(
     (commandType) =>
+      commandType !== "ResolveApproval" &&
       commandType !== "ResolveControlApproval" &&
       commandType !== "ResolveExecutableApproval" &&
       commandType !== "AuthorizeWorkspaceSandbox" &&

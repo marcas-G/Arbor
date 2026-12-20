@@ -120,17 +120,48 @@ export const ControlApprovalStoreLive: Layer.Layer<
       );
       return Number(rows[0]?.n ?? 0) === 1;
     });
+    const hasApprovalKindColumn = Effect.gen(function* () {
+      const rows = yield* run(
+        sql.unsafe<{ readonly n: number }>(
+          "SELECT COUNT(*) AS n FROM pragma_table_info('action_approvals') WHERE name = 'approval_kind'",
+        ),
+      );
+      return Number(rows[0]?.n ?? 0) === 1;
+    });
+    const inferControlApprovalKind = (stableActionId: string): string =>
+      stableActionId === "core.control.propose-workspace" ||
+      stableActionId.includes("formation")
+        ? "Formation"
+        : stableActionId === "core.control.accept-result" ||
+            stableActionId === "core.control.merge-child" ||
+            stableActionId === "core.control.review-delivery" ||
+            stableActionId.includes("scope")
+          ? "Scope"
+          : "Tool";
     return ControlApprovalStore.of({
       putPending: (record) =>
         Effect.gen(function* () {
           yield* TransactionScope;
           if (yield* hasUnifiedLedger) {
-            yield* run(
-              sql.unsafe(
-                "INSERT INTO action_approvals (approval_id, route_kind, project_id, workspace_id, execution_id, subject_ref, stable_action_id, action_version, side_effect_semantics, action_digest, arguments_json, target_ref, target_resource_space_ids_json, control_basis_digest, state, revision, requested_at, expires_at, decided_at, decided_by, decision_reason, consumed_at, consumed_by, binding_proven, source_state) VALUES (?,'Control',?,?,?,?,?,?,'InternalControl',?,?,?,'[]',?,?,?,?,?,?,?,?,?,NULL,1,NULL) ON CONFLICT(approval_id) DO NOTHING",
-                unifiedParams(record),
-              ),
-            );
+            if (yield* hasApprovalKindColumn) {
+              yield* run(
+                sql.unsafe(
+                  "INSERT INTO action_approvals (approval_id, route_kind, approval_kind, project_id, workspace_id, execution_id, subject_ref, stable_action_id, action_version, side_effect_semantics, action_digest, arguments_json, target_ref, target_resource_space_ids_json, control_basis_digest, state, revision, requested_at, expires_at, decided_at, decided_by, decision_reason, consumed_at, consumed_by, binding_proven, source_state) VALUES (?,'Control',?,?,?,?,?,?,?,'InternalControl',?,?,?,'[]',?,?,?,?,?,?,?,?,?,NULL,1,NULL) ON CONFLICT(approval_id) DO NOTHING",
+                  [
+                    record.approvalId,
+                    inferControlApprovalKind(record.stableActionId),
+                    ...unifiedParams(record).slice(1),
+                  ],
+                ),
+              );
+            } else {
+              yield* run(
+                sql.unsafe(
+                  "INSERT INTO action_approvals (approval_id, route_kind, project_id, workspace_id, execution_id, subject_ref, stable_action_id, action_version, side_effect_semantics, action_digest, arguments_json, target_ref, target_resource_space_ids_json, control_basis_digest, state, revision, requested_at, expires_at, decided_at, decided_by, decision_reason, consumed_at, consumed_by, binding_proven, source_state) VALUES (?,'Control',?,?,?,?,?,?,'InternalControl',?,?,?,'[]',?,?,?,?,?,?,?,?,?,NULL,1,NULL) ON CONFLICT(approval_id) DO NOTHING",
+                  unifiedParams(record),
+                ),
+              );
+            }
           } else {
             yield* run(
               sql.unsafe(

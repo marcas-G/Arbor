@@ -7,6 +7,7 @@ import type {
 } from "@arbor/domain";
 import type {
   AcceptanceRepositoryError,
+  ActionApprovalStoreError,
   AgentLoopStepStoreError,
   AssignWorkApprovalCommandEvidence,
   AssignWorkCommandEvidence,
@@ -204,6 +205,7 @@ export type CommandHandlerError =
   | ConversationAttemptStoreError
   | ConversationJobConflict
   | ConversationJobStoreError
+  | ActionApprovalStoreError
   | ControlApprovalStoreError
   | ToolInvocationStoreError
   | ToolObservationEvidenceStoreError

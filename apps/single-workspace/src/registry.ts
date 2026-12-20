@@ -50,6 +50,7 @@ import {
 import {
   AcceptanceRepository,
   type AcceptanceRepositoryService,
+  ActionApprovalStore,
   AgentLoopStepStore,
   AssignWorkTargetBindingRepository,
   type AssignWorkTargetBindingRepositoryService,
@@ -191,6 +192,8 @@ export const makeSingleWorkspaceCommandHandlerRegistryLive = (
       const executableApprovalsService = yield* Effect.serviceOption(
         ExecutableApprovalStore,
       );
+      const actionApprovalsService =
+        yield* Effect.serviceOption(ActionApprovalStore);
       const executableApprovals = Option.getOrElse(
         executableApprovalsService,
         () => executableApprovalStoreUnavailable,
@@ -754,6 +757,12 @@ export const makeSingleWorkspaceCommandHandlerRegistryLive = (
           workspacePermissions,
           ...(Option.isSome(workspaceAuthorizations)
             ? { workspaceAuthorizations: workspaceAuthorizations.value }
+            : {}),
+          ...(Option.isSome(actionApprovalsService)
+            ? { actionApprovals: actionApprovalsService.value }
+            : {}),
+          ...(Option.isSome(toolDefinitions)
+            ? { toolDefinitions: toolDefinitions.value }
             : {}),
           outcomeUnknownDispositions,
           workWaits,

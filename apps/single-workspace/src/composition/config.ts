@@ -31,6 +31,7 @@ import type {
   WorkspaceResourceActivationQualificationProbe,
 } from "@arbor/persistence-sqlite";
 import {
+  type ActionApprovalStore,
   type AgentLoopStepStore,
   type Clock,
   type CommandStore,
@@ -383,6 +384,7 @@ export const resolveCompositionGovernance = (
     : { authenticatedHumans: [], directParentOf: [] });
 
 export type SingleWorkspaceServices =
+  | ActionApprovalStore
   | WorkspaceSandboxAuthorizationStore
   | WorkspaceSandboxPolicyBindingPort
   | CommandGateway

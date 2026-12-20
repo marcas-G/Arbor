@@ -443,6 +443,26 @@ export const ExecutableApprovalResolved = Schema.TaggedStruct(
     reasonCode: Schema.optional(Schema.String),
   },
 );
+export const ApprovalResolved = Schema.TaggedStruct("ApprovalResolved", {
+  approvalId: Schema.String,
+  approvalKind: Schema.Literals([
+    "Command",
+    "Domain",
+    "Tool",
+    "Scope",
+    "Formation",
+  ]),
+  workspaceId: Schema.String,
+  executionId: Schema.NullOr(Schema.String),
+  decision: Schema.Literals([
+    "ApproveOnce",
+    "ApproveAndRemember",
+    "RejectWithFeedback",
+  ]),
+  resolution: Schema.Literals(["Approved", "Rejected", "Expired", "Cancelled"]),
+  revision: Schema.Number,
+  targetDomain: Schema.NullOr(Schema.String),
+});
 export const WorkspacePermissionModeChanged = Schema.TaggedStruct(
   "WorkspacePermissionModeChanged",
   {
@@ -460,6 +480,10 @@ export const WorkspacePermissionRuleRecorded = Schema.TaggedStruct(
     workspaceId: Schema.String,
     toolName: Schema.String,
     commandPattern: Schema.NullOr(Schema.String),
+    ruleKind: Schema.optional(Schema.Literals(["Command", "Domain", "Tool"])),
+    matchMode: Schema.optional(Schema.Literals(["Exact", "Prefix"])),
+    targetPattern: Schema.optional(Schema.String),
+    expiresAt: Schema.optional(Schema.NullOr(Schema.String)),
   },
 );
 export const WorkspacePermissionRuleRevoked = Schema.TaggedStruct(
@@ -542,6 +566,7 @@ export const DomainEventPayload = Schema.Union([
   ControlApprovalResolved,
   ExecutableApprovalRequested,
   ExecutableApprovalResolved,
+  ApprovalResolved,
   WorkspacePermissionModeChanged,
   WorkspacePermissionRuleRecorded,
   WorkspacePermissionRuleRevoked,
@@ -610,6 +635,7 @@ export const EVENT_CATALOG = {
   ControlApprovalResolved,
   ExecutableApprovalRequested,
   ExecutableApprovalResolved,
+  ApprovalResolved,
   WorkspacePermissionModeChanged,
   WorkspacePermissionRuleRecorded,
   WorkspacePermissionRuleRevoked,

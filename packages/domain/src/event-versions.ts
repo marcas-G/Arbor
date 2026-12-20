@@ -63,6 +63,7 @@ const OTHER_EVENT_V1_NAMES = [
   "ControlApprovalResolved",
   "ExecutableApprovalRequested",
   "ExecutableApprovalResolved",
+  "ApprovalResolved",
   "WorkspacePermissionModeChanged",
   "WorkspacePermissionRuleRecorded",
   "WorkspacePermissionRuleRevoked",

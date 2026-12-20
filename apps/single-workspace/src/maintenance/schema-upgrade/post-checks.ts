@@ -13,7 +13,7 @@ import {
   sqliteSchemaSignature,
   verifyP39ReportEvidence,
 } from "../schema-upgrade-manifest.js";
-import { PINNED_SCHEMA61_SIGNATURE } from "../schema-upgrade-pins.js";
+import { PINNED_SCHEMA62_SIGNATURE } from "../schema-upgrade-pins.js";
 import { validateWorkContractRevisionState } from "./descriptors.js";
 import { manifestStepState } from "./manifest-state.js";
 import { assertSourceUnchanged } from "./paths-and-source.js";
@@ -23,7 +23,7 @@ type PrimarySqlClient = Parameters<
   Parameters<typeof runV39SqliteMaintenanceWithPermit>[1]
 >[0];
 
-export const verifyFinalSchema61Invariants = (
+export const verifyFinalSchema62Invariants = (
   primary: PrimarySqlClient,
   manifest: SchemaUpgradeManifest,
   targetPath: string,
@@ -35,16 +35,50 @@ export const verifyFinalSchema61Invariants = (
         "PRAGMA user_version",
       ))[0]?.user_version,
     );
-    if (finalVersion !== 61)
+    if (finalVersion !== 62)
       throw new SchemaUpgradeRefusal(
-        `schema upgrade ended at ${finalVersion}, expected 61`,
+        `schema upgrade ended at ${finalVersion}, expected 62`,
       );
     validateWorkContractRevisionState(targetPath);
     const violations = yield* primary.unsafe("PRAGMA foreign_key_check");
     if (violations.length > 0)
       throw new SchemaUpgradeRefusal(
-        "schema version 61 failed foreign_key_check",
+        "schema version 62 failed foreign_key_check",
       );
+    const permissionRuleColumns = yield* primary.unsafe<{ name: string }>(
+      "PRAGMA table_info(workspace_permission_rules)",
+    );
+    const approvalColumns = yield* primary.unsafe<{ name: string }>(
+      "PRAGMA table_info(action_approvals)",
+    );
+    const domainPendingIdx = yield* primary.unsafe<{ name: string }>(
+      `SELECT name FROM sqlite_master WHERE type='index'
+         AND name = 'action_approvals_domain_pending_unique'`,
+    );
+    const requiredRuleCols = [
+      "rule_kind",
+      "match_mode",
+      "target_pattern",
+      "expires_at",
+    ];
+    const requiredApprovalCols = [
+      "approval_kind",
+      "target_domain",
+      "target_metadata_json",
+    ];
+    if (
+      requiredRuleCols.some(
+        (col) => !permissionRuleColumns.some(({ name }) => name === col),
+      ) ||
+      requiredApprovalCols.some(
+        (col) => !approvalColumns.some(({ name }) => name === col),
+      ) ||
+      domainPendingIdx.length !== 1
+    ) {
+      throw new SchemaUpgradeRefusal(
+        "schema 62 unified approvals or workspace permission rule columns/indexes are incomplete",
+      );
+    }
     const semanticCpuTables = yield* primary.unsafe<{ name: string }>(
       `SELECT name FROM sqlite_master WHERE type='table' AND name IN (
          'cpu_runs',
@@ -148,11 +182,11 @@ export const verifyFinalSchema61Invariants = (
       );
     const finalDigest = logicalSqliteDigest(targetPath);
     if (finalDigest.length !== 64)
-      throw new SchemaUpgradeRefusal("version 61 logical digest is invalid");
+      throw new SchemaUpgradeRefusal("version 62 logical digest is invalid");
     if (source !== undefined) assertSourceUnchanged(source);
-    if (finalVersion === 61 && manifestStepState(manifest).version < 61) {
+    if (finalVersion === 62 && manifestStepState(manifest).version < 62) {
       throw new SchemaUpgradeRefusal(
-        "version 61 target lacks its final committed provenance record",
+        "version 62 target lacks its final committed provenance record",
       );
     }
   });
@@ -451,15 +485,15 @@ export const verifyReadOnlyNoOpTarget = async (
     validateWorkContractRevisionState(targetPath);
   }
   const digest = logicalSqliteDigest(targetPath);
-  const expectedVersion = 61;
-  const expectedSignature = PINNED_SCHEMA61_SIGNATURE;
+  const expectedVersion = 62;
+  const expectedSignature = PINNED_SCHEMA62_SIGNATURE;
   const signature = prefixSignatureForDigest(
     expectedVersion,
     descriptorHashesThrough(expectedVersion),
     digest,
   );
   if (
-    version !== 61 ||
+    version !== 62 ||
     state.version !== expectedVersion ||
     state.pending !== undefined ||
     state.isolated ||
@@ -472,7 +506,7 @@ export const verifyReadOnlyNoOpTarget = async (
     );
   }
   hooks.afterLatestVersionNoOpVerification?.({
-    userVersion: 61,
+    userVersion: 62,
     reopenedReadOnly: true,
   });
 };

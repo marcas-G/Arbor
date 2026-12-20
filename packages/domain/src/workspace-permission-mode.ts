@@ -125,17 +125,158 @@ export const resolveEffectiveWorkspacePermissionMode = (input: {
   };
 };
 
+export type WorkspacePermissionRuleKind = "Command" | "Domain" | "Tool";
+
+export const WORKSPACE_PERMISSION_RULE_KINDS: ReadonlyArray<WorkspacePermissionRuleKind> =
+  ["Command", "Domain", "Tool"] as const;
+
+export const isWorkspacePermissionRuleKind = (
+  value: unknown,
+): value is WorkspacePermissionRuleKind =>
+  value === "Command" || value === "Domain" || value === "Tool";
+
+export type WorkspacePermissionRuleMatchMode = "Exact" | "Prefix";
+
+export const WORKSPACE_PERMISSION_RULE_MATCH_MODES: ReadonlyArray<WorkspacePermissionRuleMatchMode> =
+  ["Exact", "Prefix"] as const;
+
+export const isWorkspacePermissionRuleMatchMode = (
+  value: unknown,
+): value is WorkspacePermissionRuleMatchMode =>
+  value === "Exact" || value === "Prefix";
+
+export type ApprovalKind =
+  | "Command"
+  | "Domain"
+  | "Tool"
+  | "Scope"
+  | "Formation";
+
+export const APPROVAL_KINDS: ReadonlyArray<ApprovalKind> = [
+  "Command",
+  "Domain",
+  "Tool",
+  "Scope",
+  "Formation",
+] as const;
+
+export const isApprovalKind = (value: unknown): value is ApprovalKind =>
+  value === "Command" ||
+  value === "Domain" ||
+  value === "Tool" ||
+  value === "Scope" ||
+  value === "Formation";
+
+export const isRememberableApprovalKind = (kind: ApprovalKind): boolean =>
+  kind === "Command" || kind === "Domain" || kind === "Tool";
+
+export type ApprovalDecision =
+  | "ApproveOnce"
+  | "ApproveAndRemember"
+  | "RejectWithFeedback";
+
+export const APPROVAL_DECISIONS: ReadonlyArray<ApprovalDecision> = [
+  "ApproveOnce",
+  "ApproveAndRemember",
+  "RejectWithFeedback",
+] as const;
+
+export const isApprovalDecision = (value: unknown): value is ApprovalDecision =>
+  value === "ApproveOnce" ||
+  value === "ApproveAndRemember" ||
+  value === "RejectWithFeedback";
+
 export interface WorkspacePermissionRule {
   readonly ruleId: string;
   readonly workspaceId: WorkspaceId;
   readonly projectId: ProjectId;
+  readonly ruleKind?: WorkspacePermissionRuleKind | undefined;
+  readonly matchMode?: WorkspacePermissionRuleMatchMode | undefined;
+  readonly targetPattern?: string | undefined;
   readonly toolName: string;
   readonly commandPattern: string | null;
+  readonly expiresAt?: string | null | undefined;
   readonly createdAt: string;
   readonly createdBy: Principal;
   readonly revokedAt: string | null;
   readonly revokedBy: Principal | null;
 }
+
+export interface NormalizedWorkspacePermissionRule
+  extends WorkspacePermissionRule {
+  readonly ruleKind: WorkspacePermissionRuleKind;
+  readonly matchMode: WorkspacePermissionRuleMatchMode;
+  readonly targetPattern: string;
+  readonly expiresAt: string | null;
+}
+
+export const normalizeWorkspacePermissionRule = (
+  rule: WorkspacePermissionRule,
+): NormalizedWorkspacePermissionRule => {
+  const ruleKind: WorkspacePermissionRuleKind =
+    rule.ruleKind ??
+    (rule.toolName === "shell" && rule.commandPattern !== null
+      ? "Command"
+      : rule.toolName === "network:domain"
+        ? "Domain"
+        : "Tool");
+  const targetPattern =
+    rule.targetPattern !== undefined && rule.targetPattern.trim().length > 0
+      ? rule.targetPattern.trim()
+      : ruleKind === "Command" && rule.commandPattern !== null
+        ? rule.commandPattern
+        : ruleKind === "Domain" && rule.commandPattern !== null
+          ? rule.commandPattern
+          : rule.commandPattern !== null &&
+              rule.commandPattern.trim().length > 0 &&
+              !rule.toolName.startsWith("mcp__")
+            ? rule.commandPattern.trim()
+            : rule.toolName;
+  const matchMode: WorkspacePermissionRuleMatchMode =
+    ruleKind === "Command"
+      ? (rule.matchMode ?? (targetPattern.endsWith(" *") ? "Prefix" : "Exact"))
+      : "Exact";
+  return {
+    ...rule,
+    ruleKind,
+    matchMode,
+    targetPattern,
+    expiresAt: rule.expiresAt ?? null,
+  };
+};
+
+export const isWorkspacePermissionRuleExpired = (
+  rule: Pick<WorkspacePermissionRule, "expiresAt">,
+  asOfIso: string,
+): boolean =>
+  rule.expiresAt !== undefined &&
+  rule.expiresAt !== null &&
+  rule.expiresAt <= asOfIso;
+
+const CANONICAL_PUBLIC_DOMAIN_RE =
+  /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/u;
+const RAW_IPV4_RE = /^\d+(?:\.\d+){3}$/u;
+
+/** Normalize and validate an exact canonical DNS hostname for remembered
+ * Domain rules (lowercase, no wildcards, no ports, no raw IPs, no trailing dot). */
+export const normalizeRememberedDomain = (raw: string): string | null => {
+  const normalized = raw.trim().toLowerCase();
+  if (
+    normalized.length === 0 ||
+    normalized.length > 253 ||
+    normalized.includes("*") ||
+    normalized.includes(":") ||
+    normalized.includes("/") ||
+    normalized.endsWith(".") ||
+    normalized === "localhost" ||
+    normalized.endsWith(".localhost") ||
+    RAW_IPV4_RE.test(normalized) ||
+    !CANONICAL_PUBLIC_DOMAIN_RE.test(normalized)
+  ) {
+    return null;
+  }
+  return normalized;
+};
 
 export type OutcomeUnknownDisposition =
   | "MarkCompleted"

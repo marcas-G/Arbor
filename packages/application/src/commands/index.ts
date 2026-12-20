@@ -18,6 +18,7 @@ export * from "./rebind-project-directory.js";
 export * from "./record-decision.js";
 export * from "./register-project-tool.js";
 export * from "./registry.js";
+export * from "./resolve-approval.js";
 export * from "./resolve-control-approval.js";
 export * from "./resolve-executable-approval.js";
 export * from "./resolve-outcome-unknown.js";

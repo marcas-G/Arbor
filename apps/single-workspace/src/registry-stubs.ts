@@ -1,9 +1,18 @@
 import type {
+  ActionApprovalStoreService,
   ExecutableApprovalStoreService,
   OutcomeUnknownDispositionStoreService,
   WorkspacePermissionStoreService,
 } from "@arbor/ports";
 import { Effect, Option } from "effect";
+
+export const actionApprovalStoreUnavailable: ActionApprovalStoreService = {
+  findById: () => Effect.succeed(Option.none()),
+  putPendingDomain: () =>
+    Effect.die(new Error("ActionApprovalStoreUnavailable")),
+  decide: () => Effect.succeed(Option.none()),
+  cancelPendingDomainForWorkspace: () => Effect.succeed(0),
+};
 
 export const executableApprovalStoreUnavailable: ExecutableApprovalStoreService =
   {

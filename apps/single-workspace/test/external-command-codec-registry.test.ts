@@ -224,18 +224,24 @@ describe("external command codec registry parity", () => {
     }
 
     const registry = makeCommandInputContractRegistry(productionHandlerTypes);
-    expect(registry.commandTypes).toHaveLength(37);
-    expect(new Set(registry.commandTypes).size).toBe(37);
+    expect(registry.commandTypes).toHaveLength(38);
+    expect(new Set(registry.commandTypes).size).toBe(38);
     expect(
       registry.commandTypes
         .filter(
           (commandType) =>
             commandType !== "DeliverMessage" &&
             commandType !== "RetryVerification" &&
-            commandType !== "RetryWorkExecution",
+            commandType !== "RetryWorkExecution" &&
+            commandType !== "ResolveApproval",
         )
         .toSorted(),
     ).toEqual(legacyCommandTypes.toSorted());
+    expect(registry.lookup("ResolveApproval")).toMatchObject({
+      commandType: "ResolveApproval",
+      externalOriginAllowed: true,
+      externalOriginPolicy: "external human approval",
+    });
     expect(registry.lookup("DeliverMessage")).toMatchObject({
       commandType: "DeliverMessage",
       externalWireCodecVersion: 1,
@@ -340,10 +346,10 @@ describe("external command codec registry parity", () => {
     const fullRegistry = makeCommandInputContractRegistry(withApproval);
     const reducedRegistry = makeCommandInputContractRegistry(withoutApproval);
 
-    expect(withApproval).toHaveLength(37);
-    expect(fullRegistry.commandTypes).toHaveLength(37);
-    expect(withoutApproval).toHaveLength(36);
-    expect(reducedRegistry.commandTypes).toHaveLength(36);
+    expect(withApproval).toHaveLength(38);
+    expect(fullRegistry.commandTypes).toHaveLength(38);
+    expect(withoutApproval).toHaveLength(37);
+    expect(reducedRegistry.commandTypes).toHaveLength(37);
     expect(reducedRegistry.lookup("ResolveControlApproval")).toBeUndefined();
     expect(withApproval.toSorted()).toEqual(
       CommandInputContractRegistry.commandTypes.toSorted(),

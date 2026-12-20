@@ -85,8 +85,8 @@ describe("Schema 58 workspace permission mode, rules, and OutcomeUnknown disposi
       requiresUserVersion: 57,
       offlineOnly: true,
     });
-    expect(CURRENT_SCHEMA_VERSION).toBe(61);
-    expect(CURRENT_MIGRATIONS.at(-1)?.id).toBe(61);
+    expect(CURRENT_SCHEMA_VERSION).toBe(62);
+    expect(CURRENT_MIGRATIONS.at(-1)?.id).toBe(62);
 
     if (schema57Factory === undefined) throw new Error("factory not ready");
     const fixture = schema57Factory.create();
@@ -99,14 +99,14 @@ describe("Schema 58 workspace permission mode, rules, and OutcomeUnknown disposi
           ),
         ),
       );
-      expect(migrated).toBe(4);
+      expect(migrated).toBe(5);
 
       const db = new DatabaseSync(fixture.databaseFilename, { readOnly: true });
       try {
         expect(
           (db.prepare("PRAGMA user_version").get() as { user_version: number })
             .user_version,
-        ).toBe(61);
+        ).toBe(62);
         const tables = db
           .prepare(
             `SELECT name FROM sqlite_schema

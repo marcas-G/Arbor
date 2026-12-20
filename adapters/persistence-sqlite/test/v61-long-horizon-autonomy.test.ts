@@ -87,7 +87,7 @@ const makeStoresLayer = (filename: string) => {
 
 describe("Schema 61 long-horizon autonomy & unified Verification DDL + stores", () => {
   it("migrates Schema 60 -> 61 non-destructively while preserving Work-bound rows and enabling DeliveryGate/HumanManual rows", async () => {
-    expect(CURRENT_SCHEMA_VERSION).toBe(61);
+    expect(CURRENT_SCHEMA_VERSION).toBe(62);
     expect(V61_LONG_HORIZON_AUTONOMY_MIGRATION).toMatchObject({
       id: 61,
       requiresUserVersion: 60,

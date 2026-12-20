@@ -7,6 +7,7 @@ import type {
   WorkspaceId,
   WorkspacePermissionModeRecord,
   WorkspacePermissionRule,
+  WorkspacePermissionRuleKind,
 } from "@arbor/domain";
 import { Context, type Effect, type Option } from "effect";
 import type { RepositoryFailure } from "./errors.js";
@@ -43,7 +44,12 @@ export interface WorkspacePermissionStoreService {
   >;
   readonly listRules: (
     workspaceId: WorkspaceId,
-    options?: { readonly includeRevoked?: boolean },
+    options?: {
+      readonly includeRevoked?: boolean;
+      readonly includeExpired?: boolean;
+      readonly asOf?: string;
+      readonly ruleKind?: WorkspacePermissionRuleKind;
+    },
   ) => Effect.Effect<
     ReadonlyArray<WorkspacePermissionRule>,
     WorkspacePermissionStoreError,
@@ -73,6 +79,12 @@ export interface WorkspacePermissionStoreService {
     WorkspacePermissionStoreError,
     TransactionScope
   >;
+  readonly revokeRulesByKind?: (input: {
+    readonly workspaceId: WorkspaceId;
+    readonly ruleKind: WorkspacePermissionRuleKind;
+    readonly revokedAt: string;
+    readonly revokedBy: Principal;
+  }) => Effect.Effect<number, WorkspacePermissionStoreError, TransactionScope>;
 }
 
 export class WorkspacePermissionStore extends Context.Service<
