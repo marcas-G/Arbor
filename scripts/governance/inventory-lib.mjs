@@ -13,11 +13,7 @@ export function classify(path) {
     /^(findings|progress|task_plan)\.md$/.test(path)
   )
     return "planning-review-required";
-  if (
-    /^docs\/(?:CURRENT_STATE|KNOWN_PROBLEMS)\.md$/.test(
-      path,
-    )
-  )
+  if (/^docs\/(?:CURRENT_STATE|KNOWN_PROBLEMS)\.md$/.test(path))
     return "current-status";
   if (
     /^(AGENTS|GOVERNANCE|CONTRIBUTING)\.md$/.test(path) ||
