@@ -225,3 +225,15 @@ v4.0 设计中尚未实现或与代码不一致的部分，逐项列在 `docs/CU
 - [x] `packages/api-contracts/src/command-payloads.ts` 中全部 23 个外部命令均在 `03 §3` 明确列出，并由 `scripts/governance/check-command-contract.mjs` 接入 CI 守门。
 - [x] `03 §9` 与 `docs/CURRENT_STATE.md §4` 建立按 `V4-S1`–`V4-S4` 切片的双向映射；完整对外接口对账与 ≥25% 源码抽查记录于 `docs/reports/v4-interface-reconciliation.md`。
 - [x] `v4-baseline-manifest.json` 已重算并经 `check-design-chain.mjs` 验证通过。
+
+---
+
+## 附录 C — 设计追溯骨架（2026-12-20，Issue #413）
+
+- **授权**：按 PR #410 后续任务 ③（Issue [#413](https://github.com/marcas-G/Arbor/issues/413)）在 `docs/design/03-detailed-implementation-design.md` 新增 `§11` 追溯骨架，不改变既有产品语义。
+- **代码核实基线**：`origin/master@cff4b9e0`。
+- **交付与守门**：
+  1. `03 §11.1` 建立 `02 §8` 全部 14 条核心不变量（`INV-01`–`INV-14`）到契约文件+章节与已核实守护测试的显式映射；
+  2. `03 §11.2` 建立 `01-scenarios.md` 全部 25 个场景小节（`S0.1`–`S5.7`）到验收/功能/集成测试套件与追踪 Issue 的显式映射；
+  3. 针对经源码核实确认的既有实现缺陷与守护缺口，新建追踪 Issue：[#416](https://github.com/marcas-G/Arbor/issues/416)（`INV-05` 验证者运行时写守卫旁路与认知零共享）、[#418](https://github.com/marcas-G/Arbor/issues/418)（`INV-10` Dreaming 默认 `enabled=true`）、[#419](https://github.com/marcas-G/Arbor/issues/419)（`INV-02`/`06`/`07`/`14` 既有不变量缺失守护测试）、[#420](https://github.com/marcas-G/Arbor/issues/420) 与 [#421](https://github.com/marcas-G/Arbor/issues/421)（既有能力守护进程/Playwright 场景验收）；v4.0 待实现功能切片归口 [#414](https://github.com/marcas-G/Arbor/issues/414)（`V4-S1`–`V4-S4`）；
+  4. 新增 CI 门禁 `scripts/governance/check-design-traceability.mjs` 与单元测试 `check-design-traceability.test.mjs`，校验全部不变量与场景均已登记、契约出处存在、所有引用测试文件在仓库中真实存在，并重算 `docs/design/v4-baseline-manifest.json`。
