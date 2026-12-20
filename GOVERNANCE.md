@@ -9,16 +9,15 @@ Status: Active (enforced alongside live GitHub Branch Protection and Repository 
 | docs/design/00-problem-goals.md | Canonical problem and product goals |
 | docs/design/01-scenarios.md | Canonical observable scenarios |
 | docs/design/02-system-design.md | Canonical domain semantics and invariants |
-| docs/design/03-detailed-implementation-design.md and owner implementation contracts | Canonical implementation contracts within their respective scopes |
+| docs/design/03-detailed-implementation-design.md and docs/design/implementation/ (naming conventions, domain contracts 01–09) | Canonical implementation contracts within their respective scopes, including all numeric parameters (03 §10) |
+| docs/design/v4-baseline-manifest.json | SHA-256 baseline of the frozen chain, verified by `scripts/governance/check-design-chain.mjs` |
 | docs/decisions/ and accepted governance records | Why and how an exact change was authorized; not a second current contract |
-| docs/PROJECT_INTENT.md | Product-facing summary; not normative |
 | docs/ARCHITECTURE.md | Current implementation map; not normative |
-| docs/CURRENT_STATE.md | Current implementation and evidence limits |
+| docs/CURRENT_STATE.md | Current implementation, release readiness, evidence limits, and every known gap between the frozen design and the code |
 | docs/KNOWN_PROBLEMS.md | Frozen historical `KP-000`–`KP-021` migration index (read-only stub; no new inline `KP-` blocks) |
 | GitHub Issues & Milestones | Active defect inventory, release blockers (`priority/p0`), and technical-debt tracking (migrated via #71) |
-| docs/OPEN_QUESTIONS.md | Outstanding decisions, not implicit authorization |
-| docs/reports/RELEASE_PROGRESS.md | Release progress and exact qualification limits |
-| AGENTS.md | Agent entry point and existing hard rules |
+| AGENTS.md | Agent entry point: hard rules and pointers |
+| docs/CURRENT_FOCUS.md | Owner's steering card for automation priorities and protected paths |
 | docs/engineering/ | Repository engineering practices; may not change product contracts |
 | GitHub Issues and CI/release artifacts | Active work tracking and commit-scoped verification evidence (historical `planning/` archives are preserved in git history / `v0.1.0`) |
 

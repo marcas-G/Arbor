@@ -1,7 +1,7 @@
 # Code organization standard
 
 Status: adopted for new code on 2026-11-25. Existing violations are frozen
-inventory (see `source-governance-backlog.md`); they are migrated in seams,
+inventory (tracked as `type/technical-debt` issues and `scripts/governance/naming-baseline.json`); they are migrated in seams,
 not by a big-bang rewrite. This document governs code organization only —
 product semantics remain owned by the frozen design chain.
 
@@ -29,9 +29,9 @@ do", not "which phase introduced it".
   the design-chain term wins; the planning code does not.
 - Existing names are not renamed in bulk. A module takes its semantic name
   the next time it is materially modified (the R5 decomposition seam is the
-  natural moment). [naming-vocabulary.md](naming-vocabulary.md) and
-  [semantic-naming-policy.md](semantic-naming-policy.md) own the code→semantics
-  map and baseline ratchet as modules migrate.
+  natural moment). [semantic-naming-policy.md](semantic-naming-policy.md) owns
+  the baseline ratchet, and `docs/design/implementation/00-naming-conventions.md`
+  owns the map between design-chain terms and code identifiers.
 - Tests follow the same rule for new files; the existing `pN-*` inventory
   in `tests/` is frozen until the R5 test-suite pass reorganizes it.
 
@@ -88,5 +88,5 @@ require touching the predicate module, not every consumer.
 - Rule 3 lands as an architecture test (predicate ownership scan) before
   the next seam migration.
 - The frozen inventories (phase-named files, app-root business files,
-  root-level configs) are listed in `source-governance-backlog.md` and
+  root-level configs) are tracked as `type/technical-debt` issues and
   shrink monotonically; growth of any inventory is a CI-visible regression.

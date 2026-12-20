@@ -36,7 +36,7 @@ arbor sandbox setup
 ### Step 2: Bind a Project and Establish the Root Workspace Boundary
 
 1. In the workbench header's project switcher, select **New Project** and bind a host repository directory.
-2. On a qualified Linux host, Arbor automatically initializes each new Project / Workspace with its bounded `WorkspaceWrite × Enabled` sandbox baseline and default **`Ask`** permission mode.
+2. On a qualified Linux host, Arbor automatically initializes each new Project / Workspace with its bounded `WorkspaceWrite × Enabled` sandbox baseline and default **`Ask`** permission mode. (The v4.0 design changes the network default to the proxy-controlled `Restricted` mode; see [`NETWORK_REQUIREMENTS.md`](NETWORK_REQUIREMENTS.md).)
 3. Describe the goal in the Root Workspace conversation (for example: *"Refactor auth token refresh logic and add regression tests, split into parallel protocol-layer and UI-layer tasks"*).
 
 ### Step 3: Choose the Right Permission Mode (`Plan` / `Ask` / `Bypass`)

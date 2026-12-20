@@ -1,7 +1,7 @@
 # Effect conventions — E01–E12
 
 Status: adopted 2026-11-25 as the long-term development standard proposed by
-the architecture-evolution plan (`architecture-evolution.md`). These are
+the architecture-evolution plan (retired; preserved in git history). These are
 engineering conventions: they organize implementation, tests and runtime
 composition, and never override a frozen product contract. Where a
 convention and an existing transaction/recovery/settlement contract

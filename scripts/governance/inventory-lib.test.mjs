@@ -13,8 +13,9 @@ test("classification distinguishes authority, decisions and unreviewed scratch n
   assert.equal(classify("docs/decisions/x.md"), "decision-record");
   assert.equal(classify(".planning/tasks/x.md"), "planning-review-required");
   assert.equal(classify("packages/domain/test/x.ts"), "test");
-  assert.equal(classify("FIRST_RELEASE.md"), "documentation");
-  assert.equal(classify("docs/FIRST_RELEASE.md"), "documentation");
+  assert.equal(classify("README.zh-CN.md"), "documentation");
+  assert.equal(classify("docs/README.md"), "documentation");
+  assert.equal(classify("docs/CURRENT_STATE.md"), "current-status");
 });
 test("module and inventory counts", () => {
   assert.equal(moduleOf("packages/domain/src/a.ts"), "packages/domain");

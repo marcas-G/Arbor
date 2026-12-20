@@ -12,12 +12,12 @@ export const designPaths = [
 
 const titles = [
   "Arbor Problem Definition & Goals",
-  "Arbor Scenarios S1–S4",
+  "Arbor Scenarios",
   "Arbor System Design Specification",
 ];
 
 export const activeBaselineManifestPath =
-  "docs/design/v3-baseline-manifest.json";
+  "docs/design/v4-baseline-manifest.json";
 
 export const activeManifestSpecs = [];
 

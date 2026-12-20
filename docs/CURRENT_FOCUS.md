@@ -7,7 +7,7 @@
 ## 1. 本阶段主攻方向（Focus Priorities）
 
 - **P0/P1 安全与数据完整性**：优先修复沙箱越界（Linux `bwrap`/LSP/browser/network proxy）、快照回滚误删与持久化一致性缺陷。
-- **核心创新点稳定性**：重点打磨 Dual-LLM Semantic-CPU、Delivery Gate 自动返工、Dreaming FinOps 预算边界与多工作区隔离合并（`IsolatedGitWorktree`）。
+- **核心创新点稳定性**：重点打磨规划者 × 执行者运行时（代码模块 `semantic-cpu`）、交付关口自动返工、离线记忆整理（Dreaming）的用量预算边界与多工作区隔离合并（`IsolatedGitWorktree`）。
 - **端到端真实能力度量**：依托两层 E2E Benchmark 平台与每 5 PR 自动回归门禁，以真实解决率、首过率、Cache 命中率与单任务成本作为优化判据。
 
 ## 2. 临时冻结区（Freeze Zones — 非 P0 暂不主动开新单）

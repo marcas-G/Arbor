@@ -56,6 +56,8 @@ Most coding agents treat engineering work as a throwaway chat thread. Arbor trea
 | **Your Attention** | Constant babysitting, re-prompting, and tool-by-tool micromanagement | Routine work runs autonomously; interrupts only for high-risk approvals, unknown blockers, and final diff review |
 | **Trust & Recovery** | Prompt-only guardrails and self-graded checks | OS-enforced Linux sandboxes (`bwrap` + seccomp), independent read-only verification, and crash-safe in-place recovery |
 
+**Scope.** Arbor is a Linux-first, local, single-user coding agent. It reads and edits files in a project directory you choose, runs commands, builds and tests inside a sandbox, and supports approvals, verification, stop and in-place recovery. It is not a chat-only product, and it does not offer multi-user or remote shared access.
+
 ---
 
 ## How It Works
@@ -87,6 +89,9 @@ Every workspace runs inside a Linux OS sandbox (`bwrap` + seccomp) paired with a
 | **`Bypass`** | Execute autonomously up to the workspace's OS sandbox ceiling without per-action prompts | Trusted, tightly scoped child workspaces with clear diff review |
 
 Permission grants persist across tasks and restarts, and a child workspace can never exceed its parent's current ceiling.
+
+> [!NOTE]
+> In `v3.2.0`, new workspaces start with the sandbox's host-network mode. The v4.0 design changes the default to a proxy-controlled network that blocks local and private addresses, with per-domain approval in `Ask` mode; see [`docs/guides/NETWORK_REQUIREMENTS.md`](docs/guides/NETWORK_REQUIREMENTS.md) and [`docs/CURRENT_STATE.md`](docs/CURRENT_STATE.md) for what has landed.
 
 ---
 
@@ -144,6 +149,7 @@ pnpm check:release                      # Full contributor release verification 
 - **OS-Enforced Linux Sandboxes** — Confine agent commands inside `bwrap` + seccomp sandboxes with persistent per-workspace permission ceilings (`Plan`, `Ask`, or `Bypass`) and fail-closed defaults.
 - **Attention-First Governance** — Execute routine engineering work autonomously and surface a focused queue only for out-of-bounds approvals, unresolved blockers, or final diff acceptance.
 - **Independent Verification & Explicit Acceptance** — Check finished work in an isolated temporary copy with read-only tools and tests only; passing checks never bypass parent or human sign-off.
+- **Extensions** — MCP servers, Skills, lifecycle hooks and plugins, scheduled prompts and notification webhooks, all running inside the same workspace sandbox and approval rules.
 - **Multi-Provider & Crash-Safe Local Runtime** — Connect OpenAI, Anthropic, Google Gemini, or OpenAI-compatible models backed by durable local SQLite state, in-place recovery, and [backup & restore](docs/guides/BACKUP_RESTORE.md).
 
 ---
@@ -154,6 +160,8 @@ pnpm check:release                      # Full contributor release verification 
 |---|---|---|
 | Daily Workflow | [`docs/guides/WORKFLOW.md`](docs/guides/WORKFLOW.md) | End-to-end walkthrough of workspace partitioning, `Plan`/`Ask`/`Bypass` modes, verification, and diff acceptance |
 | Model Providers | [`docs/guides/PROVIDERS.md`](docs/guides/PROVIDERS.md) | Native provider matrix, `arbor.config.json` setup, secret handling, and connectivity checks |
+| Network | [`docs/guides/NETWORK_REQUIREMENTS.md`](docs/guides/NETWORK_REQUIREMENTS.md) | Network modes, domain approvals, proxies, and what workspaces can reach |
+| Backup & Restore | [`docs/guides/BACKUP_RESTORE.md`](docs/guides/BACKUP_RESTORE.md) | Manual, scheduled and pre-upgrade backups, verification, and restore |
 | Troubleshooting | [`docs/guides/TROUBLESHOOTING.md`](docs/guides/TROUBLESHOOTING.md) | Common Linux fixes for `bwrap`/seccomp, `systemd --user`, proxies, ports, and recovery |
 | Documentation Hub | [`docs/README.md`](docs/README.md) | Complete index of user guides, design specs, engineering docs, and decision records |
 | Problem & Goals | [`docs/design/00-problem-goals.md`](docs/design/00-problem-goals.md) | Core product goals and entry point to the canonical design chain |
