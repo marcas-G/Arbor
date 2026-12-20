@@ -98,18 +98,44 @@ export interface ResponsibilityScope {
 export type WorkspacePermissionMode = "Plan" | "Ask" | "Bypass";
 export type WorkspaceNetworkMode = "Disabled" | "Restricted" | "Enabled";
 
-/** v4.0：网络放宽是独立于网络模式基线的授权，记录授予来源以支持单调继承与撤权。 */
-export interface WorkspaceNetworkGrant {
-  readonly relaxation: "HostNetwork" | "SshAgentForwarding";
-  readonly grantedBy:
-    | { readonly _tag: "Human"; readonly principal: string }
-    | { readonly _tag: "ParentDelegation"; readonly parentWorkspaceId: WorkspaceId };
-  readonly grantedAt: string;
+/**
+ * v4.0 单一工作区沙箱与网络授权账本（Issue #411 R1）：
+ * 扩展既有 WorkspaceSandboxAuthorization，不另建并行 WorkspaceNetworkGrant 实体。
+ */
+export interface WorkspaceSandboxAuthorizationPolicyV2 {
+  readonly profile: "ReadOnly" | "WorkspaceWrite";
+  readonly networkPolicy: {
+    readonly version: 1;
+    readonly mode: WorkspaceNetworkMode; // 默认 Restricted；Enabled 即共享宿主网络放宽
+    readonly destinations: ReadonlyArray<string>; // 账本显式允许的 HTTPS origin
+  };
+  readonly sshAgentForwarding: boolean; // 默认 false；SSH agent 转发放宽开关
+  readonly expiresAt: string | null;
+  readonly origin:
+    | { readonly kind: "SystemInitialization" }
+    | { readonly kind: "Human"; readonly principal: string }
+    | {
+        readonly kind: "Parent";
+        readonly parentWorkspaceId: WorkspaceId;
+        readonly parentAuthorizationRevision: number;
+        readonly parentExecutionId: ExecutionId;
+      };
+}
+
+/** v4.0 统一工作区记住规则（Issue #411 R2/R3），承接审批记住与设置页限时/永久规则。 */
+export interface WorkspacePermissionRuleV2 {
+  readonly ruleId: string;
+  readonly workspaceId: WorkspaceId;
+  readonly ruleKind: "Command" | "Domain" | "Tool";
+  readonly matchMode: "Exact" | "Prefix"; // Command 支持 Exact|Prefix；Domain/Tool 固定 Exact
+  readonly targetPattern: string; // 命令模式 / 主机名 / mcp__<server>__<tool>
+  readonly expiresAt: string | null; // 可选限时（如 1h/8h/24h）或 null 永久
 }
 ```
 
 - `Root Workspace` 使用 `ProjectRootDirect`；子工作区使用 `IsolatedGitWorktree`（父目录为有效 Git 仓库）或 `IsolatedSnapshotCopy`，绝不共享父工作区的可写宿主路径。
-- 有效网络模式 = `HostNetwork` 放宽存在 ? `Enabled` : 基线（默认 `Restricted`，可被人类收紧为 `Disabled`）。`ParentDelegation` 仅当父工作区当前持有同一放宽且子工作区无 `HumanRevoked` 锁时有效；父工作区失去放宽时，委派来的放宽同步失效。
+- **单一权威与单调继承**：文件能力、网络模式、账本显式 `destinations` 与 `sshAgentForwarding` 全部由 `WorkspaceSandboxAuthorization` 统一承载。人类对某工作区完全撤权（`state = "Revoked"`）或部分收紧（`origin.kind = "Human"`）后，父工作区不得覆盖撤权锁或在任何维度上放宽超过人类设定的上限；父工作区自身失效或收紧时，经其下放的子工作区授权同步失效并终止相关运行中进程组。
+- **有效域名名单**：`Restricted` 下放行 `预置名单 ∪ authorization.networkPolicy.destinations ∪ 未过期的本工作区记住域名`；人类完全撤权（`RevokeWorkspaceSandboxAuthorization`）时同步清空本工作区记住域名。
 
 ### 2.3 `Work` 生命周期、修订与封存
 
@@ -196,14 +222,20 @@ export interface RegisterAuditMeta {
 | `RequestWorkRework` | 父工作区（经 `review_delivery(Rework)`） | 附意见打回同一 `Work`，唤醒子工作区 |
 | `MergeWorkspaceToParent` | 人类 | 人类在界面对活跃子工作区执行工作区级合入；与 `AcceptWorkOutcome` 共用范围守卫、冲突处理与审计；不需要 `Open Work` |
 | `RetireChildWorkspace` | 人类 / 父工作区 | 无活跃进程后置 `Retired` 并删除 `${ARBOR_DATA_DIR}/workspaces/<wsId>/` |
-| `SetWorkspacePermissionMode` | 人类 / 父工作区 | 切换 `Plan \| Ask \| Bypass`（校验 `<= parentEffectiveCeiling` 且无 `HumanRevoked`） |
-| `SetWorkspaceNetworkMode` | 人类 / 父工作区 | 在 `Disabled \| Restricted` 之间收紧或恢复基线（父工作区只能收紧或在自身上限内恢复） |
-| `GrantNetworkRelaxation` / `RevokeNetworkRelaxation` | 人类；父工作区（仅 `ParentDelegation`，且父当前持有该放宽） | 授予或撤销 `HostNetwork` / `SshAgentForwarding`；人类撤销写入 `HumanRevoked` 锁，父工作区不能再次下放；撤销立即终止该工作区正在运行的沙箱进程组 |
-| `ResolveApproval` | 人类 | 统一处理 02 §3.2 的审批：`ApproveOnce \| ApproveAndRemember \| RejectWithFeedback`；记住粒度按审批种类（命令模式 / 域名 / 工具名）；批准时一次性原子消费审批并原位恢复挂起执行；拒绝时中止当前步并把反馈交回规划者。（v3.1 的 `ResolveExecutableApproval` 作为其命令审批子集保留解码兼容） |
-| `RevokeWorkspacePermissionRule` | 人类 | 撤销已记住的命令模式、域名或工具名 |
+| `SetWorkspacePermissionMode` | 人类 / 父工作区 | 切换 `Plan \| Ask \| Bypass`（校验 `<= parentEffectiveCeiling` 且无人类收紧/撤权锁） |
+| `AuthorizeWorkspaceSandbox` | 人类 / 父工作区（经 `allocate_workspace_sandbox`） | **单一工作区沙箱与网络授权写入入口**（R1）：授予或调整 `profile`（`ReadOnly \| WorkspaceWrite`）、`networkPolicy`（`Disabled \| Restricted \| Enabled` + 显式 `destinations`）、`sshAgentForwarding` 与可选 `expiresAt`。共享宿主网络（`Enabled`）与 `sshAgentForwarding` 仅允许人类首次授予，父工作区只能在自身有效上限内下放，且不得覆盖人类撤权锁或放宽人类已收紧的任一维度 |
+| `RevokeWorkspaceSandboxAuthorization` | 人类 | 写入 `HumanRevoked` 耐久撤权锁，立即终止该工作区正在运行的沙箱进程组与预览映射，并**同步清空本工作区已记住的域名规则**；父工作区无法自行恢复，唯有人类重新提交 `AuthorizeWorkspaceSandbox` 方可解除 |
+| `ResolveApproval` | 人类 | **统一处理 02 §3.2 全部 5 类审批**（`Command \| Domain \| Tool \| Scope \| Formation`，R2）：`ApproveOnce \| ApproveAndRemember \| RejectWithFeedback`。携带 `expectedRevision` 乐观并发校验；记住粒度按审批种类保留（`Command`: `Exact \| Prefix`，`Domain`: 精确主机名，`Tool`: `mcp__<server>__<tool>`，`Scope`/`Formation`: 不可记住）；批准时原子消费审批并原位恢复挂起执行；拒绝时中止当前步并把反馈交回规划者 |
+| `AddWorkspacePermissionRule` / `RevokeWorkspacePermissionRule` | 人类 | 在设置页为当前工作区新增或撤销记住规则（`Command \| Domain \| Tool`），支持可选 `expiresAt`（如 `1 / 8 / 24` 小时或永久），不向子工作区继承（R3） |
 | `ResolveOutcomeUnknownAction` | 人类 | 对结果未知的非幂等调用执行 `MarkCompleted \| Abandon \| ReExecute`；同事务写 WAL 闭合并合成配对工具结果（`ReExecute` 递增 `attempt`，使用 `:a${attempt}` 新 `ToolInvocationId`） |
 | `CreateReplacementWork` | 人类 | 基于 `SealedReadOnly` 历史 `Work` 新建干净替代 `Work`（记录 `replacedSealedWorkId`，不继承未决副作用） |
 | `SetProjectExtensionTrust` | 人类 | 把项目目录标记为受信任/取消信任，并记录当时仓库级可执行扩展的内容指纹；指纹变化后需重新确认（见 `domains/09`） |
+
+> **授权与审批既有命令对账结论（Issue #411 R1–R3）**：
+> - **保留并扩展**：`AuthorizeWorkspaceSandbox`、`RevokeWorkspaceSandboxAuthorization`（作为唯一工作区沙箱与网络授权命令，取消独立的 `SetWorkspaceNetworkMode` / `GrantNetworkRelaxation` / `RevokeNetworkRelaxation`）。
+> - **由 `ResolveApproval` 取代（仅保留只读解码与历史回放兼容，严禁新写入）**：`ResolveExecutableApproval`、`ResolveControlApproval`；升级瞬间仍挂起的旧审批须可直接经 `ResolveApproval` 裁决或显式失效提示，严禁卡死。
+> - **由 `ResolveApproval(ApproveAndRemember)` + `AddWorkspacePermissionRule` / `RevokeWorkspacePermissionRule` 取代（仅保留只读兼容）**：`GrantPermission`、`RevokePermission`（升级迁移时自动把当前有效、主体为 `WorkspaceAgent` 的 `PermissionGrant` 迁入 `workspace_permission_rules`，保留限时 `expires_at`；未使用的 `HumanPrincipal` / `Execution` 旧记录仅只读归档）。
+> - **正式退役（仅保留只读解码兼容）**：`DecideSandboxPolicy`（同步移除前端 `DecideSandboxPolicyForm`）。
 
 ---
 
@@ -324,7 +356,7 @@ export interface RegisterAuditMeta {
 - 公开升级谱系：**Schema 59（`v1.0.0`）→ Schema 60（`v3.0.0`）→ Schema 61（`v3.1.0`）**，均登记于 `arbor_release_lineage`，迁移前自动一致性备份。
   - **Schema 60**：`workspaces.current_frontier_epoch`、`action_approvals` 审计列，及 `cpu_runs`、`cpu_packets`、`cpu_instruction_intents`、`cpu_registers`、`cpu_working_notes`、`cpu_blob_pins`、`cpu_irq_queue`、`workspace_dream_runs`；
   - **Schema 61**：`verifications` 重构（`work_id` 可空、`trigger_kind`、`verification_tier`、`source_execution_id`、`changeset_digest`，双部分唯一索引与 `(owner_workspace_id, changeset_digest)` 查重索引）；新增 `cpu_warm_sessions`（按 `(workspace_id, frontier_epoch)` 持久化主执行者前沿、文件版本表、`warm_epoch`、`estimated_tokens`、`paused_approval_json`、`next_inner_tool_seq`）；`conversation_response_jobs` 增加 `verification_id`、`verification_verdict`、`baseline_changeset_digest`、`verification_rework_count`。
-- **v4.0 新增持久状态**（以下一个 Schema 版本引入，版本号由实现时确定并回填本节）：工作区网络授权（`WorkspaceNetworkGrant` 及其 `HumanRevoked` 锁）、按工作区记住的域名与 MCP 工具名、统一审批的种类字段、项目扩展信任与内容指纹、定时任务运行记录与通知投递记录（目前在宿主配置 JSON 中，迁入数据库以纳入备份与审计）。
+- **v4.0 新增持久状态**（以下一个 Schema 版本引入，版本号由实现时确定并回填本节）：扩展既有 `workspace_sandbox_authorizations` 账本以承载 `sshAgentForwarding` 与人类收紧上限锁（不另建并行 `WorkspaceNetworkGrant` 表）；扩展 `workspace_permission_rules` 以承载 `rule_kind`（`Command | Domain | Tool`）、`match_mode`（`Exact | Prefix`）、`target_pattern` 与可选 `expires_at`（并在迁移时把当前有效、主体为 `WorkspaceAgent` 的 `PermissionGrant` 迁入该表）；`action_approvals` 增加审批种类字段并明确升级期挂起审批处置；项目扩展信任与内容指纹、定时任务运行记录与通知投递记录（目前在宿主配置 JSON 中，迁入数据库以纳入备份与审计）。
 
 ### 7.2 两阶段崩溃恢复
 
@@ -374,10 +406,10 @@ v3.1 路线图（`V3.1-S1`–`S3`）已完成，见 git 历史。v4.0 按以下�
 
 | 阶段 | 范围 | 主要位置 |
 |---|---|---|
-| **`V4-S1` 受控默认网络** | 默认基线改为 `Restricted`；域名名单（预置 + 记住）与按档位审批；`fetch` 共用名单；`GrantNetworkRelaxation` / `RevokeNetworkRelaxation` 与单调继承；SSH agent 仅在授权时挂载；共享宿主网络下禁止抽象套接字；Git `receive-pack` 代理层审批；数据库迁移 | `packages/{domain,application,tool-runtime}`, `adapters/sandbox-native-posix`, `apps/single-workspace/src/transport/network-*` |
+| **`V4-S1` 受控默认网络** | 默认基线改为 `Restricted`；域名名单（`预置 ∪ 账本显式 destinations ∪ 记住域名`）与按档位审批；`fetch` 共用名单；扩展既有 `WorkspaceSandboxAuthorization` 账本支持 `sshAgentForwarding` 与**人类部分收紧上限锁**（补齐代码现有缺口）；完全撤权同步清空记住域名；SSH agent 仅在授权时挂载；共享宿主网络下禁止抽象套接字；Git `receive-pack` 代理层审批；数据库迁移 | `packages/{domain,application,tool-runtime}`, `adapters/sandbox-native-posix`, `apps/single-workspace/src/transport/network-*` |
 | **`V4-S2` 受保护路径与控制面加固** | 沙箱内 Git 控制文件与 `.arbor/` 只读；`ARBOR_*` 环境变量与令牌永不入沙箱的测试；生产包拒绝 `ARBOR_ALLOW_UNAUTHENTICATED_LOOPBACK` | `adapters/sandbox-native-posix`, `apps/single-workspace/src/main` |
 | **`V4-S3` 扩展治理** | 仓库级可执行扩展的信任与指纹确认；仓库插件不可覆盖用户插件；项目指令无论信任与否都作为不可信文本加载；MCP/钩子/插件执行路径统一审计；定时任务档位截断为 `Ask`、预算约束与一键停用；外发目的地按来源校验（`DestinationOrigin = ModelControlled \| UserSetting \| RepoConfig`，统一取代各处不一致的地址校验）；定时任务与投递记录迁入数据库 | `apps/single-workspace/src/{settings,runtime}`, `packages/tool-runtime` |
-| **`V4-S4` 收敛与清理** | 退役 `merge_child` 与 `initialPrompt`（只读解码兼容）；新增 `RequestWorkRework` / `MergeWorkspaceToParent` / `ResolveApproval`；删除 `memory_write` 实现；移除 Best-of-N、评测 harness 与提示词清单查看器；按 `00-naming-conventions` 的对照表逐步采用平实命名（不强制重命名既有表名） | 全仓 |
+| **`V4-S4` 收敛与清理** | 退役 `merge_child`、`initialPrompt` 与 `spawn_agent`（更新提示词、调用旧名显式报错引导至 `dispatch_executor(ParallelReadOnly)`、保留历史回放、补并行只读调研功能测试）；新增 `RequestWorkRework` / `MergeWorkspaceToParent` / `ResolveApproval` / `AddWorkspacePermissionRule`；退役 `ResolveExecutableApproval` / `ResolveControlApproval` / `GrantPermission` / `RevokePermission` / `DecideSandboxPolicy`（迁移有效 `WorkspaceAgent` 授权、保留限时选项、切换前端审批卡/设置页表单并移除 `DecideSandboxPolicyForm`）；删除 `memory_write` 实现；移除 Best-of-N、评测 harness 与提示词清单查看器；按 `00-naming-conventions` 的对照表逐步采用平实命名（不强制重命名既有表名） | 全仓 |
 
 ---
 

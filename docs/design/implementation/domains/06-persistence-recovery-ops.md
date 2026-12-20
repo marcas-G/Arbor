@@ -17,9 +17,9 @@
      2. `cpu_warm_sessions`：以 `(workspace_id, frontier_epoch)` 为键持久化主执行者状态（`warm_epoch`、`estimated_tokens`、`messages_json`、`dcache_json`、`paused_approval_json`、单调 `next_inner_tool_seq`、`updated_at`），使守护进程重启与审批暂停不丢失上下文，也不在合成子 `tool_invocations` 上冲突。
      3. `conversation_response_jobs` 增列：`verification_id TEXT NULL`、`verification_verdict TEXT NULL`、`baseline_changeset_digest TEXT NULL`、`verification_rework_count INTEGER NOT NULL DEFAULT 0`。
 4. **v4.0 新增持久状态**（下一个 Schema 版本引入，版本号实现时回填 03 §7.1）：
-   - 工作区网络授权：网络模式基线、`WorkspaceNetworkGrant` 集合及其 `HumanRevoked` 锁；
-   - 工作区记住的域名与 MCP 工具名（与既有 `workspace_permission_rules` 并列）；
-   - `action_approvals` 增加审批种类（`Command | Domain | Tool | Scope | Formation`）与种类相关的目标字段；
+   - 扩展既有 `workspace_sandbox_authorizations` 单一账本：新增 `sshAgentForwarding` 字段与人类部分收紧上限锁（不另建并行 `WorkspaceNetworkGrant` 表）；
+   - 扩展既有 `workspace_permission_rules`：新增 `rule_kind`（`Command | Domain | Tool`）、`match_mode`（`Exact | Prefix`）、`target_pattern` 与可选 `expires_at`；迁移时把当前有效、主体为 `WorkspaceAgent` 的 `PermissionGrant` 记录迁入本表（未使用的 `HumanPrincipal` / `Execution` 旧记录保持只读归档）；
+   - `action_approvals` 增加审批种类（`Command | Domain | Tool | Scope | Formation`）与种类相关的目标字段，保留 `expectedRevision` 并发保护；升级瞬间挂起的旧审批须可经 `ResolveApproval` 裁决或显式失效提示；
    - 项目扩展信任：受信任目录及确认时的仓库级可执行扩展内容指纹（目前在 `trusted-workspaces.json`，迁入数据库以纳入备份与审计）；
    - 后台活动记录：定时任务定义与每次运行结果、通知投递记录（目前在宿主配置 JSON 中）。
 

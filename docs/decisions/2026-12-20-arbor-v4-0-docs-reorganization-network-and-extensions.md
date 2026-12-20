@@ -158,3 +158,48 @@ v4.0 设计中尚未实现或与代码不一致的部分，逐项列在 `docs/CU
 - [x] `scripts/governance/check-design-chain.mjs` 与其测试指向 v4 清单与新标题；`inventory-lib.mjs` 与其测试不再引用已删除文档。
 - [x] 仓库内相对链接无失效（指向已删除文档的链接已改为纯文本或新位置）。
 - [x] `docs/CURRENT_FOCUS.md` 的优先级未改动，只把术语换成平实名称（维护者认为该文件用处不大，未扩展其内容）。
+
+---
+
+## 附录 A — 授权与审批语义对账裁决（2026-12-20，Issue #411，R1–R4）
+
+- **授权**：维护者针对 PR #410 后续任务 ①（Issue [#411](https://github.com/marcas-G/Arbor/issues/411)）逐项裁决 R1–R4，全部采取方案 A（单一权威模型、消除并行授权/审批体系）。
+- **代码核实基线**：`origin/master@fca5b4e6`。
+
+### A.1 裁决清单（R1–R4）
+
+| # | 主题 | 裁决与落地要求 |
+|---|---|---|
+| **R1** | 工作区沙箱与网络授权单一权威 | **扩展现有 `WorkspaceSandboxAuthorization` 账本（`AuthorizeWorkspaceSandbox` / `RevokeWorkspaceSandboxAuthorization`）作为唯一底层权威**，取消并行实体 `WorkspaceNetworkGrant` 与独立命令 `SetWorkspaceNetworkMode` / `GrantNetworkRelaxation` / `RevokeNetworkRelaxation`。共享宿主网络对应现有 `networkPolicy.mode = "Enabled"`；新增 `sshAgentForwarding: boolean`（默认 `false`）字段；按工作区记住的域名归入独立记住规则表（`workspace_permission_rules`）。 |
+| **R2** | 统一审批命令收口 | **统一使用单一权威命令 `ResolveApproval`** 承接 5 类审批（`Command \| Domain \| Tool \| Scope \| Formation`）的 3 种裁决（`ApproveOnce \| ApproveAndRemember \| RejectWithFeedback`）。原有 `ResolveExecutableApproval` 与 `ResolveControlApproval` 正式退役，仅保留历史记录只读解码与回放兼容，严禁作为新写入入口。 |
+| **R3** | 旧策略与泛化权限命令处置 | **`DecideSandboxPolicy` 正式退役**（仅只读解码兼容，移除前端 `DecideSandboxPolicyForm`）。**`GrantPermission` / `RevokePermission` 由统一审批记住规则体系（`ResolveApproval(ApproveAndRemember)` + `AddWorkspacePermissionRule` / `RevokeWorkspacePermissionRule`）承接取代**并退役为只读历史兼容，使系统仅保留「工作区沙箱与网络上限（轴 1）」与「审批档位与记住规则（轴 2）」两条清晰主线。 |
+| **R4** | `spawn_agent` 彻底退役 | **维持 `02 §0` 退役结论，不保留兼容别名**。所有并行只读调研统一走规划者 `dispatch_executor(mode: "ParallelReadOnly")`，遵守「同一能力唯一入口」原则。 |
+
+### A.2 经代码核实的硬约束与实现验收清单
+
+1. **R1 — 人类撤权与收紧锁（代码核实结论）**：
+   - **已具备**：`packages/application/src/commands/workspace-sandbox-authorization.ts` 第 136–143 行已拦截父工作区覆盖 `state === "Revoked"` 的完全撤权锁。
+   - **当前代码缺口（须在 `V4-S1` 补齐）**：当人类通过 `AuthorizeWorkspaceSandbox(source: Human)` 对子工作区做**部分收紧**（如 `Enabled → Restricted → Disabled`、`WorkspaceWrite → ReadOnly`、缩窄 `destinations` 或关闭 `sshAgentForwarding`）时，当前头记录状态仍为 `Granted`，父工作区仍可借自身更高上限重新放宽。`V4-S1` 必须补齐人类收紧锁：子工作区存在人类显式授予/收紧的头记录（或撤权锁）时，父工作区在任何维度上都不得超过人类设定的上限，唯有人类可再次放宽。
+2. **R1 — 生效域名名单公式与撤权清理**：
+   - `Restricted` 有效模式下，工作区直接放行名单定义为：**`预置名单 ∪ 授权账本显式 destinations ∪ 本工作区记住的未过期域名`**（`Disabled` 下全部阻断；`Enabled` 下走宿主网络）。
+   - 执行人类完全撤权（`RevokeWorkspaceSandboxAuthorization`）时，立即终止运行中沙箱进程组并**同步清空本工作区已记住的域名规则**，防止未来重新授权后遗留陈旧放行；仅收紧网络模式（如 `Enabled → Restricted`）时保留本工作区记住域名，可按需经 `RevokeWorkspacePermissionRule` 逐条撤销。
+3. **R2 — 审批记住粒度、并发保护与升级期挂起审批**：
+   - 记住粒度按审批种类保留：`Command` 保留 `Exact | Prefix` 规范化命令模式；`Domain` 按主机名精确匹配；`Tool` 按工具全名 `mcp__<server>__<tool>` 精确匹配；`Scope` 与 `Formation` 不可记住。
+   - 保留 `expectedRevision` 乐观并发校验，防止多窗口重复裁决同一审批。
+   - 升级瞬间处于挂起状态的旧审批，迁移后要么可直接经 `ResolveApproval` 完成裁决，要么显式置为失效并向用户给出清晰提示，**严禁卡死**。
+4. **R3 — 限时授权保留、既有有效授权无感迁移与前端切换**：
+   - `workspace_permission_rules` 增加可选 `expires_at`（支持设置页现有的 `1 / 8 / 24` 小时或永久选项；若未来决定移除限时选项须同步删界面并记入 `CHANGELOG.md`）。
+   - 下一个 Schema 迁移必须把当前仍在有效期内、主体为 `WorkspaceAgent` 的 `PermissionGrant` 记录**迁移为等效的 `workspace_permission_rules`**（防止升级后已「始终允许」的用户突然被重新弹窗）；前端从未使用的 `HumanPrincipal` / `Execution` 主体旧记录保持只读归档。
+   - 前端两处入口（对话行内审批卡 `InlineApprovalCard` 的「始终允许」与设置页 `WorkspaceFilePermissionForm` / `GrantPermissionForm`）统一切换至 `ResolveApproval` / `AddWorkspacePermissionRule` / `RevokeWorkspacePermissionRule`，并移除 `DecideSandboxPolicyForm`。
+5. **R4 — `spawn_agent` 退役收尾四项硬验收**：
+   - 同步更新全部系统提示词（含 `packages/agent-runtime/src/prompt-assets.ts`），移除 `spawn_agent` 引导并改为指导规划者使用 `dispatch_executor(ParallelReadOnly)`；
+   - 若模型仍尝试调用 `spawn_agent`，运行时**明确拒绝报错并提示改用 `dispatch_executor(ParallelReadOnly)`**，严禁静默转译为新写入调用；
+   - 历史会话日志中的 `spawn_agent` 记录保持可正常读取、回放与展示；
+   - 新增至少一个功能测试，验证规划者经 `dispatch_executor(ParallelReadOnly)` 并行下发多条独立只读调研并完整回收结果，确认能力零退化。
+
+### A.3 附录 A 一致性审查
+
+- [x] `02 §0 / §3`、`03 §2.2 / §3 / §7.1 / §9`、`00-naming-conventions.md`、`domains/03`、`domains/06` 与 `CURRENT_STATE.md §4` 均已消除 `WorkspaceNetworkGrant` / `SetWorkspaceNetworkMode` / `GrantNetworkRelaxation` / `RevokeNetworkRelaxation`，统一落回单一权威账本 `WorkspaceSandboxAuthorization`。
+- [x] `03 §3` 明确给出了 `AuthorizeWorkspaceSandbox`、`RevokeWorkspaceSandboxAuthorization`、`ResolveApproval`、`AddWorkspacePermissionRule`、`RevokeWorkspacePermissionRule` 以及退役命令 `ResolveExecutableApproval`、`ResolveControlApproval`、`GrantPermission`、`RevokePermission`、`DecideSandboxPolicy` 的去留结论。
+- [x] `02` 保持零具体数值（`1 / 8 / 24` 小时等数值仅出现于 `03`、领域契约与本附录）。
+- [x] `v4-baseline-manifest.json` 已重算并经 `check-design-chain.mjs` 全量验证通过。
