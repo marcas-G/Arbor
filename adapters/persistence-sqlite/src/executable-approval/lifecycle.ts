@@ -392,9 +392,10 @@ export const createExecutableApprovalLifecycleOperations = (
           }
           cancelled.push(toApproval(row));
         }
-        const cancelledDomainRows = yield* run(
+        const cancelledProxyRows = yield* run(
           sql.unsafe<{
             readonly approval_id: string;
+            readonly route_kind: string;
             readonly workspace_id: string | null;
             readonly revision: number;
           }>(
@@ -402,9 +403,10 @@ export const createExecutableApprovalLifecycleOperations = (
                 SET state = 'Cancelled', revision = revision + 1,
                     cancelled_at = ?, cancelled_by = ?,
                     cancellation_reason = ?
-              WHERE execution_id = ? AND route_kind = 'Domain'
+              WHERE execution_id = ?
+                AND (route_kind = 'Domain' OR (route_kind = 'Control' AND action_digest LIKE 'git-receive-pack:%'))
                 AND state = 'Pending'
-              RETURNING approval_id, workspace_id, revision`,
+              RETURNING approval_id, route_kind, workspace_id, revision`,
             [
               input.cancelledAt,
               input.cancelledBy,
@@ -413,9 +415,10 @@ export const createExecutableApprovalLifecycleOperations = (
             ],
           ),
         );
-        for (const item of cancelledDomainRows) {
+        for (const item of cancelledProxyRows) {
           if (item.workspace_id === null) continue;
           const priorRevision = Number(item.revision) - 1;
+          const prefix = item.route_kind === "Control" ? "cap" : "dap";
           yield* run(
             sql.unsafe(
               `UPDATE inbox_entries
@@ -424,7 +427,7 @@ export const createExecutableApprovalLifecycleOperations = (
               [
                 input.cancelledAt,
                 item.workspace_id,
-                `dap:${item.approval_id}:${priorRevision}`,
+                `${prefix}:${item.approval_id}:${priorRevision}`,
               ],
             ),
           );

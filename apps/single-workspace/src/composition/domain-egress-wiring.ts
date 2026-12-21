@@ -22,6 +22,11 @@ import {
   type DomainEgressAuthorizationOutcome,
   type DomainEgressCoordinator,
 } from "../transport/domain-egress-coordinator.js";
+import {
+  createGitReceivePackCoordinator,
+  type GitReceivePackAuthorizationOutcome,
+  type GitReceivePackCoordinator,
+} from "../transport/git-receive-pack-coordinator.js";
 
 export interface DomainEgressRuntimeWiring {
   readonly bindCoordinator: (deps: {
@@ -30,7 +35,9 @@ export interface DomainEgressRuntimeWiring {
       ActionApprovalStoreService,
       | "findById"
       | "putPendingDomain"
+      | "putPendingGitPush"
       | "expirePendingDomain"
+      | "expirePendingApproval"
       | "cancelAllPendingDomain"
     >;
     readonly workspacePermissions: Pick<
@@ -50,6 +57,16 @@ export interface DomainEgressRuntimeWiring {
     readonly signal: AbortSignal;
     readonly sql?: SqlClientService | undefined;
   }) => Promise<DomainEgressAuthorizationOutcome>;
+  readonly authorizeGitReceivePack: (input: {
+    readonly executionId?: ExecutionId | undefined;
+    readonly isVerificationCopy?: boolean | undefined;
+    readonly host: string;
+    readonly repoPath: string;
+    readonly targetRepo: string;
+    readonly phase: "refs" | "pack";
+    readonly signal: AbortSignal;
+    readonly sql?: SqlClientService | undefined;
+  }) => Promise<GitReceivePackAuthorizationOutcome>;
   readonly authorizeFetchDomain: (input: {
     readonly projectId: string;
     readonly workspaceId: string;
@@ -127,6 +144,7 @@ const isVerifierExecution = async (
 export const createDomainEgressRuntimeWiring =
   (): DomainEgressRuntimeWiring => {
     let coordinator: DomainEgressCoordinator | undefined;
+    let gitPushCoordinator: GitReceivePackCoordinator | undefined;
     let boundTx: TransactionPortService | undefined;
     let boundWorkspaces:
       | Pick<WorkspaceRepositoryService, "findById">
@@ -143,6 +161,11 @@ export const createDomainEgressRuntimeWiring =
         boundAuthorizations = deps.authorizations;
         boundSql = deps.sql;
         coordinator ??= createDomainEgressCoordinator({
+          tx: deps.tx,
+          actionApprovals: deps.actionApprovals,
+          workspacePermissions: deps.workspacePermissions,
+        });
+        gitPushCoordinator ??= createGitReceivePackCoordinator({
           tx: deps.tx,
           actionApprovals: deps.actionApprovals,
           workspacePermissions: deps.workspacePermissions,
@@ -179,6 +202,39 @@ export const createDomainEgressRuntimeWiring =
           port: input.port,
           initiator: "sandbox-proxy",
           networkPolicy: input.networkPolicy,
+          isVerificationCopy: input.isVerificationCopy,
+          signal: input.signal,
+        });
+      },
+
+      authorizeGitReceivePack: async (input) => {
+        if (input.isVerificationCopy === true) {
+          return {
+            allowed: false,
+            reason: "sandbox/git-push-denied-in-verification",
+          };
+        }
+        const identity =
+          gitPushCoordinator === undefined
+            ? null
+            : await resolveExecutionProjectAndWorkspace(
+                input.sql ?? boundSql,
+                input.executionId,
+              );
+        if (gitPushCoordinator === undefined || identity === null) {
+          return {
+            allowed: false,
+            reason: "sandbox/git-push-approval-unavailable",
+          };
+        }
+        return gitPushCoordinator.authorize({
+          projectId: identity.projectId,
+          workspaceId: identity.workspaceId,
+          executionId: input.executionId ?? null,
+          host: input.host,
+          repoPath: input.repoPath,
+          targetRepo: input.targetRepo,
+          phase: input.phase,
           isVerificationCopy: input.isVerificationCopy,
           signal: input.signal,
         });
@@ -248,9 +304,11 @@ export const createDomainEgressRuntimeWiring =
 
       notifyResolved: (approvalId) => {
         coordinator?.notifyResolved(approvalId);
+        gitPushCoordinator?.notifyResolved(approvalId);
       },
 
       close: async () => {
+        await gitPushCoordinator?.close();
         await coordinator?.close();
       },
     };

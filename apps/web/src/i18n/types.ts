@@ -370,6 +370,8 @@ export interface GovernanceMessages {
     readonly controlMergeChildTitleNamed: string;
     readonly controlMergeChildDescScoped: string;
     readonly controlMergeChildDescOutOfScope: string;
+    readonly controlGitPushTitle: string;
+    readonly controlGitPushDesc: string;
     readonly execReviewFallbackSummary: string;
     readonly sandboxCardTitle: string;
     readonly sandboxIntro: string;

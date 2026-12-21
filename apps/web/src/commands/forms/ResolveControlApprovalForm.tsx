@@ -54,6 +54,46 @@ function mergeChildSummary(summary: string): MergeChildApprovalPayload | null {
   }
 }
 
+interface GitReceivePackApprovalPayload {
+  readonly action: "GitReceivePack";
+  readonly targetRepo: string;
+  readonly host?: string | undefined;
+  readonly repoPath?: string | undefined;
+  readonly command?: string | undefined;
+}
+
+function gitReceivePackSummary(
+  summary: string,
+): GitReceivePackApprovalPayload | null {
+  try {
+    const value: unknown = JSON.parse(summary);
+    if (typeof value !== "object" || value === null || Array.isArray(value)) {
+      return null;
+    }
+    const record = value as Record<string, unknown>;
+    if (
+      record.action === "GitReceivePack" &&
+      typeof record.targetRepo === "string" &&
+      record.targetRepo.length > 0
+    ) {
+      return {
+        action: "GitReceivePack",
+        targetRepo: record.targetRepo,
+        ...(typeof record.host === "string" ? { host: record.host } : {}),
+        ...(typeof record.repoPath === "string"
+          ? { repoPath: record.repoPath }
+          : {}),
+        ...(typeof record.command === "string"
+          ? { command: record.command }
+          : {}),
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 export function formatControlApprovalDescription(
   summary: string,
   options?: {
@@ -62,6 +102,12 @@ export function formatControlApprovalDescription(
   },
 ): string {
   const dict = options?.locale === "en" ? enMessages : zhCNMessages;
+  const gitPush = gitReceivePackSummary(summary);
+  if (gitPush !== null) {
+    return formatMessage(dict, "governance.forms.controlGitPushDesc", {
+      repo: gitPush.targetRepo,
+    });
+  }
   const merge = mergeChildSummary(summary);
   if (merge !== null) {
     const childLabel =
@@ -97,6 +143,12 @@ export function approvalTitle(
   const dict = options?.locale === "en" ? enMessages : zhCNMessages;
   const t: TranslateFn =
     translate ?? ((key, params) => formatMessage(dict, key, params));
+  const gitPush = gitReceivePackSummary(summary);
+  if (gitPush !== null) {
+    return t("governance.forms.controlGitPushTitle", {
+      repo: gitPush.targetRepo,
+    });
+  }
   const merge = mergeChildSummary(summary);
   if (merge !== null) {
     const childLabel = options?.workspaceNames?.get(merge.childWorkspaceId);

@@ -76,6 +76,19 @@ export interface OpenGitSmartHttpProxyOptions {
     hostname: string,
     signal: AbortSignal,
   ) => Promise<boolean>;
+  /** Optional v4.0 proxy-layer gate for `git-receive-pack` pushes (`#430`):
+   * `Plan` hard-denies, `Ask` requires `Command` approval showing `targetRepo`,
+   * `Bypass` allows + audits. */
+  readonly authorizeReceivePack?: (input: {
+    readonly host: string;
+    readonly repoPath: string;
+    readonly targetRepo: string;
+    readonly phase: "refs" | "pack";
+    readonly signal: AbortSignal;
+  }) => Promise<
+    | { readonly allowed: true }
+    | { readonly allowed: false; readonly reason: string }
+  >;
   readonly maxRequests?: number;
   readonly upstreamProxy?: UpstreamProxySettings | null;
   readonly resolveTargets?: (
@@ -99,10 +112,16 @@ export interface OpenGitSmartHttpProxyOptions {
   ) => Promise<GitSmartUpstreamResponse>;
 }
 
+export type GitSmartService = "git-upload-pack" | "git-receive-pack";
+
 export interface ParsedGitSmartHttpRoute {
   readonly host: string;
   readonly upstreamPath: string;
   readonly method: "GET" | "HEAD" | "POST";
+  readonly service: GitSmartService;
+  readonly repoPath: string;
+  readonly targetRepo: string;
+  readonly phase: "refs" | "pack";
 }
 
 const ALLOWED_GIT_SERVICES = new Set(["git-upload-pack", "git-receive-pack"]);
@@ -195,10 +214,16 @@ export const parseGitSmartHttpRoute = (
     ) {
       return null;
     }
+    const repoPath = repoPathname.slice(0, -"/info/refs".length);
+    const serviceName = service as GitSmartService;
     return {
       host,
-      upstreamPath: `${repoPathname}?service=${service}`,
+      upstreamPath: `${repoPathname}?service=${serviceName}`,
       method,
+      service: serviceName,
+      repoPath,
+      targetRepo: `https://${host}${repoPath}`,
+      phase: "refs",
     };
   }
 
@@ -211,14 +236,32 @@ export const parseGitSmartHttpRoute = (
     repoSegments.length >= 2 &&
     mediaType === "application/x-git-upload-pack-request"
   ) {
-    return { host, upstreamPath: repoPathname, method: "POST" };
+    const repoPath = repoPathname.slice(0, -"/git-upload-pack".length);
+    return {
+      host,
+      upstreamPath: repoPathname,
+      method: "POST",
+      service: "git-upload-pack",
+      repoPath,
+      targetRepo: `https://${host}${repoPath}`,
+      phase: "pack",
+    };
   }
   if (
     repoPathname.endsWith("/git-receive-pack") &&
     repoSegments.length >= 2 &&
     mediaType === "application/x-git-receive-pack-request"
   ) {
-    return { host, upstreamPath: repoPathname, method: "POST" };
+    const repoPath = repoPathname.slice(0, -"/git-receive-pack".length);
+    return {
+      host,
+      upstreamPath: repoPathname,
+      method: "POST",
+      service: "git-receive-pack",
+      repoPath,
+      targetRepo: `https://${host}${repoPath}`,
+      phase: "pack",
+    };
   }
   return null;
 };
@@ -518,6 +561,33 @@ export const openGitSmartHttpProxyServer = async (
           .catch(() => false);
         if (!permitted || controller.signal.aborted) {
           sendError(response, 403, "sandbox/network-denied");
+          return;
+        }
+      }
+      if (
+        parsed.service === "git-receive-pack" &&
+        input.authorizeReceivePack !== undefined
+      ) {
+        const pushDecision = await input
+          .authorizeReceivePack({
+            host: parsed.host,
+            repoPath: parsed.repoPath,
+            targetRepo: parsed.targetRepo,
+            phase: parsed.phase,
+            signal: controller.signal,
+          })
+          .catch(() => ({
+            allowed: false as const,
+            reason: "sandbox/git-push-approval-unavailable",
+          }));
+        if (!pushDecision.allowed || controller.signal.aborted) {
+          sendError(
+            response,
+            403,
+            pushDecision.allowed
+              ? "sandbox/git-push-approval-cancelled"
+              : pushDecision.reason,
+          );
           return;
         }
       }

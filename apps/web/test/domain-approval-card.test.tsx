@@ -231,4 +231,33 @@ describe("DomainApprovalItemCard inside InlineApprovalCard (#425)", () => {
       expect(container.textContent).toBe("");
     });
   });
+
+  it("displays target repository clearly for proxy-layer GitReceivePack Command approvals (#430)", async () => {
+    localStorage.setItem(LOCALE_STORAGE_KEY, "en");
+    setupFetch({
+      unconsumed: [
+        {
+          entryKey: "cap:cap_gitpush_430:0",
+          kind: "Governance",
+          summary: JSON.stringify({
+            action: "GitReceivePack",
+            targetRepo: "https://github.com/org/app.git",
+            host: "github.com",
+            repoPath: "/org/app.git",
+            command: "git push https://github.com/org/app.git",
+          }),
+          watermark: 8,
+        },
+      ],
+    });
+
+    render(
+      wrapProviders(
+        <InlineApprovalCard projectId="prj_1" workspaceId="ws_1" />,
+      ),
+    );
+    await screen.findByText(
+      /Git Push Approval · https:\/\/github\.com\/org\/app\.git/u,
+    );
+  });
 });
