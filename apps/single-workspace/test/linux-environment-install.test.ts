@@ -308,6 +308,50 @@ describe("ensureInternalLinuxSandboxReady", () => {
     expect(reinstallSpy).toHaveBeenCalledTimes(1);
   });
 
+  it("auto-refreshes an existing Enabled-only authority missing the default Restricted tuple", async () => {
+    const { authority } = await prepare();
+    await mkdir(authority, { mode: 0o700 });
+    let probeCount = 0;
+    const reinstallSpy = vi.fn(async () => ({
+      installed: true,
+      status: "QualifiedCandidate",
+      checks: [],
+    }));
+    const paths = {
+      protectedRoot: authority,
+      sourceFile: join(authority, "authority-bundle.json"),
+      highWaterFile: join(authority, "authority-high-water.json"),
+      forensicDirectory: join(authority, "forensic"),
+      sourceIdentity: "host:test",
+    };
+
+    const res = await ensureInternalLinuxSandboxReady({
+      platform: "linux",
+      deps: {
+        findConfig: () => undefined,
+        isDisabledOverride: () => false,
+        getPaths: () => paths,
+        getSource: () => undefined,
+        probe: async () => {
+          probeCount += 1;
+          return {
+            status: "Supported",
+            failureCode: null,
+            networkModes:
+              probeCount === 1 ? ["Enabled"] : ["Restricted", "Enabled"],
+          } as never;
+        },
+        reinstall: reinstallSpy as never,
+      },
+    });
+    expect(res).toEqual({
+      status: "ready",
+      refreshed: true,
+      authorityDirectory: authority,
+    });
+    expect(reinstallSpy).toHaveBeenCalledTimes(1);
+  });
+
   it("blocks startup fail-closed (no fallback) on symlink authority or failed qualification", async () => {
     const { authority } = await prepare();
     const external = join(root as string, "ext-target");

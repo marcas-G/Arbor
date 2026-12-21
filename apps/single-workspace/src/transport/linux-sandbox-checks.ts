@@ -19,10 +19,12 @@ import {
   expectedSandboxLinuxQualificationCasesV2,
   generate,
   ID_PREFIXES,
+  type NetworkPolicyV1,
   networkBrokerControlsV2ForMode,
   parse,
   type SandboxLinuxQualificationArtifactHashV2,
   type SandboxLinuxQualificationManifestV2,
+  type SandboxLinuxQualificationNetworkModeV2,
   sandboxEnforcementRuleSetV2ForProvider,
   WorkId,
   WorkRevision,
@@ -36,9 +38,11 @@ import {
   LINUX_SANDBOX_QUALIFICATION_CONTROLS,
   probeLinuxBwrapHost,
   runSystemdBwrap,
+  type SandboxNetworkBrokerBindingV2,
   verifyLinuxQualificationArtifacts,
 } from "@arbor/sandbox-native-posix";
 import { readInstalledLinuxQualificationArtifact } from "../sandbox/sandbox-linux-artifacts.js";
+import { runLinuxRestrictedNetworkChecks } from "./linux-sandbox-restricted-checks.js";
 
 // Qualification runs outside the daemon, never through a forged Supported
 // capability. These are fixed installer controls, not model-supplied commands.
@@ -262,6 +266,8 @@ export const checkLinuxSandboxEnvironment = async (input: {
         workspace?: string;
         args?: readonly string[];
         limitsOverride?: Partial<OsEnforcedSandboxProcessPolicyV2["limits"]>;
+        networkPolicy?: NetworkPolicyV1;
+        networkBroker?: SandboxNetworkBrokerBindingV2;
       } = {},
     ) => {
       const activeWorkspace = options.workspace ?? workspace;
@@ -269,9 +275,15 @@ export const checkLinuxSandboxEnvironment = async (input: {
         options.limitsOverride === undefined
           ? policy.limits
           : { ...policy.limits, ...options.limitsOverride };
+      const effectiveNetworkPolicy =
+        options.networkPolicy ?? policy.networkPolicy;
       const currentPolicy = {
         ...policy,
         limits: effectiveLimits,
+        networkPolicy: effectiveNetworkPolicy,
+        networkBrokerControls: networkBrokerControlsV2ForMode(
+          effectiveNetworkPolicy.mode,
+        ),
         admittedMounts: policy.admittedMounts.map((mount) =>
           mount.ref === "workspace"
             ? { ...mount, rootPath: activeWorkspace }
@@ -289,6 +301,9 @@ export const checkLinuxSandboxEnvironment = async (input: {
           })),
           writableRegions: [],
         },
+        ...(options.networkBroker === undefined
+          ? {}
+          : { networkBroker: options.networkBroker }),
         executable: "bash",
         args: [
           "-c",
@@ -613,6 +628,11 @@ export const checkLinuxSandboxEnvironment = async (input: {
         tickCounts: await assertStoppedTree(),
       };
     });
+    await runLinuxRestrictedNetworkChecks({
+      runCase,
+      runWithBroker: (script, options) => run(script, options),
+      assertSuccess: success,
+    });
     assert.equal(
       await verifyLinuxQualificationArtifacts(
         artifacts,
@@ -621,13 +641,19 @@ export const checkLinuxSandboxEnvironment = async (input: {
       true,
       "Installed artifacts changed during checks",
     );
-    let manifestRef: string | undefined;
-    const expectedCaseCount =
-      expectedSandboxLinuxQualificationCasesV2("Enabled").length;
-    if (
-      checks.length === expectedCaseCount &&
-      checks.every((check) => check.verdict === "PASS")
-    ) {
+    const writeModeManifest = async (
+      networkMode: SandboxLinuxQualificationNetworkModeV2,
+      fileName: string,
+    ): Promise<`blob:sha256:${string}` | undefined> => {
+      const expectedIds = expectedSandboxLinuxQualificationCasesV2(networkMode);
+      const passedById = new Map(
+        checks
+          .filter((check) => check.verdict === "PASS")
+          .map((check) => [check.caseId, check] as const),
+      );
+      if (!expectedIds.every((caseId) => passedById.has(caseId))) {
+        return undefined;
+      }
       const manifest: SandboxLinuxQualificationManifestV2 = {
         version: 2,
         providerId: "linux-bwrap",
@@ -636,32 +662,66 @@ export const checkLinuxSandboxEnvironment = async (input: {
         osFamily: "Linux",
         osBuild: release(),
         profile: "WorkspaceWrite",
-        networkMode: "Enabled",
+        networkMode,
         networkPolicyCodecVersion: 1,
         enforcementRuleSetDigest: ruleDigest,
         validatedLimits: setupLimits,
         artifactHashes: artifacts,
-        cases: checks.map(({ caseId, evidenceRef }) => ({
-          caseId,
-          evidenceRef,
-          verdict: "PASS",
-        })),
+        cases: expectedIds.map((caseId) => {
+          const matched = passedById.get(caseId);
+          assert.ok(matched);
+          return {
+            caseId,
+            evidenceRef: matched.evidenceRef,
+            verdict: "PASS",
+          };
+        }),
       };
       const canonical = encodeSandboxLinuxQualificationManifestV2(manifest);
       assert.ok(decodeCanonicalSandboxLinuxQualificationManifestV2(canonical));
-      await writeFile(join(output, "manifest.json"), canonical, {
+      await writeFile(join(output, fileName), canonical, {
         flag: "wx",
         mode: 0o600,
       });
-      manifestRef = `blob:sha256:${hash(canonical)}`;
-    }
+      return `blob:sha256:${hash(canonical)}`;
+    };
+    const manifestRef = await writeModeManifest("Enabled", "manifest.json");
+    const restrictedManifestRef = await writeModeManifest(
+      "Restricted",
+      "manifest-restricted.json",
+    );
+    const manifestRefs = [
+      ...(restrictedManifestRef === undefined
+        ? []
+        : [
+            {
+              networkMode: "Restricted" as const,
+              fileName: "manifest-restricted.json",
+              manifestRef: restrictedManifestRef,
+            },
+          ]),
+      ...(manifestRef === undefined
+        ? []
+        : [
+            {
+              networkMode: "Enabled" as const,
+              fileName: "manifest.json",
+              manifestRef,
+            },
+          ]),
+    ];
     const report = {
       version: 1,
-      status: manifestRef === undefined ? "Failed" : "QualifiedCandidate",
+      status:
+        manifestRef !== undefined && restrictedManifestRef !== undefined
+          ? "QualifiedCandidate"
+          : "Failed",
       installed: false,
       output,
       inventoryRef,
       manifestRef: manifestRef ?? null,
+      restrictedManifestRef: restrictedManifestRef ?? null,
+      manifestRefs,
       checks,
     };
     await writeFile(
@@ -677,6 +737,8 @@ export const checkLinuxSandboxEnvironment = async (input: {
       installed: false,
       output,
       manifestRef: null,
+      restrictedManifestRef: null,
+      manifestRefs: [],
       error: error instanceof Error ? error.message : String(error),
       checks,
     };

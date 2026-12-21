@@ -263,7 +263,7 @@ export const makeCreateProjectHandler = (
                 providerId: "linux-bwrap",
                 networkPolicy: {
                   version: 1,
-                  mode: "Enabled",
+                  mode: "Restricted",
                   destinations: [],
                 },
               },

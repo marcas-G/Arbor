@@ -226,6 +226,24 @@ export const hasLinuxSupportedQualificationSync = (
   }
 };
 
+export const hasLinuxWorkspaceWriteRestrictedQualificationSync = (
+  source: TrustedHostConfigurationSourceService | undefined,
+): boolean => {
+  if (source === undefined || process.platform !== "linux") return false;
+  try {
+    const current = Effect.runSync(readCurrentAuthorityBundle(source));
+    return (
+      current !== undefined &&
+      rowsFromCanonicalJson(current).some(
+        (row) =>
+          row.profile === "WorkspaceWrite" && row.networkMode === "Restricted",
+      )
+    );
+  } catch {
+    return false;
+  }
+};
+
 export const hasLinuxWorkspaceWriteEnabledQualificationSync = (
   source: TrustedHostConfigurationSourceService | undefined,
 ): boolean => {
@@ -236,7 +254,8 @@ export const hasLinuxWorkspaceWriteEnabledQualificationSync = (
       current !== undefined &&
       rowsFromCanonicalJson(current).some(
         (row) =>
-          row.profile === "WorkspaceWrite" && row.networkMode === "Enabled",
+          row.profile === "WorkspaceWrite" &&
+          (row.networkMode === "Restricted" || row.networkMode === "Enabled"),
       )
     );
   } catch {

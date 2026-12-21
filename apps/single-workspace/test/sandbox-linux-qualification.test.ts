@@ -15,13 +15,19 @@ import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import {
   hasLinuxSupportedQualificationSync,
+  hasLinuxWorkspaceWriteEnabledQualificationSync,
+  hasLinuxWorkspaceWriteRestrictedQualificationSync,
   readLinuxSupportedQualificationRows,
 } from "../src/sandbox/sandbox-linux-qualification.js";
 
 const hash = (value: string) =>
   createHash("sha256").update(value, "utf8").digest("hex");
 
-const sourceFor = (supported: boolean, drifted = false) => {
+const sourceFor = (
+  supported: boolean,
+  drifted = false,
+  networkMode: "Enabled" | "Restricted" = "Enabled",
+) => {
   const issuerConfig = {
     version: 1 as const,
     revision: 1,
@@ -62,7 +68,7 @@ const sourceFor = (supported: boolean, drifted = false) => {
             osBuild: release(),
             tuple: {
               profile: "WorkspaceWrite" as const,
-              networkMode: "Enabled" as const,
+              networkMode,
               networkPolicyCodecVersion: 1 as const,
               enforcementRuleSetDigest: ruleDigest,
             },
@@ -146,5 +152,20 @@ describe("Linux qualification source projection", () => {
       [],
     );
     expect(hasLinuxSupportedQualificationSync(source)).toBe(false);
+  });
+
+  it("recognizes WorkspaceWrite × Restricted as a qualified baseline tuple (#424)", () => {
+    const restricted = sourceFor(true, false, "Restricted");
+    expect(hasLinuxWorkspaceWriteRestrictedQualificationSync(restricted)).toBe(
+      true,
+    );
+    expect(hasLinuxWorkspaceWriteEnabledQualificationSync(restricted)).toBe(
+      true,
+    );
+    const enabled = sourceFor(true, false, "Enabled");
+    expect(hasLinuxWorkspaceWriteRestrictedQualificationSync(enabled)).toBe(
+      false,
+    );
+    expect(hasLinuxWorkspaceWriteEnabledQualificationSync(enabled)).toBe(true);
   });
 });

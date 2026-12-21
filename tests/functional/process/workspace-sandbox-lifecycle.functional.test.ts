@@ -215,6 +215,9 @@ describe("Workspace Sandbox End-to-End Lifecycle Acceptance", () => {
                   if (rootAuth.value.state === "Granted") {
                     expect(rootAuth.value.profile).toBe("WorkspaceWrite");
                     expect(rootAuth.value.providerId).toBe("linux-bwrap");
+                    expect(rootAuth.value.networkPolicy.mode).toBe(
+                      "Restricted",
+                    );
                   }
                 }
 
@@ -252,7 +255,7 @@ describe("Workspace Sandbox End-to-End Lifecycle Acceptance", () => {
                   fencingGeneration: parentGeneration,
                 };
                 const runAllocate = (
-                  mode: "Disabled" | "Enabled",
+                  mode: "Disabled" | "Restricted" | "Enabled",
                   turnNo: number,
                 ) =>
                   allocateHandler.handle({
@@ -293,8 +296,15 @@ describe("Workspace Sandbox End-to-End Lifecycle Acceptance", () => {
                   ),
                 ).toBe(true);
 
-                // Step 1: Parent allocates qualified (WorkspaceWrite x Enabled) tuple to Child.
-                const allocated = yield* runAllocate("Enabled", 2);
+                // Failure path 1b: Parent on default Restricted baseline cannot
+                // widen Child to Enabled (exceeds parent ceiling).
+                const exceedingCeiling = yield* Effect.result(
+                  runAllocate("Enabled", 2),
+                );
+                expect(exceedingCeiling._tag).toBe("Failure");
+
+                // Step 1: Parent allocates qualified (WorkspaceWrite x Restricted) tuple to Child.
+                const allocated = yield* runAllocate("Restricted", 3);
                 expect(allocated._tag).toBe("Observation");
                 const childAuth = yield* tx.transact(
                   authorizations.findCurrent(PROJECT_ID, CHILD_WS),
@@ -304,7 +314,9 @@ describe("Workspace Sandbox End-to-End Lifecycle Acceptance", () => {
                   expect(childAuth.value.state).toBe("Granted");
                   if (childAuth.value.state === "Granted") {
                     expect(childAuth.value.profile).toBe("WorkspaceWrite");
-                    expect(childAuth.value.networkPolicy.mode).toBe("Enabled");
+                    expect(childAuth.value.networkPolicy.mode).toBe(
+                      "Restricted",
+                    );
                   }
                   expect(childAuth.value.authorizationRevision).toBeGreaterThan(
                     initialChildRev,
@@ -469,7 +481,7 @@ describe("Workspace Sandbox End-to-End Lifecycle Acceptance", () => {
                   }),
                 ).toBeUndefined();
                 expect(
-                  (yield* Effect.result(runAllocate("Enabled", 3)))._tag,
+                  (yield* Effect.result(runAllocate("Restricted", 4)))._tag,
                 ).toBe("Failure");
               }),
               layer,
