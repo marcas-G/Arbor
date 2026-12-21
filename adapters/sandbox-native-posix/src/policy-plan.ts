@@ -1,13 +1,4 @@
-import {
-  closeSync,
-  constants,
-  existsSync,
-  fstatSync,
-  lstatSync,
-  openSync,
-  readSync,
-  realpathSync,
-} from "node:fs";
+import { existsSync, lstatSync, realpathSync } from "node:fs";
 import {
   basename,
   dirname,
@@ -42,6 +33,10 @@ import {
 } from "./host-mount-socket-guard.js";
 import { resolveHostNodeToolchainMounts } from "./host-toolchain-mounts.js";
 import { buildLandlockAbstractUnixArgvPrefix } from "./landlock-abstract-unix.js";
+import {
+  readRegularTextNoFollow,
+  resolveProtectedPathMounts,
+} from "./protected-path-mounts.js";
 import {
   LINUX_BWRAP_PROVIDER_ID,
   MACOS_SEATBELT_PROVIDER_ID,
@@ -404,26 +399,6 @@ const appendNetworkBrokerMounts = (
   return networkNodeHost;
 };
 
-const readRegularTextNoFollow = (
-  filePath: string,
-  maxBytes = 4096,
-): string | undefined => {
-  const fd = openSync(
-    filePath,
-    constants.O_RDONLY |
-      (constants.O_NOFOLLOW ?? 0) |
-      (constants.O_NONBLOCK ?? 0),
-  );
-  try {
-    if (!fstatSync(fd).isFile()) return undefined;
-    const buffer = Buffer.allocUnsafe(maxBytes);
-    const bytesRead = readSync(fd, buffer, 0, maxBytes, 0);
-    return buffer.subarray(0, bytesRead).toString("utf8");
-  } finally {
-    closeSync(fd);
-  }
-};
-
 const resolveWorktreeGitDirs = (
   mountRoot: string,
 ): ReadonlyArray<{
@@ -590,6 +565,14 @@ export const buildBwrapPlanWithRuntime = (
     }
     argv.push(access === "ReadWrite" ? "--bind" : "--ro-bind", gitDir, gitDir);
   }
+  const protectedOverlays = resolveProtectedPathMounts({
+    roots: validated.roots,
+    extraGitDirs: sortedExtraGitDirs,
+  });
+  if (protectedOverlays._tag === "Unavailable") {
+    return protectedOverlays;
+  }
+  argv.push(...protectedOverlays.argvArgs);
   // The project mounts are the only writable user resources. A process still
   // needs the host's read-only ELF loader and ordinary developer tools such as
   // bash, git and the system compiler. These fixed roots are never derived
@@ -720,6 +703,9 @@ export const buildBwrapPlanWithRuntime = (
     cwd: "/",
     env,
     requestedLimits: input.policy.limits,
+    ...(protectedOverlays.cleanupPaths.length > 0
+      ? { placeholderCleanupPaths: protectedOverlays.cleanupPaths }
+      : {}),
   };
 };
 

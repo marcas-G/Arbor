@@ -18,11 +18,11 @@ import { bounded, type ToolExecutor } from "../runtime.js";
 import { buildEditDiffPreview } from "./edit-diff.js";
 import { executeFilesystemTool } from "./filesystem-result.js";
 import {
-  assertWritableTargetNotGit,
   readRegularText,
   replaceTextHunk,
   withSandboxParent,
 } from "./filesystem-walk.js";
+import { assertWritableTargetNotProtected } from "./protected-paths.js";
 
 const MAX_EDIT_BYTES = 5_000_000;
 const MAX_EDITS_PER_CALL = 50;
@@ -101,7 +101,7 @@ export const multiEditExecutor: ToolExecutor = {
             target: { mount: string; path: string };
             edits: ReadonlyArray<SingleHunkEdit>;
           };
-          assertWritableTargetNotGit(args.target.path, "multi_edit");
+          assertWritableTargetNotProtected(sandbox, args.target, "multi_edit");
           return withSandboxParent(
             sandbox,
             args.target,

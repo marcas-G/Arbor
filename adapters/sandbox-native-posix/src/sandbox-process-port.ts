@@ -15,6 +15,7 @@ import type {
 } from "@arbor/ports";
 import { Effect } from "effect";
 import { probeMacOSSeatbelt } from "./host-probe.js";
+import { acquireProtectedPlaceholderCleanupLease } from "./protected-path-mounts.js";
 import {
   EXPERIMENTAL_VERSION,
   LINUX_BWRAP_PROVIDER_ID,
@@ -474,17 +475,24 @@ export const makeNativePosixSandboxProcessPortWithDeps = (
                 capability.capabilityRevision,
               );
             }
-            const execute =
-              options.execute ??
-              ((value, currentRequest, currentSignal) =>
-                deps.runSystemdBwrap(
-                  value,
-                  currentRequest.timeoutMs,
-                  currentSignal,
-                  currentRequest.onOutputChunk,
-                  currentRequest.onStdinReady,
-                ));
-            return await execute(plan, request, signal);
+            const releasePlaceholders = acquireProtectedPlaceholderCleanupLease(
+              plan.placeholderCleanupPaths,
+            );
+            try {
+              const execute =
+                options.execute ??
+                ((value, currentRequest, currentSignal) =>
+                  deps.runSystemdBwrap(
+                    value,
+                    currentRequest.timeoutMs,
+                    currentSignal,
+                    currentRequest.onOutputChunk,
+                    currentRequest.onStdinReady,
+                  ));
+              return await execute(plan, request, signal);
+            } finally {
+              releasePlaceholders();
+            }
           } catch (error) {
             if (error instanceof NativeProcessCleanupFailure) throw error;
             return unavailable(

@@ -1,9 +1,13 @@
 import { bounded, type ToolExecutionResult } from "../runtime.js";
+import { WorkspaceProtectedPathError } from "./protected-paths.js";
 
 const GENERIC_FILESYSTEM_ERROR =
   "filesystem target could not be resolved or accessed inside the sandbox";
 
 const formatSafeFilesystemError = (error: unknown): string => {
+  if (error instanceof WorkspaceProtectedPathError) {
+    return error.message;
+  }
   if (typeof error === "object" && error !== null && "code" in error) {
     const code = (error as NodeJS.ErrnoException).code;
     switch (code) {

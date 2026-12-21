@@ -1,4 +1,8 @@
-import type { ResourceAddress, Workspace } from "@arbor/domain";
+import {
+  type ResourceAddress,
+  WORKSPACE_PROTECTED_PATH_ERROR_CODE,
+  type Workspace,
+} from "@arbor/domain";
 import type {
   CanonicalToolObservation,
   EnvironmentRevisionStoreService,
@@ -20,6 +24,11 @@ import {
   requestedFilesystemTargets,
   requestedMountRefs,
 } from "../requested-resources.js";
+import {
+  extractWriteToolRelativeTargets,
+  FS_WRITE_TOOL_NAMES,
+  findProtectedWorkspacePathViolation,
+} from "../tools/protected-paths.js";
 import {
   isV39ResourceResolutionStale,
   operationalFailure,
@@ -369,6 +378,49 @@ export const resolveInvocationResources = (
           "ResourceResolutionDenied",
         ),
       };
+    }
+
+    if (!hasVerifiedReplayBinding && FS_WRITE_TOOL_NAMES.has(intent.toolName)) {
+      const boundaryFsRegion = boundaryRegions.find(
+        (candidate) =>
+          candidate.resourceSpaceId === "filesystem" &&
+          typeof candidate.normalizedRegion === "object" &&
+          candidate.normalizedRegion !== null &&
+          typeof (candidate.normalizedRegion as { readonly path?: unknown })
+            .path === "string",
+      );
+      const workspaceBoundaryPath =
+        (
+          boundaryFsRegion?.normalizedRegion as
+            | { readonly path?: string }
+            | undefined
+        )?.path ?? address?.path;
+      if (typeof workspaceBoundaryPath === "string") {
+        const blockAncestors =
+          intent.toolName === "delete" || intent.toolName === "move";
+        for (const rawTarget of extractWriteToolRelativeTargets(
+          intent.toolName,
+          intent.argumentsJson,
+        )) {
+          const violation = findProtectedWorkspacePathViolation(
+            workspaceBoundaryPath,
+            rawTarget,
+            { blockAncestors },
+          );
+          if (violation !== undefined) {
+            return {
+              _tag: "Terminal" as const,
+              observation: yield* recordNoEffectDenial(
+                definition.sideEffectSemantics,
+                regions,
+                "ResourceAdmissionDenied",
+                false,
+                `${WORKSPACE_PROTECTED_PATH_ERROR_CODE}: ${intent.toolName} cannot modify protected workspace path (${violation})`,
+              ),
+            };
+          }
+        }
+      }
     }
 
     return {
