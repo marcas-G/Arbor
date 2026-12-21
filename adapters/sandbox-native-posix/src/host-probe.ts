@@ -11,6 +11,10 @@ import {
   sandboxEnforcementRuleSetV2ForProvider,
 } from "@arbor/domain";
 import {
+  evaluateLinuxAbstractUnixIsolation,
+  LINUX_LANDLOCK_LAUNCHER_EXECUTABLE,
+} from "./landlock-abstract-unix.js";
+import {
   EXPERIMENTAL_VERSION,
   LINUX_BWRAP_PROVIDER_ID,
   type LinuxProbeInput,
@@ -335,6 +339,27 @@ export const probeLinuxBwrapWithDeps = async (
     expectedRuleSetDigest,
     rowIdentityMatches,
   });
+  const readFile = input.readFile ?? hostReadFile;
+  const lsmList =
+    input.platform === "linux"
+      ? await readFile("/sys/kernel/security/lsm")
+      : undefined;
+  const resolvedOsRelease =
+    input.osRelease ?? (input.platform === "linux" ? release() : undefined);
+  const abstractUnixIsolation = evaluateLinuxAbstractUnixIsolation({
+    platform: input.platform,
+    ...(resolvedOsRelease === undefined
+      ? {}
+      : { osRelease: resolvedOsRelease }),
+    ...(lsmList === undefined ? {} : { lsmList }),
+    launcherAvailable:
+      input.landlockLauncherAvailable ??
+      (input.platform === "linux" &&
+        existsSync(LINUX_LANDLOCK_LAUNCHER_EXECUTABLE)),
+    ...(input.landlockAbiVersion === undefined
+      ? {}
+      : { probedLandlockAbiVersion: input.landlockAbiVersion }),
+  });
   return {
     providerId: LINUX_BWRAP_PROVIDER_ID,
     providerVersion: firstRow?.providerVersion ?? EXPERIMENTAL_VERSION,
@@ -363,6 +388,7 @@ export const probeLinuxBwrapWithDeps = async (
     networkModes: [...new Set(qualifiedRows.map((row) => row.networkMode))],
     failureCode,
     prerequisites: linuxPrerequisiteStatuses(probe),
+    abstractUnixIsolation,
   };
 };
 

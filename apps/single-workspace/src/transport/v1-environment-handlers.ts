@@ -21,6 +21,13 @@ export interface LinuxSandboxProbeResult {
   readonly networkModes: ReadonlyArray<string>;
   readonly failureCode: string | null;
   readonly prerequisites: Readonly<Record<string, unknown>>;
+  readonly abstractUnixIsolation?: {
+    readonly status: "Enforced" | "Degraded" | "NotApplicable";
+    readonly mechanism: "landlock-abi-v6" | "none";
+    readonly landlockAbiVersion: number | null;
+    readonly reason?: string;
+    readonly notice: string;
+  };
 }
 
 export interface EnvironmentRecheckResponse {

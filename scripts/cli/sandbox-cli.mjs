@@ -103,6 +103,9 @@ export const runSandboxCli = async ({
         authorityDir: paths.protectedRoot,
         installed: source !== undefined,
         processExecutionMode: ready ? "NativeOsSupportedOnly" : "Disabled",
+        ...(capability.abstractUnixIsolation === undefined
+          ? {}
+          : { abstractUnixIsolation: capability.abstractUnixIsolation }),
       };
       if (json) {
         stdout(`${JSON.stringify(payload, null, 2)}\n`);
@@ -112,6 +115,13 @@ export const runSandboxCli = async ({
             ? `✓ Linux 沙箱已就绪（NativeOsSupportedOnly，权威目录：${paths.protectedRoot}）\n`
             : `✓ Linux sandbox is ready (NativeOsSupportedOnly, authority: ${paths.protectedRoot})\n`,
         );
+        if (capability.abstractUnixIsolation?.status === "Degraded") {
+          stdout(
+            locale === "zh-CN"
+              ? `ℹ 提示：当前内核未启用 Landlock ABI v6（需要 Linux 6.12+），手动切到完全联网（Enabled）档位时不会拦截宿主抽象 Unix 套接字；默认的受控联网（Restricted）档位不受影响。\n`
+              : `ℹ Notice: ${capability.abstractUnixIsolation.notice}\n`,
+          );
+        }
       } else {
         stdout(
           locale === "zh-CN"

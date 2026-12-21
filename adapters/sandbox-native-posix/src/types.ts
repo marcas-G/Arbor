@@ -10,6 +10,9 @@ import type {
   SandboxProcessOutcome,
   SandboxProcessRequest,
 } from "@arbor/ports";
+import type { LinuxAbstractUnixIsolationDiagnostic } from "./landlock-abstract-unix.js";
+
+export type { LinuxAbstractUnixIsolationDiagnostic };
 
 export const LINUX_BWRAP_PROVIDER_ID = "linux-bwrap";
 export const MACOS_SEATBELT_PROVIDER_ID = "macos-seatbelt";
@@ -71,6 +74,12 @@ export interface LinuxProbeInput {
   readonly readQualificationArtifact?: (
     role: SandboxLinuxQualificationArtifactHashV2["role"],
   ) => Promise<Uint8Array | undefined>;
+  /** Optional host-probed Landlock ABI version (Linux 6.12+ => >= 6). */
+  readonly landlockAbiVersion?: number | null;
+  /** Optional override for whether the Landlock launcher executable exists. */
+  readonly landlockLauncherAvailable?: boolean;
+  /** Optional OS release override for unit testing Landlock diagnostics. */
+  readonly osRelease?: string;
 }
 
 export interface SeatbeltProbeInput {
@@ -89,6 +98,7 @@ export interface SeatbeltProbe {
 export interface NativePosixCapability extends SandboxProviderCapability {
   readonly failureCode: string | null;
   readonly prerequisites: Readonly<Record<string, PrerequisiteStatus>>;
+  readonly abstractUnixIsolation?: LinuxAbstractUnixIsolationDiagnostic;
   readonly qualificationEvidenceRefs?: ReadonlyArray<string>;
   /** Process-local exact proofs, not a wire or persisted capability contract.
    * Profile/network lists alone must never create an unqualified cross product. */
