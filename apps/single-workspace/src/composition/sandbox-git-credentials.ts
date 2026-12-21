@@ -274,6 +274,23 @@ export const buildNativePosixSandboxPort = (
                   signal,
                   sql,
                 }),
+              authorizeGitReceivePack: ({
+                host,
+                repoPath,
+                targetRepo,
+                phase,
+                signal,
+              }) =>
+                domainEgressWiring.authorizeGitReceivePack({
+                  executionId: context?.executionId,
+                  isVerificationCopy: context?.isVerificationCopy,
+                  host,
+                  repoPath,
+                  targetRepo,
+                  phase,
+                  signal,
+                  sql,
+                }),
             }
           : {}),
       });

@@ -47,6 +47,8 @@ export type GovernanceExtraForms = Pick<
   | "controlMergeChildTitleNamed"
   | "controlMergeChildDescScoped"
   | "controlMergeChildDescOutOfScope"
+  | "controlGitPushTitle"
+  | "controlGitPushDesc"
   | "execReviewFallbackSummary"
   | "sandboxCardTitle"
   | "sandboxIntro"
@@ -160,6 +162,8 @@ export const governanceFormsZhCN: GovernanceExtraForms = {
     "将子工作区“{name}”的改动合并到当前工作区（校验写入范围）。",
   controlMergeChildDescOutOfScope:
     "将子工作区“{name}”的改动合并到当前工作区（包含范围外文件）。",
+  controlGitPushTitle: "Git 推送审批 · {repo}",
+  controlGitPushDesc: "允许向远程 Git 仓库 {repo} 推送代码。",
   execReviewFallbackSummary: "请确认是否放行该工具操作，或退回并要求调整。",
   sandboxCardTitle: "选择执行沙箱策略",
   sandboxIntro: "为此工作区保存沙箱策略（不会立即触发运行）。",

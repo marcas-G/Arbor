@@ -54,6 +54,8 @@ export const governanceFormsEn: GovernanceExtraForms = {
     'Merge changes from child workspace "{name}" into the parent workspace (within write scope).',
   controlMergeChildDescOutOfScope:
     'Merge changes from child workspace "{name}" into the parent workspace (including out-of-scope files).',
+  controlGitPushTitle: "Git Push Approval · {repo}",
+  controlGitPushDesc: "Allow pushing commits to remote Git repository {repo}.",
   execReviewFallbackSummary: "Review and approve or reject this tool action.",
   sandboxCardTitle: "Choose Execution Sandbox Policy",
   sandboxIntro:

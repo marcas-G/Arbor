@@ -71,6 +71,17 @@ export interface NetworkProxyBrokerV2Dependencies {
     | { readonly allowed: true }
     | { readonly allowed: false; readonly reason: string }
   >;
+  /** Optional v4.0 proxy-layer `git-receive-pack` push gate (`#430`). */
+  readonly authorizeGitReceivePack?: (input: {
+    readonly host: string;
+    readonly repoPath: string;
+    readonly targetRepo: string;
+    readonly phase: "refs" | "pack";
+    readonly signal: AbortSignal;
+  }) => Promise<
+    | { readonly allowed: true }
+    | { readonly allowed: false; readonly reason: string }
+  >;
 }
 
 const resolveBrokerSocketDirectory = async (
@@ -374,6 +385,9 @@ export const openNetworkProxyBrokerV2 = async (
                   ).allowed,
               };
             })()),
+        ...(dependencies.authorizeGitReceivePack === undefined
+          ? {}
+          : { authorizeReceivePack: dependencies.authorizeGitReceivePack }),
         ...(dependencies.upstreamProxy !== undefined
           ? { upstreamProxy: dependencies.upstreamProxy }
           : {}),

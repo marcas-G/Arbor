@@ -202,6 +202,7 @@ export const ControlApprovalStoreLive: Layer.Layer<
                      FROM action_approvals
                     WHERE route_kind = 'Control' AND execution_id = ?
                       AND state = 'Pending'
+                      AND action_digest NOT LIKE 'git-receive-pack:%'
                     ORDER BY requested_at, approval_id LIMIT 1`
                 : `SELECT * FROM control_action_approvals
                     WHERE execution_id = ? AND state = 'Pending'

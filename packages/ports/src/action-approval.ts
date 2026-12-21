@@ -63,6 +63,20 @@ export interface PutPendingDomainApprovalInput {
   readonly expiresAt: string;
 }
 
+export interface PutPendingGitPushApprovalInput {
+  readonly approvalId: string;
+  readonly projectId: ProjectId;
+  readonly workspaceId: WorkspaceId;
+  readonly executionId: ExecutionId | null;
+  readonly targetRepo: string;
+  readonly host: string;
+  readonly repoPath: string;
+  readonly argumentsJson: string;
+  readonly targetMetadataJson?: string | null | undefined;
+  readonly requestedAt: string;
+  readonly expiresAt: string;
+}
+
 export interface DecideUnifiedApprovalInput {
   readonly approvalId: string;
   readonly expectedRevision: number;
@@ -88,6 +102,13 @@ export interface ActionApprovalStoreService {
     ActionApprovalStoreError,
     TransactionScope
   >;
+  readonly putPendingGitPush?: (
+    input: PutPendingGitPushApprovalInput,
+  ) => Effect.Effect<
+    UnifiedActionApprovalRecord,
+    ActionApprovalStoreError,
+    TransactionScope
+  >;
   readonly decide: (
     input: DecideUnifiedApprovalInput,
   ) => Effect.Effect<
@@ -108,6 +129,11 @@ export interface ActionApprovalStoreService {
     readonly cancellationReason: string;
   }) => Effect.Effect<number, ActionApprovalStoreError, TransactionScope>;
   readonly expirePendingDomain?: (input: {
+    readonly approvalId: string;
+    readonly expectedRevision: number;
+    readonly expiredAt: string;
+  }) => Effect.Effect<boolean, ActionApprovalStoreError, TransactionScope>;
+  readonly expirePendingApproval?: (input: {
     readonly approvalId: string;
     readonly expectedRevision: number;
     readonly expiredAt: string;

@@ -91,6 +91,10 @@ describe("DRP-5 non-MITM host HTTP->HTTPS git smart proxy", () => {
       host: "github.com",
       upstreamPath: "/org/repo.git/info/refs?service=git-upload-pack",
       method: "GET",
+      service: "git-upload-pack",
+      repoPath: "/org/repo.git",
+      targetRepo: "https://github.com/org/repo.git",
+      phase: "refs",
     });
     expect(
       parseGitSmartHttpRoute(
@@ -102,6 +106,10 @@ describe("DRP-5 non-MITM host HTTP->HTTPS git smart proxy", () => {
       host: "gitlab.com",
       upstreamPath: "/team/sub/repo.git/git-receive-pack",
       method: "POST",
+      service: "git-receive-pack",
+      repoPath: "/team/sub/repo.git",
+      targetRepo: "https://gitlab.com/team/sub/repo.git",
+      phase: "pack",
     });
 
     for (const bad of [
