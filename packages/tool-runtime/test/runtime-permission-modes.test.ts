@@ -82,17 +82,29 @@ const fetchDefinition: ToolDefinition = {
   source: "Builtin",
 };
 
-const writeDefinition: ToolDefinition = {
-  name: "write",
-  version: "1",
-  hash: "write-v1",
-  description: "Write workspace file",
+const makeSourceWriteDefinition = (
+  name: string,
+  version = "1",
+): ToolDefinition => ({
+  name,
+  version,
+  hash: `${name}-v${version}`,
+  description: `Source write tool ${name}`,
   inputSchemaJson: JSON.stringify({ type: "object" }),
   resultSchemaJson: JSON.stringify({ type: "object" }),
   capabilityMetadata: ["fs:write"],
   sideEffectSemantics: "Idempotent",
   source: "Builtin",
-};
+});
+
+const sourceWriteDefinitions: ReadonlyArray<ToolDefinition> = [
+  makeSourceWriteDefinition("write"),
+  makeSourceWriteDefinition("edit"),
+  makeSourceWriteDefinition("multi_edit"),
+  makeSourceWriteDefinition("patch", "2"),
+  makeSourceWriteDefinition("delete"),
+  makeSourceWriteDefinition("move"),
+];
 
 const shellDefinition: ToolDefinition = {
   name: "shell",
@@ -109,7 +121,7 @@ const shellDefinition: ToolDefinition = {
 const definitions = [
   readDefinition,
   fetchDefinition,
-  writeDefinition,
+  ...sourceWriteDefinitions,
   shellDefinition,
 ];
 
@@ -172,17 +184,18 @@ const runWithRuntime = async (input: {
         resultRef: null,
       }),
   };
-  const writeExecutor: ToolExecutor = {
-    name: "write",
-    write: true,
-    requiresApproval: () => false,
-    execute: () =>
-      Effect.succeed({
-        settlement: { _tag: "Success" },
-        observation: { text: "write-ok", truncated: false },
-        resultRef: null,
-      }),
-  };
+  const sourceWriteExecutors: ReadonlyArray<ToolExecutor> =
+    sourceWriteDefinitions.map((definition) => ({
+      name: definition.name,
+      write: true,
+      requiresApproval: () => false,
+      execute: () =>
+        Effect.succeed({
+          settlement: { _tag: "Success" as const },
+          observation: { text: `${definition.name}-ok`, truncated: false },
+          resultRef: null,
+        }),
+    }));
   const shellExecutor = createShellExecutor();
   const baseShellExecute = shellExecutor.execute;
   const wrappedShellExecutor: ToolExecutor = {
@@ -351,7 +364,12 @@ const runWithRuntime = async (input: {
 
   const layer = Layer.provideMerge(
     ToolRuntimeLive(
-      [readExecutor, fetchExecutor, writeExecutor, wrappedShellExecutor],
+      [
+        readExecutor,
+        fetchExecutor,
+        ...sourceWriteExecutors,
+        wrappedShellExecutor,
+      ],
       {
         processExecutionMode: "NativeOsSupportedOnly",
         nativeOsSupportedTupleAvailable: true,
@@ -450,13 +468,46 @@ describe("ToolRuntimeLive workspace 3-tier permission modes", () => {
     expect(shellResult.executedCommands).toEqual([]);
   });
 
-  it("Plan mode exempts independent Verifier and clamps child Bypass ceiling", async () => {
-    const verifierWrite = await runWithRuntime({
+  it("hard-denies independent Verifier on all source-write tools across Plan/Ask/Bypass while allowing read and isolated-copy shell, and clamps child Bypass ceiling (INV-05)", async () => {
+    for (const mode of ["Plan", "Ask", "Bypass"] as const) {
+      for (const writeTool of [
+        "write",
+        "edit",
+        "multi_edit",
+        "patch",
+        "delete",
+        "move",
+      ] as const) {
+        const denied = await runWithRuntime({
+          modes: [modeRecord(parentWorkspaceId, mode)],
+          toolName: writeTool,
+          verifier: true,
+        });
+        expect(denied.observation).toMatchObject({
+          _tag: "Denied",
+          reasonCode: "InvocationAuthorityDenied",
+        });
+      }
+    }
+
+    const verifierRead = await runWithRuntime({
       modes: [modeRecord(parentWorkspaceId, "Plan")],
-      toolName: "write",
+      toolName: "read",
       verifier: true,
     });
-    expect(verifierWrite.observation._tag).toBe("Success");
+    expect(verifierRead.observation._tag).toBe("Success");
+
+    const verifierShell = await runWithRuntime({
+      modes: [modeRecord(parentWorkspaceId, "Plan")],
+      toolName: "shell",
+      argumentsJson: JSON.stringify({
+        command: "pnpm test",
+        cwd: { mount: "workspace", path: "." },
+      }),
+      verifier: true,
+    });
+    expect(verifierShell.observation._tag).toBe("Success");
+    expect(verifierShell.executedCommands).toEqual(["pnpm test"]);
 
     const childWrite = await runWithRuntime({
       workspaceId: childWorkspaceId,

@@ -455,6 +455,11 @@ describe("TurnProfileResolver", () => {
             sideEffectSemantics: "Idempotent" as const,
           },
           {
+            name: "multi_edit",
+            version: "1",
+            sideEffectSemantics: "Idempotent" as const,
+          },
+          {
             name: "patch",
             version: "2",
             sideEffectSemantics: "Idempotent" as const,
@@ -546,10 +551,20 @@ describe("TurnProfileResolver", () => {
           "websearch",
           "shell",
         ]);
-        for (const forbidden of ["write", "edit", "patch", "delete", "move"]) {
+        for (const forbidden of [
+          "write",
+          "edit",
+          "multi_edit",
+          "patch",
+          "delete",
+          "move",
+        ]) {
           expect(profile.executableTools.map((t) => t.name)).not.toContain(
             forbidden,
           );
+          expect(
+            onlineProfile.executableTools.map((t) => t.name),
+          ).not.toContain(forbidden);
         }
       }),
   );

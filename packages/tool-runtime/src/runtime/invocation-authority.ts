@@ -290,6 +290,15 @@ const resolveEffectiveNeedsApproval = (input: {
   return needsApproval;
 };
 
+const VERIFIER_FORBIDDEN_SOURCE_WRITE_TOOLS = new Set([
+  "write",
+  "edit",
+  "multi_edit",
+  "patch",
+  "delete",
+  "move",
+]);
+
 /** Check existing invocation authority and approval, without consuming a new approval. */
 export const resolveInvocationAuthority = (
   intent: ToolIntent,
@@ -372,6 +381,23 @@ export const resolveInvocationAuthority = (
       maxDelegationDepth: options.maxDelegationDepth ?? 1,
     });
     if (authority._tag === "Denied" && !hasVerifiedReplayBinding) {
+      return {
+        _tag: "Terminal" as const,
+        observation: yield* recordNoEffectDenial(
+          definition.sideEffectSemantics,
+          regions,
+          "InvocationAuthorityDenied",
+        ),
+      };
+    }
+
+    if (
+      context.independentVerificationTarget !== undefined &&
+      !hasVerifiedReplayBinding &&
+      (VERIFIER_FORBIDDEN_SOURCE_WRITE_TOOLS.has(intent.toolName) ||
+        (intent.toolName !== "shell" &&
+          definition.capabilityMetadata.includes("fs:write")))
+    ) {
       return {
         _tag: "Terminal" as const,
         observation: yield* recordNoEffectDenial(
