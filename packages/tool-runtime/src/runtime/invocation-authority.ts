@@ -3,6 +3,7 @@ import {
   DEFAULT_WORKSPACE_PERMISSION_MODE,
   isValidMcpRememberToolName,
   resolveEffectiveWorkspacePermissionMode,
+  WORKSPACE_PROTECTED_PATH_ERROR_CODE,
   type Workspace,
   type WorkspaceId,
   type WorkspacePermissionLineageEntry,
@@ -28,6 +29,7 @@ import { actionDigestOf, matchApproval } from "../approval.js";
 import { checkInvocationAuthority } from "../authority.js";
 import { recoveryBindingIdentityMatches } from "../recovery-binding.js";
 import { classifyShellCommand } from "../shell-risk-classifier.js";
+import { findProtectedWriteToolViolation } from "../tools/protected-paths.js";
 import {
   approvalDenialCode,
   executableApprovalTerminalDenial,
@@ -320,6 +322,8 @@ export const resolveInvocationAuthority = (
   workspaces: Option.Option<WorkspaceRepositoryService> = Option.none(),
   workspacePermissions: Option.Option<WorkspacePermissionStoreService> = Option.none(),
   sandboxAuthorizations: Option.Option<WorkspaceSandboxAuthorizationStoreService> = Option.none(),
+  boundaryRegions: ReadonlyArray<CanonicalResourceRegion> = [],
+  fallbackBoundaryRootPath?: string,
 ) =>
   Effect.gen(function* () {
     const resolvedAuthorityFromCurrent = Option.isSome(authorityResolver)
@@ -434,6 +438,27 @@ export const resolveInvocationAuthority = (
           "InvocationAuthorityDenied",
         ),
       };
+    }
+
+    if (!hasVerifiedReplayBinding) {
+      const protectedViolation = findProtectedWriteToolViolation({
+        toolName: intent.toolName,
+        argumentsJson: intent.argumentsJson,
+        boundaryRegions,
+        fallbackRootPath: fallbackBoundaryRootPath,
+      });
+      if (protectedViolation !== undefined) {
+        return {
+          _tag: "Terminal" as const,
+          observation: yield* recordNoEffectDenial(
+            definition.sideEffectSemantics,
+            regions,
+            "ResourceAdmissionDenied",
+            false,
+            `${WORKSPACE_PROTECTED_PATH_ERROR_CODE}: ${intent.toolName} cannot modify protected workspace path (${protectedViolation})`,
+          ),
+        };
+      }
     }
 
     const needsApproval = resolveEffectiveNeedsApproval({

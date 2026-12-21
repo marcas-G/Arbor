@@ -471,6 +471,17 @@ describe("INV-13 protected workspace paths across all 6 fs write tools & admissi
                 updatedBy: parse(Principal)("user:local"),
               }),
             ),
+          listModesByProject: () =>
+            Effect.succeed([
+              {
+                workspaceId,
+                projectId,
+                mode,
+                revision: 1,
+                updatedAt: now,
+                updatedBy: parse(Principal)("user:local"),
+              },
+            ]),
           listRules: () => Effect.succeed([]),
         } as never),
         Layer.succeed(ToolInvocationStore, {
@@ -506,6 +517,18 @@ describe("INV-13 protected workspace paths across all 6 fs write tools & admissi
             ),
             controlBasisDigest: "digest-1",
             requestedAt: now,
+            authority: {
+              principal: parse(Principal)(`workspace:${workspaceId}`),
+              workspaceId,
+              executionId,
+              toolName: "write",
+              toolVersion: "1",
+              resourceSpaceIds: ["filesystem"],
+              allowedCapabilities: ["fs:write"],
+              controlBasisDigest: "digest-1",
+              expiresAt: "2099-01-01T00:00:00.000Z",
+              delegationDepth: 0,
+            },
             executionFence: {
               executionId,
               workerId: "w1",

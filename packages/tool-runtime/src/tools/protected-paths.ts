@@ -334,3 +334,44 @@ export const extractWriteToolRelativeTargets = (
     return [];
   }
 };
+
+export const findProtectedWriteToolViolation = (input: {
+  readonly toolName: string;
+  readonly argumentsJson: string;
+  readonly boundaryRegions: ReadonlyArray<{
+    readonly resourceSpaceId: string;
+    readonly normalizedRegion: unknown;
+  }>;
+  readonly fallbackRootPath?: string | undefined;
+}): ProtectedWorkspacePathReason | undefined => {
+  if (!FS_WRITE_TOOL_NAMES.has(input.toolName)) return undefined;
+  const boundaryFsRegion = input.boundaryRegions.find(
+    (candidate) =>
+      candidate.resourceSpaceId === "filesystem" &&
+      typeof candidate.normalizedRegion === "object" &&
+      candidate.normalizedRegion !== null &&
+      typeof (candidate.normalizedRegion as { readonly path?: unknown })
+        .path === "string",
+  );
+  const workspaceBoundaryPath =
+    (
+      boundaryFsRegion?.normalizedRegion as
+        | { readonly path?: string }
+        | undefined
+    )?.path ?? input.fallbackRootPath;
+  if (typeof workspaceBoundaryPath !== "string") return undefined;
+  const blockAncestors =
+    input.toolName === "delete" || input.toolName === "move";
+  for (const rawTarget of extractWriteToolRelativeTargets(
+    input.toolName,
+    input.argumentsJson,
+  )) {
+    const violation = findProtectedWorkspacePathViolation(
+      workspaceBoundaryPath,
+      rawTarget,
+      { blockAncestors },
+    );
+    if (violation !== undefined) return violation;
+  }
+  return undefined;
+};

@@ -462,6 +462,8 @@ export const ToolRuntimeLive = (
             workspaces,
             workspacePermissions,
             sandboxAuthorizations,
+            resourceResolution.boundaryRegions,
+            address?.path,
           );
           if (authorityResolution._tag === "Terminal") {
             return authorityResolution.observation;
