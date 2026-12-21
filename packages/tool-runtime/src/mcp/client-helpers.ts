@@ -385,7 +385,13 @@ const buildEnvExportPrefix = (env: NodeJS.ProcessEnv | undefined): string => {
   if (env === undefined) return "";
   const exports: string[] = [];
   for (const [key, val] of Object.entries(env)) {
-    if (typeof val !== "string" || !SAFE_ENV_KEY_RE.test(key)) continue;
+    if (
+      typeof val !== "string" ||
+      !SAFE_ENV_KEY_RE.test(key) ||
+      /^ARBOR_/iu.test(key)
+    ) {
+      continue;
+    }
     exports.push(`export ${key}=${shellSingleQuote(val)};`);
   }
   return exports.length > 0 ? `${exports.join(" ")} ` : "";
@@ -447,13 +453,16 @@ export const makeSandboxedStdioMcpTransport = (options: {
     const timeoutMs = options.timeoutMs ?? DEFAULT_MCP_CALL_TIMEOUT_MS;
     const maxResponseBytes =
       options.maxResponseBytes ?? DEFAULT_MCP_MAX_RESPONSE_BYTES;
+    const filteredEnvEntries = Object.entries(options.env ?? {}).filter(
+      ([key, val]) => typeof val === "string" && !/^ARBOR_/iu.test(key),
+    );
     const ambientEnvironment: NodeJS.ProcessEnv = {
       ...(process.env.PATH !== undefined ? { PATH: process.env.PATH } : {}),
       ...(process.env.HOME !== undefined ? { HOME: process.env.HOME } : {}),
       ...(process.env.TMPDIR !== undefined
         ? { TMPDIR: process.env.TMPDIR }
         : {}),
-      ...(options.env ?? {}),
+      ...Object.fromEntries(filteredEnvEntries),
     };
     const outcome = await Effect.runPromise(
       options.runner({
