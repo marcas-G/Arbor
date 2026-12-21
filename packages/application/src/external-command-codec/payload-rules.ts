@@ -535,6 +535,18 @@ export const payloadRules: Readonly<Record<RegisteredCommandType, Rule>> = {
       }),
     }),
   }),
+  ResolveApproval: object({
+    approvalId: nonEmptyString,
+    expectedRevision: revision,
+    decision: enumRule(
+      "ApproveOnce",
+      "ApproveAndRemember",
+      "RejectWithFeedback",
+    ),
+    reason: nullable(string),
+    rememberPatternMode: optional(enumRule("Exact", "Prefix")),
+    rememberExpiresAt: optional(nullable(isoTimestamp)),
+  }),
   ResolveControlApproval: object({
     approvalId: nonEmptyString,
     expectedRevision: revision,

@@ -152,7 +152,7 @@ export const upgradeHistoricalAttentionFixtureToSchema51 = async (
   });
   const currentSchema = new DatabaseSync(databaseFile, { readOnly: true });
   try {
-    expect(CURRENT_SCHEMA_VERSION).toBe(61);
+    expect(CURRENT_SCHEMA_VERSION).toBe(62);
     expect(
       Number(
         (
@@ -161,7 +161,7 @@ export const upgradeHistoricalAttentionFixtureToSchema51 = async (
           }
         ).user_version,
       ),
-    ).toBe(61);
+    ).toBe(62);
     expect(currentSchema.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
 
     const projects = currentSchema

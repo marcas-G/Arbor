@@ -1,15 +1,18 @@
 import {
   type CommandHandler,
   eraseCommandHandler,
+  makeResolveApprovalHandler,
   makeResolveOutcomeUnknownActionHandler,
   makeRetryWorkExecutionHandler,
   makeRevokeWorkspacePermissionRuleHandler,
   makeSetWorkspacePermissionModeHandler,
 } from "@arbor/application";
 import type {
+  ActionApprovalStoreService,
   ClockService,
   ExecutionRepositoryService,
   OutcomeUnknownDispositionStoreService,
+  ToolDefinitionStoreService,
   WorkBlockerStoreService,
   WorkReadmissionGateStoreService,
   WorkRepositoryService,
@@ -19,6 +22,7 @@ import type {
   WorkWaitStoreService,
 } from "@arbor/ports";
 import { Effect } from "effect";
+import { actionApprovalStoreUnavailable } from "./registry-stubs.js";
 
 export interface RecoveryAndPermissionHandlerDeps {
   readonly works: WorkRepositoryService;
@@ -27,6 +31,8 @@ export interface RecoveryAndPermissionHandlerDeps {
   readonly readmissionGate: WorkReadmissionGateStoreService;
   readonly workspacePermissions: WorkspacePermissionStoreService;
   readonly workspaceAuthorizations?: WorkspaceSandboxAuthorizationStoreService;
+  readonly actionApprovals?: ActionApprovalStoreService;
+  readonly toolDefinitions?: Pick<ToolDefinitionStoreService, "definition">;
   readonly outcomeUnknownDispositions: OutcomeUnknownDispositionStoreService;
   readonly workWaits: WorkWaitStoreService;
   readonly blockers?: WorkBlockerStoreService;
@@ -36,6 +42,18 @@ export interface RecoveryAndPermissionHandlerDeps {
 export const buildRecoveryAndPermissionCommandHandlers = (
   deps: RecoveryAndPermissionHandlerDeps,
 ): ReadonlyArray<CommandHandler<unknown, unknown>> => [
+  eraseCommandHandler(
+    makeResolveApprovalHandler({
+      approvals: deps.actionApprovals ?? actionApprovalStoreUnavailable,
+      executions: deps.executions,
+      workspacePermissions: deps.workspacePermissions,
+      now:
+        deps.clock?.now ?? (() => Effect.sync(() => new Date().toISOString())),
+      ...(deps.toolDefinitions !== undefined
+        ? { toolDefinitions: deps.toolDefinitions }
+        : {}),
+    }),
+  ),
   eraseCommandHandler(
     makeSetWorkspacePermissionModeHandler({
       workspaces: deps.workspaces,

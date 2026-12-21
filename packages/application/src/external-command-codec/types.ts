@@ -35,6 +35,7 @@ import type {
   RenameProjectPayload,
 } from "../commands/project-management.js";
 import type { RecordDecisionPayload } from "../commands/record-decision.js";
+import type { ResolveApprovalPayload } from "../commands/resolve-approval.js";
 import type { ResolveControlApprovalPayload } from "../commands/resolve-control-approval.js";
 import type { ResolveExecutableApprovalPayload } from "../commands/resolve-executable-approval.js";
 import type { ResolveOutcomeUnknownActionPayload } from "../commands/resolve-outcome-unknown.js";
@@ -70,6 +71,7 @@ export type RegisteredCommandType =
   | "ProduceDeliverable"
   | "SatisfyDependency"
   | "RecordDecision"
+  | "ResolveApproval"
   | "ResolveControlApproval"
   | "ResolveExecutableApproval"
   | "SteerWork"
@@ -172,6 +174,7 @@ export interface ExternalCommandPayloadMap {
   readonly ProduceDeliverable: ProduceDeliverablePayload;
   readonly SatisfyDependency: SatisfyDependencyPayload;
   readonly RecordDecision: RecordDecisionPayload;
+  readonly ResolveApproval: ResolveApprovalPayload;
   readonly ResolveControlApproval: ResolveControlApprovalPayload;
   readonly ResolveExecutableApproval: ResolveExecutableApprovalPayload;
   readonly SteerWork: SteerWorkPayload;

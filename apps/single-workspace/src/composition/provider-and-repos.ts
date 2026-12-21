@@ -14,6 +14,7 @@ import {
 } from "@arbor/environment-resolver-local";
 import {
   AcceptanceRepositoryLive,
+  ActionApprovalStoreLive,
   AgentExecutionStateStoreLive,
   AgentLoopStepStoreLive,
   ArtifactMetadataRepositoryLive,
@@ -481,6 +482,12 @@ export const buildBaseRepositoryLayers = (
       Layer.mergeAll(infra, domainEventJournal, inboxProjection),
     ),
   );
+  const actionApprovalStore = memoizeLayer(
+    Layer.provide(
+      ActionApprovalStoreLive,
+      Layer.mergeAll(infra, inboxProjection),
+    ),
+  );
   const baseRepos = memoizeLayer(
     Layer.mergeAll(
       currentAuthoritySnapshotPortLayer,
@@ -516,6 +523,7 @@ export const buildBaseRepositoryLayers = (
       Layer.provide(MessageStoreLive, infra),
       inboxProjection,
       executableApprovalStore,
+      actionApprovalStore,
       Layer.provide(DependencyRepositoryLive, infra),
       Layer.provide(DeliverableRepositoryLive, infra),
       Layer.provide(DecisionRequestStoreLive, infra),

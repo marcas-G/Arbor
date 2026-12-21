@@ -46,7 +46,7 @@ describe("registered command receipt decoders", () => {
     );
 
     expect(external.filter((descriptor) => descriptor.required)).toHaveLength(
-      38,
+      39,
     );
     expect(external.filter((descriptor) => !descriptor.required)).toEqual([
       expect.objectContaining({
@@ -435,6 +435,13 @@ describe("registered command receipt decoders", () => {
             workspaceId,
             ruleId: "wpr_1",
             revoked: true,
+          },
+          ResolveApproval: {
+            approvalId: "dap_1",
+            approvalKind: "Domain",
+            executionId: null,
+            state: "Approved",
+            revision: 1,
           },
           ResolveOutcomeUnknownAction: {
             dispositionId: "oud_1",

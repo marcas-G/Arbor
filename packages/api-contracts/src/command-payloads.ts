@@ -198,6 +198,17 @@ export interface HumanActionableCommandPayloadMap {
           readonly proposal: ChildWorkspaceProposalPayload;
         };
   };
+  readonly ResolveApproval: {
+    readonly approvalId: string;
+    readonly expectedRevision: number;
+    readonly decision:
+      | "ApproveOnce"
+      | "ApproveAndRemember"
+      | "RejectWithFeedback";
+    readonly reason: string | null;
+    readonly rememberPatternMode?: "Exact" | "Prefix" | undefined;
+    readonly rememberExpiresAt?: string | null | undefined;
+  };
   readonly ResolveControlApproval: {
     readonly approvalId: string;
     readonly expectedRevision: number;

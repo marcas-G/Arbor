@@ -76,6 +76,7 @@ const EXPECTED_EVENTS = [
   "HumanMessageSubmitted",
   "ConversationResponseResumed",
   "ConversationResponseCancelled",
+  "ApprovalResolved",
   "WorkspacePermissionModeChanged",
   "WorkspacePermissionRuleRecorded",
   "WorkspacePermissionRuleRevoked",

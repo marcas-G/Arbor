@@ -31,6 +31,7 @@ import {
   V59_RELEASE_LINEAGE_AND_SEALING_MIGRATION,
   V60_SEMANTIC_CPU_AND_DREAMING_MIGRATION,
   V61_LONG_HORIZON_AUTONOMY_MIGRATION,
+  V62_UNIFIED_APPROVALS_AND_PERMISSION_RULES_MIGRATION,
 } from "@arbor/persistence-sqlite";
 import { canonicalWorkContractJson, sha256Hex } from "@arbor/ports";
 import { SchemaUpgradeRefusal } from "../schema-upgrade-manifest.js";
@@ -113,6 +114,8 @@ export const migrationDescriptorByVersion = (
       return V60_SEMANTIC_CPU_AND_DREAMING_MIGRATION;
     case 61:
       return V61_LONG_HORIZON_AUTONOMY_MIGRATION;
+    case 62:
+      return V62_UNIFIED_APPROVALS_AND_PERMISSION_RULES_MIGRATION;
     default:
       return undefined;
   }

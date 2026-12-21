@@ -149,7 +149,7 @@ const matchesApprovalSchema = (
   return true;
 };
 
-const validateInspectableArguments = (
+export const validateInspectableArguments = (
   argumentsJson: string,
   inputSchemaJson: string | undefined,
 ): boolean => {

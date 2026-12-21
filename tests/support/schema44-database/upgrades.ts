@@ -30,6 +30,7 @@ import {
   V59_RELEASE_LINEAGE_AND_SEALING_MIGRATION,
   V60_SEMANTIC_CPU_AND_DREAMING_MIGRATION,
   V61_LONG_HORIZON_AUTONOMY_MIGRATION,
+  V62_UNIFIED_APPROVALS_AND_PERMISSION_RULES_MIGRATION,
 } from "../../../adapters/persistence-sqlite/src/index.js";
 import { backfillRetryVerificationOrigins } from "../../../apps/single-workspace/src/retry-verification-origin-backfill.js";
 import { HISTORICAL_SCHEMA42_SUFFIX_MIGRATIONS } from "../schema-prefix-contract.js";
@@ -575,6 +576,20 @@ export const upgradeSchema61Suffix = async (
   await checkpointSqlite(databaseFilename);
 };
 
+export const upgradeSchema62Suffix = async (
+  databaseFilename: string,
+): Promise<void> => {
+  await runPrimary(
+    databaseFilename,
+    runMigrations([V62_UNIFIED_APPROVALS_AND_PERMISSION_RULES_MIGRATION], {
+      allowOfflineOnly: true,
+    }),
+  );
+  const version = await readUserVersion(databaseFilename);
+  if (version !== 62) throw new Error(`Schema-62 fixture ended at ${version}`);
+  await checkpointSqlite(databaseFilename);
+};
+
 /** Strictly upgrades a disposable, already-qualified schema-44 image through
  * the same offline suffix used by current-schema test fixtures. */
 export const upgradeSchema44ToCurrentTestDatabase = async (input: {
@@ -602,6 +617,7 @@ export const upgradeSchema44ToCurrentTestDatabase = async (input: {
   await upgradeSchema59Suffix(input.databaseFilename);
   await upgradeSchema60Suffix(input.databaseFilename);
   await upgradeSchema61Suffix(input.databaseFilename);
+  await upgradeSchema62Suffix(input.databaseFilename);
 
   const database = new DatabaseSync(input.databaseFilename, { readOnly: true });
   try {

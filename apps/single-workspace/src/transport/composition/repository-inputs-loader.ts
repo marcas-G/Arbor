@@ -13,6 +13,7 @@ import type {
 } from "@arbor/domain";
 import { executionEpisode, makeProjectPolicy } from "@arbor/domain";
 import {
+  ActionApprovalStore,
   Clock,
   ExecutableApprovalStore,
   ExecutionRepository,
@@ -108,6 +109,7 @@ export const makeFallibleRepositoryInputsLoader = (
     const executableApprovals = yield* Effect.serviceOption(
       ExecutableApprovalStore,
     );
+    const actionApprovals = yield* Effect.serviceOption(ActionApprovalStore);
 
     return (envelope: DecodedExternalCommandEnvelope) =>
       tx.transact(
@@ -119,12 +121,21 @@ export const makeFallibleRepositoryInputsLoader = (
             approvalId === null || Option.isNone(executableApprovals)
               ? Option.none()
               : yield* executableApprovals.value.findById(approvalId);
+          const unifiedApproval =
+            approvalId === null ||
+            envelope.commandType !== "ResolveApproval" ||
+            Option.isNone(actionApprovals)
+              ? Option.none()
+              : yield* actionApprovals.value.findById(approvalId);
           const workspaceId = (payloadString(payload, "workspaceId") ??
             payloadString(payload, "targetWorkspaceId") ??
             payloadString(payload, "parentWorkspaceId") ??
             (envelope.commandType === "GrantPermission" &&
             payloadString(payload, "target")?.startsWith("ws_")
               ? payloadString(payload, "target")
+              : null) ??
+            (Option.isSome(unifiedApproval)
+              ? unifiedApproval.value.workspaceId
               : null) ??
             (Option.isSome(executableApproval)
               ? executableApproval.value.workspaceId
@@ -135,6 +146,9 @@ export const makeFallibleRepositoryInputsLoader = (
           const executionId = (payloadString(payload, "executionId") ??
             (grantTargetsSandboxPolicy
               ? payloadString(payload, "target")
+              : null) ??
+            (Option.isSome(unifiedApproval)
+              ? unifiedApproval.value.executionId
               : null) ??
             (Option.isSome(executableApproval)
               ? executableApproval.value.executionId
@@ -291,6 +305,22 @@ export const makeFallibleRepositoryInputsLoader = (
                     executionId: executableApproval.value.executionId,
                     state: executableApproval.value.state,
                     revision: executableApproval.value.revision,
+                  },
+                }
+              : {}),
+            ...(Option.isSome(unifiedApproval) &&
+            unifiedApproval.value.projectId !== null &&
+            unifiedApproval.value.workspaceId !== null
+              ? {
+                  approval: {
+                    approvalId: unifiedApproval.value.approvalId,
+                    routeKind: unifiedApproval.value.routeKind,
+                    approvalKind: unifiedApproval.value.approvalKind,
+                    projectId: unifiedApproval.value.projectId,
+                    workspaceId: unifiedApproval.value.workspaceId,
+                    executionId: unifiedApproval.value.executionId,
+                    state: unifiedApproval.value.state,
+                    revision: unifiedApproval.value.revision,
                   },
                 }
               : {}),

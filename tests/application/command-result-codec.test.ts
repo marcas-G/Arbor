@@ -312,6 +312,13 @@ const resultByCommand = {
     actionId: "tin_1",
     disposition: "ReExecute",
   },
+  ResolveApproval: {
+    approvalId: "dap_1",
+    approvalKind: "Domain",
+    executionId: null,
+    state: "Approved",
+    revision: 1,
+  },
   RetryWorkExecution: {
     workId: id("wrk_"),
     workspaceId: id("ws_"),

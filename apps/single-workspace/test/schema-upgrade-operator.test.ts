@@ -159,7 +159,7 @@ describe("offline –schema-upgrade CLI", () => {
     };
     try {
       let reopenedEvidence:
-        | { readonly userVersion: 61; readonly reopenedReadOnly: true }
+        | { readonly userVersion: 62; readonly reopenedReadOnly: true }
         | undefined;
       await runSchemaUpgrade(args, {
         afterLatestVersionNoOpVerification: (evidence) => {
@@ -167,18 +167,18 @@ describe("offline –schema-upgrade CLI", () => {
         },
       });
       expect(reopenedEvidence).toEqual({
-        userVersion: 61,
+        userVersion: 62,
         reopenedReadOnly: true,
       });
-      expect(readUserVersion(args.database)).toBe(61);
+      expect(readUserVersion(args.database)).toBe(62);
       expect(readSchemaUpgradeManifest(args.copyManifest).header.mode).toBe(
         "fresh",
       );
       expect(lastManifestRecord(args)).toMatchObject({
         kind: "Committed",
-        step: "0061",
-        fromVersion: 60,
-        toVersion: 61,
+        step: "0062",
+        fromVersion: 61,
+        toVersion: 62,
       });
     } finally {
       removeV39PrivateTestDirectory(directory);
@@ -203,22 +203,22 @@ describe("offline –schema-upgrade CLI", () => {
       expect(
         readUserVersion(args.database),
         `prepared=${JSON.stringify(preparedVersions)}; committed=${JSON.stringify(committedVersions)}; records=${JSON.stringify(readSchemaUpgradeManifest(args.copyManifest).records.map(({ record }) => record))}`,
-      ).toBe(61);
+      ).toBe(62);
       expect(readUserVersion(sourceFixture.databaseFilename)).toBe(50);
       const committed = lastManifestRecord(args);
       expect(committed).toMatchObject({
         kind: "Committed",
-        step: "0061",
-        fromVersion: 60,
-        toVersion: 61,
+        step: "0062",
+        fromVersion: 61,
+        toVersion: 62,
       });
       const digest = logicalSqliteDigest(args.database);
       await runSchemaUpgrade({ ...args, mode: "resume-copy" });
-      expect(readUserVersion(args.database)).toBe(61);
+      expect(readUserVersion(args.database)).toBe(62);
       expect(logicalSqliteDigest(args.database)).toBe(digest);
       expect(lastManifestRecord(args)).toMatchObject({
         kind: "Committed",
-        step: "0061",
+        step: "0062",
       });
     } finally {
       sourceFixture.cleanup();
@@ -245,13 +245,13 @@ describe("offline –schema-upgrade CLI", () => {
       await runSchemaUpgrade(args, {
         afterDatabaseCommit: (version) => committedVersions.push(version),
       });
-      expect(committedVersions.slice(-13)).toEqual([
-        49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61,
+      expect(committedVersions.slice(-14)).toEqual([
+        49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62,
       ]);
       expect(readUserVersion(sourceFixture.databaseFilename)).toBe(48);
-      expect(readUserVersion(args.database)).toBe(61);
+      expect(readUserVersion(args.database)).toBe(62);
       expect(sqliteSchemaSignature(args.database)).toBe(
-        "305c4041c88c0253e93301cb4ab7eae759f65ffff962a9c1144405946b1e6f3b",
+        "df687caff2e892ba7471949838bb70c5609cabb05fd7f7a566f1033d1c386953",
       );
       withReadOnlyTarget(args.database, (target) => {
         expect(target.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
@@ -269,9 +269,9 @@ describe("offline –schema-upgrade CLI", () => {
       );
       expect(records.at(-1)).toMatchObject({
         kind: "Committed",
-        step: "0061",
-        fromVersion: 60,
-        toVersion: 61,
+        step: "0062",
+        fromVersion: 61,
+        toVersion: 62,
       });
     } finally {
       sourceFixture.cleanup();
@@ -436,7 +436,7 @@ describe("offline –schema-upgrade CLI", () => {
           boundary === "before commit" ? 48 : 49,
         );
         await runSchemaUpgrade({ ...args, mode: "resume-copy" });
-        expect(readUserVersion(args.database)).toBe(61);
+        expect(readUserVersion(args.database)).toBe(62);
         expect(readUserVersion(sourceFixture.databaseFilename)).toBe(48);
       } finally {
         sourceFixture.cleanup();
@@ -446,10 +446,10 @@ describe("offline –schema-upgrade CLI", () => {
     600_000,
   );
 
-  it("upgrades an exact schema-51 source through backfill and accepts schema-61 exact no-op", async () => {
+  it("upgrades an exact schema-51 source through backfill and accepts schema-62 exact no-op", async () => {
     const sourceFixture = await createSchema51TestDatabase();
     await runSchema51BackfillQualification(sourceFixture, () =>
-      createSchema42TestDatabase({ targetSchemaVersion: 61 }),
+      createSchema42TestDatabase({ targetSchemaVersion: 62 }),
     );
   }, 600_000);
 
@@ -516,7 +516,7 @@ describe("offline –schema-upgrade CLI", () => {
         const targetDigest = logicalSqliteDigest(args.database);
         await runSchemaUpgrade({ ...args, mode: "resume-copy" });
         expect(logicalSqliteDigest(args.database)).toBe(targetDigest);
-        expect(readUserVersion(args.database)).toBe(61);
+        expect(readUserVersion(args.database)).toBe(62);
       },
     );
   }, 600_000);
@@ -580,7 +580,7 @@ describe("offline –schema-upgrade CLI", () => {
       try {
         await seedVersion38(args.sourceDatabase as string);
         let reopenedEvidence:
-          | { readonly userVersion: 61; readonly reopenedReadOnly: true }
+          | { readonly userVersion: 62; readonly reopenedReadOnly: true }
           | undefined;
         await runSchemaUpgrade(args, {
           ...(version38PreviewCache.template === undefined
@@ -591,16 +591,16 @@ describe("offline –schema-upgrade CLI", () => {
           },
         });
         expect(reopenedEvidence).toEqual({
-          userVersion: 61,
+          userVersion: 62,
           reopenedReadOnly: true,
         });
-        expect(readUserVersion(args.database)).toBe(61);
+        expect(readUserVersion(args.database)).toBe(62);
         expect(readUserVersion(args.sourceDatabase as string)).toBe(38);
         expect(lastManifestRecord(args)).toMatchObject({
           kind: "Committed",
-          step: "0061",
-          fromVersion: 60,
-          toVersion: 61,
+          step: "0062",
+          fromVersion: 61,
+          toVersion: 62,
         });
       } finally {
         removeV39PrivateTestDirectory(directory);

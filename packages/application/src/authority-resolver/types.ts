@@ -1,4 +1,5 @@
 import type {
+  ApprovalKind,
   CommandId,
   CommandSubmissionContext,
   ExecutionEpisodeBinding,
@@ -89,6 +90,16 @@ export interface CanonicalAuthorityFacts {
     readonly projectId: ProjectId;
     readonly workspaceId: WorkspaceId;
     readonly executionId: ExecutionId;
+    readonly state: string;
+    readonly revision: number;
+  };
+  readonly approval?: {
+    readonly approvalId: string;
+    readonly routeKind: "Control" | "Executable" | "Domain";
+    readonly approvalKind: ApprovalKind;
+    readonly projectId: ProjectId;
+    readonly workspaceId: WorkspaceId;
+    readonly executionId: ExecutionId | null;
     readonly state: string;
     readonly revision: number;
   };

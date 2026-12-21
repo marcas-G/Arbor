@@ -1,4 +1,5 @@
 import type {
+  ApprovalKind,
   CommandId,
   DeliverableId,
   DependencyId,
@@ -19,6 +20,19 @@ import type {
   WorkspaceId,
 } from "@arbor/domain";
 import { Option } from "effect";
+
+export interface ApprovalDecisionAuthority {
+  readonly _tag: "ApprovalDecisionAuthority";
+  readonly principal: Principal;
+  readonly commandId: CommandId;
+  readonly semanticRequestFingerprint: SemanticRequestFingerprint;
+  readonly projectId: ProjectId;
+  readonly workspaceId: WorkspaceId;
+  readonly executionId: ExecutionId | null;
+  readonly approvalId: string;
+  readonly expectedRevision: number;
+  readonly approvalKind: ApprovalKind;
+}
 
 export type VerifiedCommandAuthority =
   | {
@@ -112,6 +126,7 @@ export type VerifiedCommandAuthority =
       readonly executionId: ExecutionId;
       readonly expectedRevision: number;
     }
+  | ApprovalDecisionAuthority
   | {
       /** P14 `01` §1 / v2.0 unified conversation: human chat-turn submission
        * (External) or internal direct-parent delegation (`System` /

@@ -341,7 +341,7 @@ export const resolvePreviewPlan = async (
   try {
     const previews =
       hooks.previewTemplate ??
-      (previewVersion === 61
+      (previewVersion === 62
         ? {
             prefixes: new Map(),
             p39Blocked: false,

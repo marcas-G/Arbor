@@ -151,9 +151,33 @@ export const ExecutableApprovalStoreLive: Layer.Layer<
           const resourceIdsJson = JSON.stringify(
             request.targetResourceSpaceIds,
           );
+          const kindColRows = yield* run(
+            sql.unsafe<{ readonly n: number }>(
+              "SELECT COUNT(*) AS n FROM pragma_table_info('action_approvals') WHERE name = 'approval_kind'",
+            ),
+          );
+          const hasApprovalKind = Number(kindColRows[0]?.n ?? 0) === 1;
+          const approvalKind =
+            request.toolName === "shell" ? "Command" : "Tool";
           const inserted = yield* run(
             sql.unsafe<ApprovalRow>(
-              `INSERT INTO action_approvals (
+              hasApprovalKind
+                ? `INSERT INTO action_approvals (
+                 approval_id, route_kind, approval_kind, project_id, workspace_id, execution_id,
+                 subject_ref, stable_action_id, action_version, side_effect_semantics,
+                 action_digest, arguments_json, target_ref,
+                 target_resource_space_ids_json, control_basis_digest,
+                 state, revision, requested_at, expires_at, decided_at, decided_by,
+                 decision_reason, consumed_at, consumed_by, binding_proven,
+                 source_state, logical_step_no, repair_attempt, action_index,
+                 logical_action_id, call_ref, tool_invocation_id,
+                 cancelled_at, cancelled_by, cancellation_reason
+               ) VALUES (?, 'Executable', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                         'Pending', 0, ?, ?, NULL, NULL, NULL, NULL, NULL, 1,
+                         NULL, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL)
+               ON CONFLICT DO NOTHING
+               RETURNING *`
+                : `INSERT INTO action_approvals (
                  approval_id, route_kind, project_id, workspace_id, execution_id,
                  subject_ref, stable_action_id, action_version, side_effect_semantics,
                  action_digest, arguments_json, target_ref,
@@ -170,6 +194,7 @@ export const ExecutableApprovalStoreLive: Layer.Layer<
                RETURNING *`,
               [
                 request.approvalId,
+                ...(hasApprovalKind ? [approvalKind] : []),
                 request.projectId,
                 request.workspaceId,
                 request.executionId,

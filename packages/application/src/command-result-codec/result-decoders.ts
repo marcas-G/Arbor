@@ -530,6 +530,17 @@ export const resultDecoders: ResultDecoderRegistry = {
         state: formationProposalState,
       }),
   },
+  ResolveApproval: {
+    "1": (value) =>
+      objectWith(value, {
+        approvalId: stringValue,
+        approvalKind: oneOf("Command", "Domain", "Tool", "Scope", "Formation"),
+        executionId: (candidate) =>
+          candidate === null || id("ExecutionId")(candidate),
+        state: oneOf("Approved", "Rejected", "Expired"),
+        revision: nonNegativeInteger,
+      }),
+  },
   ResolveControlApproval: {
     "1": (value) =>
       objectWith(value, {
