@@ -4,6 +4,7 @@ import {
   decodeCanonicalWorkspaceSandboxAuthorization,
   decodeWorkspaceSandboxAuthorization,
   ExecutionId,
+  effectiveWorkspaceSshAgentForwarding,
   encodeWorkspaceSandboxAuthorization,
   type GrantedWorkspaceSandboxAuthorization,
   Principal,
@@ -347,5 +348,77 @@ describe("durable Workspace sandbox authorization", () => {
         allocation(),
       )._tag,
     ).toBe("Denied");
+  });
+
+  it("round-trips optional sshAgentForwarding while preserving legacy bytes and enforcing ceiling", () => {
+    const legacy = grant();
+    expect(effectiveWorkspaceSshAgentForwarding(legacy)).toBe(false);
+    const legacyEncoded = encodeWorkspaceSandboxAuthorization(legacy);
+    expect(legacyEncoded).not.toContain("sshAgentForwarding");
+    expect(decodeCanonicalWorkspaceSandboxAuthorization(legacyEncoded)).toEqual(
+      legacy,
+    );
+
+    const disabled = grant(root, { sshAgentForwarding: false });
+    const enabled = grant(root, { sshAgentForwarding: true });
+    expect(effectiveWorkspaceSshAgentForwarding(disabled)).toBe(false);
+    expect(effectiveWorkspaceSshAgentForwarding(enabled)).toBe(true);
+    for (const fact of [disabled, enabled]) {
+      const encoded = encodeWorkspaceSandboxAuthorization(fact);
+      expect(decodeCanonicalWorkspaceSandboxAuthorization(encoded)).toEqual(
+        fact,
+      );
+    }
+    expect(
+      decodeWorkspaceSandboxAuthorization({
+        ...legacy,
+        sshAgentForwarding: "yes",
+      }),
+    ).toBeUndefined();
+
+    const childWithSsh = {
+      ...allocation(),
+      sshAgentForwarding: true as const,
+    };
+    const childWithoutSsh = {
+      ...allocation(),
+      sshAgentForwarding: false as const,
+    };
+    expect(
+      resolve(
+        {
+          heads: [legacy, childWithSsh],
+          workspaces: [workspace(), workspace(child, root)],
+        },
+        child,
+      ),
+    ).toEqual({ _tag: "Denied", reason: "CeilingExceeded" });
+    expect(
+      resolve(
+        {
+          heads: [disabled, childWithSsh],
+          workspaces: [workspace(), workspace(child, root)],
+        },
+        child,
+      ),
+    ).toEqual({ _tag: "Denied", reason: "CeilingExceeded" });
+    expect(
+      resolve(
+        {
+          heads: [enabled, childWithSsh],
+          workspaces: [workspace(), workspace(child, root)],
+        },
+        child,
+      )._tag,
+    ).toBe("Authorized");
+    expect(
+      resolve(
+        {
+          heads: [enabled, childWithoutSsh],
+          workspaces: [workspace(), workspace(child, root)],
+        },
+        child,
+      )._tag,
+    ).toBe("Authorized");
   });
 });

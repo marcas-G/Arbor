@@ -730,6 +730,7 @@ export const payloadRules: Readonly<Record<RegisteredCommandType, Rule>> = {
       mode: enumRule("Disabled", "Restricted", "Enabled"),
       destinations: array(nonEmptyString),
     }),
+    sshAgentForwarding: optional(boolean),
     expiresAt: nullable(isoTimestamp),
     source: union("kind", {
       Human: object({ kind: literal("Human") }),

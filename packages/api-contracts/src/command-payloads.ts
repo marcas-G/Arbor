@@ -312,6 +312,7 @@ export interface HumanActionableCommandPayloadMap {
       readonly mode: "Disabled" | "Restricted" | "Enabled";
       readonly destinations: ReadonlyArray<string>;
     };
+    readonly sshAgentForwarding?: boolean | undefined;
     readonly expiresAt: string | null;
     readonly source:
       | { readonly kind: "Human" }

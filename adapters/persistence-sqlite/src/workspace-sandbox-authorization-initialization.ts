@@ -1,5 +1,6 @@
 import {
   decodeWorkspaceSandboxAuthorization,
+  effectiveWorkspaceSshAgentForwarding,
   encodeNetworkPolicyV1,
   type WorkspaceSandboxAuthorization,
   workspaceSandboxAuthorizationWithinCeiling,
@@ -43,6 +44,7 @@ export const makeWorkspaceSandboxAuthorizationInitialization = (input: {
           value.workspacePolicyRevision !== request.workspacePolicyRevision ||
           value.profile !== "WorkspaceWrite" ||
           value.providerId !== request.providerId ||
+          effectiveWorkspaceSshAgentForwarding(value) ||
           encodeNetworkPolicyV1(value.networkPolicy) !==
             encodeNetworkPolicyV1(request.networkPolicy)
         )

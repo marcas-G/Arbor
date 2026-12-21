@@ -166,6 +166,7 @@ export const allocateWorkspaceSandboxHandler = (
           fact.commandId !== prior.receipt.commandId ||
           fact.actorPrincipal !== context.principal ||
           fact.profile !== action.profile ||
+          fact.sshAgentForwarding !== action.sshAgentForwarding ||
           fact.expiresAt !== action.expiresAt ||
           encodeNetworkPolicyV1(fact.networkPolicy) !==
             encodeNetworkPolicyV1(action.networkPolicy)
@@ -183,6 +184,9 @@ export const allocateWorkspaceSandboxHandler = (
           profile: fact.profile,
           providerId: fact.providerId,
           networkPolicy: fact.networkPolicy,
+          ...(fact.sshAgentForwarding === undefined
+            ? {}
+            : { sshAgentForwarding: fact.sshAgentForwarding }),
           expiresAt: fact.expiresAt,
           source: {
             kind: "Parent",
@@ -357,6 +361,9 @@ export const allocateWorkspaceSandboxHandler = (
         profile: action.profile,
         providerId: parent.providerId,
         networkPolicy: action.networkPolicy,
+        ...(action.sshAgentForwarding === undefined
+          ? {}
+          : { sshAgentForwarding: action.sshAgentForwarding }),
         expiresAt: action.expiresAt,
         source: {
           kind: "Parent",
@@ -406,7 +413,7 @@ export const allocateWorkspaceSandboxHandler = (
       if (receipt.resolution._tag !== "Committed")
         return yield* Effect.fail(
           actionError(
-            "Allocation rejected: the requested capabilities must fit current Parent authority and Child scope; a human revocation requires human restoration",
+            "Allocation rejected: the requested capabilities must fit current Parent authority, Child scope, and any Human ceiling; a human revocation requires human restoration",
             "action/canonical-rejected",
             "RetryWithChangedInput",
           ),

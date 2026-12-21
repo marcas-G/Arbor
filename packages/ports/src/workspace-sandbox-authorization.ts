@@ -1,4 +1,5 @@
 import type {
+  GrantedWorkspaceSandboxAuthorization,
   ProjectId,
   WorkspaceId,
   WorkspaceSandboxAuthorization,
@@ -18,6 +19,16 @@ export interface WorkspaceSandboxAuthorizationStoreService {
     workspaceId: WorkspaceId,
   ) => Effect.Effect<
     Option.Option<WorkspaceSandboxAuthorization>,
+    WorkspaceSandboxAuthorizationStoreError,
+    TransactionScope
+  >;
+  /** Returns the highest-revision committed Human-origin Granted head for the
+   * Workspace, used to enforce the durable human partial-tightening ceiling. */
+  readonly findLatestHumanGrant?: (
+    projectId: ProjectId,
+    workspaceId: WorkspaceId,
+  ) => Effect.Effect<
+    Option.Option<GrantedWorkspaceSandboxAuthorization>,
     WorkspaceSandboxAuthorizationStoreError,
     TransactionScope
   >;

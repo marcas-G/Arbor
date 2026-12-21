@@ -389,6 +389,12 @@ export const makeSingleWorkspaceCommandHandlerRegistryLive = (
                 workspaces,
                 executions,
                 authorizations: workspaceAuthorizations.value,
+                ...(Option.isSome(workspacePermissionsService)
+                  ? { workspacePermissions: workspacePermissionsService.value }
+                  : {}),
+                ...(Option.isSome(actionApprovalsService)
+                  ? { actionApprovals: actionApprovalsService.value }
+                  : {}),
                 clock: Option.getOrElse(clock, () => ({
                   now: () => Effect.succeed(new Date().toISOString()),
                 })),
