@@ -105,5 +105,11 @@ export const downloadPublicHttp = (input: {
   readonly url: string;
   readonly maxBytes?: number;
   readonly timeoutMs?: number;
+  readonly authorizeTarget?: NetworkSafetyDependencies["authorizeTarget"];
 }): Promise<NetworkDownload> =>
-  downloadPublicHttpWithSafety(input, dependencies);
+  downloadPublicHttpWithSafety(input, {
+    ...dependencies,
+    ...(input.authorizeTarget === undefined
+      ? {}
+      : { authorizeTarget: input.authorizeTarget }),
+  });

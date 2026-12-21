@@ -1,17 +1,10 @@
 import { Resolver } from "node:dns/promises";
 import { chmod, mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
-import {
-  createServer,
-  Agent as HttpAgent,
-  type IncomingMessage,
-  type ServerResponse,
-  request as sendHttpRequest,
-} from "node:http";
-import { Agent as HttpsAgent, request as sendHttpsRequest } from "node:https";
+import { createServer } from "node:http";
 import { createConnection, type Socket } from "node:net";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { type Duplex, pipeline } from "node:stream";
+import type { Duplex } from "node:stream";
 import { connect as tlsConnect } from "node:tls";
 import type { NetworkPolicyV1, ProjectId } from "@arbor/domain";
 import type { SandboxNetworkBrokerBindingV2 } from "@arbor/sandbox-native-posix";
@@ -24,15 +17,14 @@ import {
 } from "./git-smart-http-proxy.js";
 import {
   authorizeEgressConnectV2,
-  authorizeEgressHttpV2,
   canonicalDnsName,
   type EgressAddress,
-  forwardedHttpHeaders,
   type ParsedUpstreamProxy,
   resolveUpstreamProxyFor,
   type UpstreamProxySettings,
   validateEgressAnswersV2,
 } from "./network-egress.js";
+import { handleV2HttpProxyRequest } from "./network-proxy-broker-v2-http.js";
 import { NETWORK_PROXY_HELPER_PATH } from "./network-proxy-helper.js";
 
 export type { UpstreamProxySettings };
@@ -68,6 +60,17 @@ export interface NetworkProxyBrokerV2Dependencies {
       socketPath: string,
     ) => Promise<{ readonly close: () => Promise<void> }>;
   };
+  /** Optional v4.0 domain access & interactive approval hook (preset/remembered
+   * domains, 300s Domain approval wait, Bypass audit). When omitted, falls back
+   * to static `authorizeEgressConnectV2(inputPolicy, hostname)`. */
+  readonly authorizeConnect?: (input: {
+    readonly hostname: string;
+    readonly port: 443;
+    readonly signal: AbortSignal;
+  }) => Promise<
+    | { readonly allowed: true }
+    | { readonly allowed: false; readonly reason: string }
+  >;
 }
 
 const resolveBrokerSocketDirectory = async (
@@ -356,6 +359,21 @@ export const openNetworkProxyBrokerV2 = async (
           : {}),
         resolveCredential: dependencies.gitCredentials.resolveCredential,
         networkPolicy: inputPolicy,
+        ...(dependencies.authorizeConnect === undefined
+          ? {}
+          : (() => {
+              const authorizeConnect = dependencies.authorizeConnect;
+              return {
+                authorizeHost: async (hostname: string, signal: AbortSignal) =>
+                  (
+                    await authorizeConnect({
+                      hostname,
+                      port: 443,
+                      signal,
+                    })
+                  ).allowed,
+              };
+            })()),
         ...(dependencies.upstreamProxy !== undefined
           ? { upstreamProxy: dependencies.upstreamProxy }
           : {}),
@@ -431,162 +449,6 @@ const openNetworkProxyBrokerV2Server = async (input: {
     socket.once("close", () => sockets.delete(socket));
     socket.on("error", () => closeSocket(socket));
   };
-  const sendPlain = (
-    response: ServerResponse,
-    status: number,
-    message: string,
-  ) => {
-    if (response.destroyed) return;
-    if (response.headersSent) {
-      response.destroy();
-      return;
-    }
-    response.writeHead(status, {
-      Connection: "close",
-      "Content-Type": "text/plain",
-    });
-    response.end(message);
-  };
-
-  const handleHttpProxyRequest = async (
-    request: IncomingMessage,
-    response: ServerResponse,
-  ) => {
-    const rawUrl = request.url ?? "";
-    if (!rawUrl.startsWith("http://")) {
-      sendPlain(response, 405, "sandbox/connect-required");
-      return;
-    }
-    const targetUrl = authorizeEgressHttpV2(
-      inputPolicy,
-      rawUrl,
-      request.method ?? "",
-    );
-    if (closing || targetUrl === null) {
-      sendPlain(response, 403, "sandbox/network-denied");
-      return;
-    }
-    const controller = new AbortController();
-    operations.add(controller);
-    request.once("aborted", () => controller.abort());
-    response.once("close", () => {
-      if (!response.writableFinished) controller.abort();
-    });
-    const upstreamProxy = resolveUpstreamProxyFor(
-      dependencies.upstreamProxy,
-      "http",
-      targetUrl.hostname,
-      80,
-    );
-    try {
-      const candidates = await resolveTargets(
-        targetUrl.hostname,
-        controller.signal,
-        dependencies,
-        upstreamProxy !== undefined,
-      );
-      if (closing || request.destroyed || response.destroyed) return;
-      const headers = forwardedHttpHeaders(request.headers);
-      headers.host = targetUrl.hostname;
-      headers.connection = "close";
-      if (upstreamProxy?.proxyAuthorization !== undefined) {
-        headers["proxy-authorization"] = upstreamProxy.proxyAuthorization;
-      }
-      await new Promise<void>((resolveReq, rejectReq) => {
-        const reqPath =
-          upstreamProxy === undefined
-            ? `${targetUrl.pathname}${targetUrl.search}`
-            : targetUrl.href;
-        const oneShotAgent =
-          upstreamProxy?.protocol === "https:"
-            ? new HttpsAgent({ keepAlive: false })
-            : new HttpAgent({ keepAlive: false });
-        if (upstreamProxy === undefined && oneShotAgent instanceof HttpAgent) {
-          oneShotAgent.createConnection = () => {
-            const first = candidates[0] as EgressAddress;
-            const sock = (dependencies.connect ?? createConnection)({
-              host: first.address,
-              port: 80,
-              family: first.family,
-            });
-            track(sock);
-            return sock;
-          };
-        }
-        const handleUpstreamReply = (reply: IncomingMessage) => {
-          if (reply.statusCode === undefined) {
-            reply.destroy();
-            oneShotAgent.destroy();
-            rejectReq(new Error("sandbox/upstream-connect-failed"));
-            return;
-          }
-          const replyHeaders = forwardedHttpHeaders(reply.headers);
-          replyHeaders.connection = "close";
-          response.writeHead(reply.statusCode, replyHeaders);
-          pipeline(reply, response, (err) => {
-            oneShotAgent.destroy();
-            if (err) rejectReq(err);
-            else resolveReq();
-          });
-        };
-        const upstreamReq =
-          upstreamProxy?.protocol === "https:"
-            ? sendHttpsRequest(
-                {
-                  host: upstreamProxy.hostname,
-                  port: upstreamProxy.port,
-                  path: reqPath,
-                  method: request.method,
-                  headers,
-                  agent: oneShotAgent as HttpsAgent,
-                  signal: controller.signal,
-                },
-                handleUpstreamReply,
-              )
-            : sendHttpRequest(
-                {
-                  host:
-                    upstreamProxy === undefined
-                      ? targetUrl.hostname
-                      : upstreamProxy.hostname,
-                  port: upstreamProxy === undefined ? 80 : upstreamProxy.port,
-                  path: reqPath,
-                  method: request.method,
-                  headers,
-                  agent: oneShotAgent,
-                  signal: controller.signal,
-                },
-                handleUpstreamReply,
-              );
-        upstreamReq.setTimeout(IDLE_TIMEOUT_MS, () =>
-          upstreamReq.destroy(new Error("sandbox/upstream-connect-timeout")),
-        );
-        upstreamReq.once("error", (err) => {
-          oneShotAgent.destroy();
-          rejectReq(err);
-        });
-        upstreamReq.end();
-      });
-    } catch (error) {
-      const denied =
-        error instanceof Error && error.message === "sandbox/network-denied";
-      const timeout =
-        error instanceof Error &&
-        error.message === "sandbox/upstream-connect-timeout";
-      sendPlain(
-        response,
-        denied ? 403 : timeout ? 504 : 502,
-        denied
-          ? "sandbox/network-denied"
-          : timeout
-            ? "sandbox/upstream-connect-timeout"
-            : "sandbox/upstream-connect-failed",
-      );
-    } finally {
-      controller.abort();
-      operations.delete(controller);
-    }
-  };
 
   const server = createServer();
   server.maxConnections = 32;
@@ -595,7 +457,18 @@ const openNetworkProxyBrokerV2Server = async (input: {
     socket.setTimeout(IDLE_TIMEOUT_MS, () => closeSocket(socket));
   });
   server.on("request", (request, response) => {
-    void handleHttpProxyRequest(request, response);
+    void handleV2HttpProxyRequest(request, response, {
+      inputPolicy,
+      upstreamProxy: dependencies.upstreamProxy,
+      ...(dependencies.connect === undefined
+        ? {}
+        : { connect: dependencies.connect }),
+      resolveTargets: (hostname, signal, allowEmpty) =>
+        resolveTargets(hostname, signal, dependencies, allowEmpty),
+      operations,
+      track,
+      isClosing: () => closing,
+    });
   });
   server.on("connect", (request, socket, head) => {
     socket.pause();
@@ -604,6 +477,7 @@ const openNetworkProxyBrokerV2Server = async (input: {
     let upstream: Socket | undefined;
     let established = false;
     let failed = false;
+    let connectTimer: ReturnType<typeof setTimeout> | undefined;
     const earlyChunks: Buffer[] = head.byteLength === 0 ? [] : [head];
     let earlyBytes = head.byteLength;
     const bufferEarly = (chunk: Buffer) => {
@@ -616,7 +490,10 @@ const openNetworkProxyBrokerV2Server = async (input: {
     };
     operations.add(controller);
     const finish = () => {
-      clearTimeout(connectTimer);
+      if (connectTimer !== undefined) {
+        clearTimeout(connectTimer);
+        connectTimer = undefined;
+      }
       operations.delete(controller);
       socket.removeListener("close", abort);
       socket.removeListener("end", abort);
@@ -649,15 +526,11 @@ const openNetworkProxyBrokerV2Server = async (input: {
         );
       }
     };
-    const connectTimer = setTimeout(
-      () => fail(504, "sandbox/upstream-connect-timeout"),
-      CONNECT_TIMEOUT_MS,
-    );
     if (
       closing ||
       hostname === undefined ||
       request.headers.host !== request.url ||
-      !authorizeEgressConnectV2(inputPolicy, hostname)
+      !canonicalDnsName(hostname)
     ) {
       fail(403, "sandbox/network-denied");
       return;
@@ -668,19 +541,54 @@ const openNetworkProxyBrokerV2Server = async (input: {
     }
     socket.on("data", bufferEarly);
     socket.resume();
-    const upstreamProxy = resolveUpstreamProxyFor(
-      dependencies.upstreamProxy,
-      "https",
-      hostname,
-      443,
-    );
-    void resolveTargets(
-      hostname,
-      controller.signal,
-      dependencies,
-      upstreamProxy !== undefined,
-    )
-      .then(async (candidates) => {
+    const authorizePromise =
+      dependencies.authorizeConnect !== undefined
+        ? dependencies.authorizeConnect({
+            hostname,
+            port: 443,
+            signal: controller.signal,
+          })
+        : Promise.resolve(
+            authorizeEgressConnectV2(inputPolicy, hostname)
+              ? ({ allowed: true } as const)
+              : ({
+                  allowed: false,
+                  reason: "sandbox/network-denied",
+                } as const),
+          );
+    void authorizePromise
+      .then(async (authResult) => {
+        if (
+          closing ||
+          failed ||
+          controller.signal.aborted ||
+          socket.destroyed
+        ) {
+          finish();
+          return;
+        }
+        if (!authResult.allowed) {
+          fail(403, authResult.reason);
+          return;
+        }
+        // Start upstream TCP connect timeout only AFTER domain authorization
+        // (including any up-to-300s interactive Domain approval wait) completes.
+        connectTimer = setTimeout(
+          () => fail(504, "sandbox/upstream-connect-timeout"),
+          CONNECT_TIMEOUT_MS,
+        );
+        const upstreamProxy = resolveUpstreamProxyFor(
+          dependencies.upstreamProxy,
+          "https",
+          hostname,
+          443,
+        );
+        const candidates = await resolveTargets(
+          hostname,
+          controller.signal,
+          dependencies,
+          upstreamProxy !== undefined,
+        );
         if (
           closing ||
           failed ||
@@ -716,7 +624,10 @@ const openNetworkProxyBrokerV2Server = async (input: {
             },
           });
         }
-        clearTimeout(connectTimer);
+        if (connectTimer !== undefined) {
+          clearTimeout(connectTimer);
+          connectTimer = undefined;
+        }
         if (
           closing ||
           failed ||

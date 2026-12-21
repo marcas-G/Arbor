@@ -4,7 +4,7 @@ import { checkWorkspacePermissionModeInvocation } from "../src/authority-resolve
 import { workspaceSandboxAuthorizationCapabilities } from "../src/workspace-sandbox-authorization.js";
 
 describe("network tool permissions and Plan mode net:read (BE-P0-14)", () => {
-  it("grants net:read in workspaceSandboxAuthorizationCapabilities only when networkPolicy.mode is Enabled", () => {
+  it("grants net:read in workspaceSandboxAuthorizationCapabilities when networkPolicy.mode is Enabled or Restricted (not Disabled)", () => {
     const enabledWrite = workspaceSandboxAuthorizationCapabilities({
       _tag: "Authorized",
       lineage: [],
@@ -14,6 +14,21 @@ describe("network tool permissions and Plan mode net:read (BE-P0-14)", () => {
       } as never,
     });
     expect(enabledWrite).toEqual([
+      "fs:read",
+      "fs:write",
+      "shell:exec",
+      "net:read",
+    ]);
+
+    const restrictedWrite = workspaceSandboxAuthorizationCapabilities({
+      _tag: "Authorized",
+      lineage: [],
+      authorization: {
+        profile: "WorkspaceWrite",
+        networkPolicy: { version: 1, mode: "Restricted", destinations: [] },
+      } as never,
+    });
+    expect(restrictedWrite).toEqual([
       "fs:read",
       "fs:write",
       "shell:exec",
@@ -39,6 +54,16 @@ describe("network tool permissions and Plan mode net:read (BE-P0-14)", () => {
       } as never,
     });
     expect(enabledReadOnly).toEqual(["fs:read", "net:read"]);
+
+    const restrictedReadOnly = workspaceSandboxAuthorizationCapabilities({
+      _tag: "Authorized",
+      lineage: [],
+      authorization: {
+        profile: "ReadOnly",
+        networkPolicy: { version: 1, mode: "Restricted", destinations: [] },
+      } as never,
+    });
+    expect(restrictedReadOnly).toEqual(["fs:read", "net:read"]);
 
     const disabledReadOnly = workspaceSandboxAuthorizationCapabilities({
       _tag: "Authorized",

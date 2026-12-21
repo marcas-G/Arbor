@@ -3,11 +3,13 @@ import type {
   ExecutableApprovalRecord,
   ModelFacingToolDefinition,
   RetryVerificationUnboundLegacyInboxProjection,
+  UnifiedActionApprovalRecord,
 } from "@arbor/ports";
 import { Effect, Option } from "effect";
 import { inspectApprovalArguments } from "./approval-inspection.js";
 import type { ProjectionReadError } from "./errors.js";
 import type {
+  DomainApprovalInboxTargetView,
   ExecutableApprovalInboxTargetView,
   InboxUnconsumedEntryView,
 } from "./views/shared.js";
@@ -50,6 +52,13 @@ export interface InboxViewDeps {
     Option.Option<ExecutableApprovalRecord>,
     ProjectionReadError
   >;
+  /** Read-only Domain-route ActionApproval lookup (`dap:` inbox entries). */
+  readonly findDomainApproval?: (
+    approvalId: string,
+  ) => Effect.Effect<
+    Option.Option<UnifiedActionApprovalRecord>,
+    ProjectionReadError
+  >;
   /** Resolves the approved action's exact ToolDefinition hash through its
    * durable AgentLoopStep → ProviderTurn manifest binding. */
   readonly findToolDefinitionHash: (
@@ -76,12 +85,13 @@ const REVIEW_UNAVAILABLE = {
 const reviewUnavailable = (): Effect.Effect<never, ProjectionReadError> =>
   Effect.fail({ _tag: "ProjectionReadFailure", cause: REVIEW_UNAVAILABLE });
 
-const approvalIdentityFromInboxKey = (
+const approvalIdentityFromPrefixedInboxKey = (
   entryKey: string,
+  prefix: "eap:" | "dap:",
 ): { readonly approvalId: string; readonly revision: number } | null => {
-  if (!entryKey.startsWith("eap:")) return null;
+  if (!entryKey.startsWith(prefix)) return null;
   const separator = entryKey.lastIndexOf(":");
-  if (separator <= "eap:".length || separator === entryKey.length - 1) {
+  if (separator <= prefix.length || separator === entryKey.length - 1) {
     return null;
   }
   const revisionText = entryKey.slice(separator + 1);
@@ -89,10 +99,78 @@ const approvalIdentityFromInboxKey = (
   const revision = Number(revisionText);
   if (!Number.isSafeInteger(revision)) return null;
   return {
-    approvalId: entryKey.slice("eap:".length, separator),
+    approvalId: entryKey.slice(prefix.length, separator),
     revision,
   };
 };
+
+const approvalIdentityFromInboxKey = (entryKey: string) =>
+  approvalIdentityFromPrefixedInboxKey(entryKey, "eap:");
+
+const domainApprovalTarget = (
+  workspaceId: WorkspaceId,
+  projectId: ProjectId,
+  entry: InboxEntry,
+  deps: InboxViewDeps,
+): Effect.Effect<
+  DomainApprovalInboxTargetView | undefined,
+  ProjectionReadError
+> =>
+  Effect.gen(function* () {
+    const identity = approvalIdentityFromPrefixedInboxKey(
+      entry.entryKey,
+      "dap:",
+    );
+    if (
+      identity === null ||
+      entry.kind !== "Governance" ||
+      deps.findDomainApproval === undefined
+    ) {
+      return undefined;
+    }
+    const stored = yield* deps.findDomainApproval(identity.approvalId);
+    if (Option.isNone(stored)) return undefined;
+    const approval = stored.value;
+    if (
+      approval.routeKind !== "Domain" ||
+      approval.approvalId !== identity.approvalId ||
+      approval.revision !== identity.revision ||
+      approval.state !== "Pending" ||
+      approval.workspaceId !== workspaceId ||
+      approval.projectId !== projectId ||
+      approval.targetDomain === null ||
+      approval.targetDomain.length === 0
+    ) {
+      return undefined;
+    }
+    let port = 443;
+    let initiator: "sandbox-proxy" | "fetch" = "sandbox-proxy";
+    try {
+      const args = JSON.parse(approval.argumentsJson) as {
+        readonly port?: unknown;
+        readonly initiator?: unknown;
+      };
+      if (typeof args.port === "number" && Number.isSafeInteger(args.port)) {
+        port = args.port;
+      }
+      if (args.initiator === "fetch") {
+        initiator = "fetch";
+      }
+    } catch {
+      // Keep safe defaults when optional metadata cannot be parsed.
+    }
+    return {
+      kind: "DomainApproval",
+      approvalId: approval.approvalId,
+      revision: approval.revision,
+      executionId: approval.executionId,
+      targetDomain: approval.targetDomain,
+      port,
+      initiator,
+      expiresAt: approval.expiresAt,
+      riskTags: ["network:egress"],
+    };
+  });
 
 const executableApprovalTarget = (
   workspaceId: WorkspaceId,
@@ -199,14 +277,17 @@ export const deriveInboxView = (
     for (const entry of inbox) {
       if (entry.entryKey.startsWith("retry-verification-unbound:")) continue;
       const isExecutableApproval = entry.entryKey.startsWith("eap:");
+      const isDomainApproval = entry.entryKey.startsWith("dap:");
       const base = {
         entryKey: entry.entryKey,
         kind: entry.kind,
-        // Executable inbox summaries are not the source of review data and
+        // Executable/Domain inbox summaries are not the source of review data and
         // can be stale or malformed. Do not forward them to the UI.
         summary: isExecutableApproval
           ? "Executable approval requires review"
-          : entry.summary,
+          : isDomainApproval
+            ? "Domain network access requires review"
+            : entry.summary,
         watermark,
       };
       if (isExecutableApproval) {
@@ -217,6 +298,14 @@ export const deriveInboxView = (
           deps,
         );
         unconsumed.push({ ...base, target });
+      } else if (isDomainApproval) {
+        const target = yield* domainApprovalTarget(
+          workspaceId,
+          projectId,
+          entry,
+          deps,
+        );
+        unconsumed.push(target === undefined ? base : { ...base, target });
       } else {
         unconsumed.push(base);
       }

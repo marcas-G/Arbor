@@ -216,7 +216,7 @@ export const ToolAuthorityResolverLive = (
                     input.definition.capabilityMetadata.includes(
                       "mcp:write",
                     ))) ||
-                (ceiling.authorization.networkPolicy.mode !== "Enabled" &&
+                (ceiling.authorization.networkPolicy.mode === "Disabled" &&
                   input.definition.capabilityMetadata.includes("net:read")))
             ) {
               return yield* Effect.fail({

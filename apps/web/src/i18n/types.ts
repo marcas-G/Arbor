@@ -166,6 +166,7 @@ export interface GovernanceMessages {
     readonly RenameProject: string;
     readonly CloseProject: string;
     readonly RecordDecision: string;
+    readonly ResolveApproval: string;
     readonly ResolveControlApproval: string;
     readonly ResolveExecutableApproval: string;
     readonly SteerWork: string;
@@ -284,6 +285,16 @@ export interface GovernanceMessages {
     readonly execTitle: string;
     readonly execApprove: string;
     readonly execExpired: string;
+    readonly domainTitle: string;
+    readonly domainTargetLabel: string;
+    readonly domainInitiatorLabel: string;
+    readonly domainInitiatorProxy: string;
+    readonly domainInitiatorFetch: string;
+    readonly domainRememberDuration: string;
+    readonly domainApproveOnce: string;
+    readonly domainApproveRemember: string;
+    readonly domainReject: string;
+    readonly domainExpired: string;
     readonly retryVerTitle: string;
     readonly retryVerReason: string;
     readonly retryVerPlaceholder: string;

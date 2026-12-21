@@ -101,6 +101,22 @@ export interface ActionApprovalStoreService {
     readonly cancelledBy: Principal;
     readonly cancellationReason: string;
   }) => Effect.Effect<number, ActionApprovalStoreError, TransactionScope>;
+  readonly cancelPendingDomainForExecution?: (input: {
+    readonly executionId: ExecutionId;
+    readonly cancelledAt: string;
+    readonly cancelledBy: Principal;
+    readonly cancellationReason: string;
+  }) => Effect.Effect<number, ActionApprovalStoreError, TransactionScope>;
+  readonly expirePendingDomain?: (input: {
+    readonly approvalId: string;
+    readonly expectedRevision: number;
+    readonly expiredAt: string;
+  }) => Effect.Effect<boolean, ActionApprovalStoreError, TransactionScope>;
+  readonly cancelAllPendingDomain?: (input: {
+    readonly cancelledAt: string;
+    readonly cancelledBy: Principal;
+    readonly cancellationReason: string;
+  }) => Effect.Effect<number, ActionApprovalStoreError, TransactionScope>;
 }
 
 export class ActionApprovalStore extends Context.Service<

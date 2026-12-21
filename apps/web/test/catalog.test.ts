@@ -19,6 +19,7 @@ const EXPECTED_COMMANDS = [
   "RenameProject",
   "CloseProject",
   "RecordDecision",
+  "ResolveApproval",
   "ResolveControlApproval",
   "ResolveExecutableApproval",
   "SteerWork",
@@ -57,7 +58,7 @@ describe("EC-6 human-actionable catalog", () => {
     expect([...HUMAN_ACTIONABLE_COMMANDS].sort()).toEqual(
       [...EXPECTED_COMMANDS].sort(),
     );
-    expect(HUMAN_ACTIONABLE_COMMANDS.length).toBe(22);
+    expect(HUMAN_ACTIONABLE_COMMANDS.length).toBe(23);
   });
 
   it("contains no system-internal / agent-originated commandType", () => {

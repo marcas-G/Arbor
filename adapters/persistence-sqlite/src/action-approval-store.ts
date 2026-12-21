@@ -389,6 +389,153 @@ export const ActionApprovalStoreLive = Layer.effect(
           }
           return rows.length;
         }),
+
+      cancelPendingDomainForExecution: ({
+        executionId,
+        cancelledAt,
+        cancelledBy,
+        cancellationReason,
+      }) =>
+        Effect.gen(function* () {
+          yield* TransactionScope;
+          const rows = yield* sql
+            .unsafe<{
+              readonly approval_id: string;
+              readonly workspace_id: string | null;
+              readonly revision: number;
+            }>(
+              `UPDATE action_approvals
+                  SET state = 'Cancelled',
+                      revision = revision + 1,
+                      cancelled_at = ?,
+                      cancelled_by = ?,
+                      cancellation_reason = ?
+                WHERE execution_id = ?
+                  AND route_kind = 'Domain'
+                  AND state = 'Pending'
+                RETURNING approval_id, workspace_id, revision`,
+              [cancelledAt, cancelledBy, cancellationReason, executionId],
+            )
+            .pipe(Effect.mapError(fail("cancel-pending-domain-execution")));
+          for (const item of rows) {
+            if (item.workspace_id === null) continue;
+            const priorRevision = Number(item.revision) - 1;
+            const key = inboxKeyFor("Domain", item.approval_id, priorRevision);
+            if (Option.isSome(inboxOption)) {
+              yield* inboxOption.value
+                .markConsumed(item.workspace_id as WorkspaceId, key)
+                .pipe(
+                  Effect.mapError(fail("cancel-pending-domain-exec-inbox")),
+                );
+            } else {
+              yield* sql
+                .unsafe(
+                  `UPDATE inbox_entries
+                      SET consumed_at = COALESCE(consumed_at, ?)
+                    WHERE workspace_id = ? AND entry_key = ?`,
+                  [cancelledAt, item.workspace_id, key],
+                )
+                .pipe(
+                  Effect.mapError(fail("cancel-pending-domain-exec-inbox-sql")),
+                );
+            }
+          }
+          return rows.length;
+        }),
+
+      expirePendingDomain: ({ approvalId, expectedRevision, expiredAt }) =>
+        Effect.gen(function* () {
+          yield* TransactionScope;
+          const rows = yield* sql
+            .unsafe<{
+              readonly approval_id: string;
+              readonly workspace_id: string | null;
+            }>(
+              `UPDATE action_approvals
+                  SET state = 'Expired',
+                      revision = revision + 1
+                WHERE approval_id = ?
+                  AND route_kind = 'Domain'
+                  AND revision = ?
+                  AND state = 'Pending'
+                RETURNING approval_id, workspace_id`,
+              [approvalId, expectedRevision],
+            )
+            .pipe(Effect.mapError(fail("expire-pending-domain")));
+          const item = rows[0];
+          if (item === undefined) return false;
+          if (item.workspace_id !== null) {
+            const key = inboxKeyFor(
+              "Domain",
+              item.approval_id,
+              expectedRevision,
+            );
+            if (Option.isSome(inboxOption)) {
+              yield* inboxOption.value
+                .markConsumed(item.workspace_id as WorkspaceId, key)
+                .pipe(Effect.mapError(fail("expire-pending-domain-inbox")));
+            } else {
+              yield* sql
+                .unsafe(
+                  `UPDATE inbox_entries
+                      SET consumed_at = COALESCE(consumed_at, ?)
+                    WHERE workspace_id = ? AND entry_key = ?`,
+                  [expiredAt, item.workspace_id, key],
+                )
+                .pipe(Effect.mapError(fail("expire-pending-domain-inbox-sql")));
+            }
+          }
+          return true;
+        }),
+
+      cancelAllPendingDomain: ({
+        cancelledAt,
+        cancelledBy,
+        cancellationReason,
+      }) =>
+        Effect.gen(function* () {
+          yield* TransactionScope;
+          const rows = yield* sql
+            .unsafe<{
+              readonly approval_id: string;
+              readonly workspace_id: string | null;
+              readonly revision: number;
+            }>(
+              `UPDATE action_approvals
+                  SET state = 'Cancelled',
+                      revision = revision + 1,
+                      cancelled_at = ?,
+                      cancelled_by = ?,
+                      cancellation_reason = ?
+                WHERE route_kind = 'Domain'
+                  AND state = 'Pending'
+                RETURNING approval_id, workspace_id, revision`,
+              [cancelledAt, cancelledBy, cancellationReason],
+            )
+            .pipe(Effect.mapError(fail("cancel-all-pending-domain")));
+          for (const item of rows) {
+            if (item.workspace_id === null) continue;
+            const priorRevision = Number(item.revision) - 1;
+            const key = inboxKeyFor("Domain", item.approval_id, priorRevision);
+            if (Option.isSome(inboxOption)) {
+              yield* inboxOption.value
+                .markConsumed(item.workspace_id as WorkspaceId, key)
+                .pipe(Effect.mapError(fail("cancel-all-pending-domain-inbox")));
+            } else {
+              yield* sql
+                .unsafe(
+                  `UPDATE inbox_entries
+                      SET consumed_at = COALESCE(consumed_at, ?)
+                    WHERE workspace_id = ? AND entry_key = ?`,
+                  [cancelledAt, item.workspace_id, key],
+                )
+                .pipe(
+                  Effect.mapError(fail("cancel-all-pending-domain-inbox-sql")),
+                );
+            }
+          }
+          return rows.length;
+        }),
     });
   }),
 );

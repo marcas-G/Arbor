@@ -90,7 +90,7 @@ export const workspaceSandboxAuthorizationCapabilities = (
     resolution.authorization.profile === "WorkspaceWrite"
       ? ["fs:read", "fs:write", "shell:exec"]
       : ["fs:read"];
-  return resolution.authorization.networkPolicy.mode === "Enabled"
+  return resolution.authorization.networkPolicy.mode !== "Disabled"
     ? [...base, "net:read"]
     : base;
 };

@@ -10,6 +10,7 @@ import {
 import { withSerializedSqliteRead } from "@arbor/persistence-sqlite";
 import {
   type AcceptanceRepository,
+  type ActionApprovalStore,
   type AgentLoopStepStore,
   type AttentionProjectionStore,
   type BlobStorePort,
@@ -725,6 +726,9 @@ export interface ProjectionQueryServices {
   readonly messages: Effect.Success<typeof MessageStore>;
   readonly source: Effect.Success<typeof RunnableWorkSource>;
   readonly executableApprovals: Effect.Success<typeof ExecutableApprovalStore>;
+  readonly actionApprovals?:
+    | Effect.Success<typeof ActionApprovalStore>
+    | undefined;
   readonly agentLoopSteps: Effect.Success<typeof AgentLoopStepStore>;
   readonly providerTurns: Effect.Success<typeof ProviderTurnStore>;
   readonly localPlans?: Effect.Success<typeof LocalPlanStore> | undefined;

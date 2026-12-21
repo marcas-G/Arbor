@@ -8,6 +8,7 @@ import type {
 import { withSerializedSqliteRead } from "@arbor/persistence-sqlite";
 import {
   AcceptanceRepository,
+  ActionApprovalStore,
   AgentLoopStepStore,
   AttentionProjectionStore,
   BlobStorePort,
@@ -132,6 +133,9 @@ const projectionQueryService = (
     const messages = yield* MessageStore;
     const source = yield* RunnableWorkSource;
     const executableApprovals = yield* ExecutableApprovalStore;
+    const actionApprovals = Option.getOrUndefined(
+      yield* Effect.serviceOption(ActionApprovalStore),
+    );
     const agentLoopSteps = yield* AgentLoopStepStore;
     const providerTurns = yield* ProviderTurnStore;
     const localPlans = Option.getOrUndefined(
@@ -176,6 +180,7 @@ const projectionQueryService = (
       messages,
       source,
       executableApprovals,
+      actionApprovals,
       agentLoopSteps,
       providerTurns,
       localPlans,

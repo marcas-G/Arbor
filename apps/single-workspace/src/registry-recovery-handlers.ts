@@ -32,6 +32,9 @@ export interface RecoveryAndPermissionHandlerDeps {
   readonly workspacePermissions: WorkspacePermissionStoreService;
   readonly workspaceAuthorizations?: WorkspaceSandboxAuthorizationStoreService;
   readonly actionApprovals?: ActionApprovalStoreService;
+  readonly onApprovalResolved?: (
+    record: import("@arbor/ports").UnifiedActionApprovalRecord,
+  ) => void;
   readonly toolDefinitions?: Pick<ToolDefinitionStoreService, "definition">;
   readonly outcomeUnknownDispositions: OutcomeUnknownDispositionStoreService;
   readonly workWaits: WorkWaitStoreService;
@@ -51,6 +54,9 @@ export const buildRecoveryAndPermissionCommandHandlers = (
         deps.clock?.now ?? (() => Effect.sync(() => new Date().toISOString())),
       ...(deps.toolDefinitions !== undefined
         ? { toolDefinitions: deps.toolDefinitions }
+        : {}),
+      ...(deps.onApprovalResolved !== undefined
+        ? { onResolved: deps.onApprovalResolved }
         : {}),
     }),
   ),

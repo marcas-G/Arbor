@@ -69,6 +69,13 @@ export interface OpenGitSmartHttpProxyOptions {
   readonly allowedHosts?: ReadonlyArray<string>;
   readonly resolveCredential: GitHttpsCredentialResolver;
   readonly networkPolicy?: NetworkPolicyV1;
+  /** Optional v4.0 dynamic host authorizer (preset/remembered/Domain approval).
+   * When provided, allows canonical hosts accepted by the coordinator even if
+   * not listed in `networkPolicy.destinations`. */
+  readonly authorizeHost?: (
+    hostname: string,
+    signal: AbortSignal,
+  ) => Promise<boolean>;
   readonly maxRequests?: number;
   readonly upstreamProxy?: UpstreamProxySettings | null;
   readonly resolveTargets?: (
@@ -362,6 +369,7 @@ export const openGitSmartHttpProxyServer = async (
     .filter((host) => canonicalDnsName(host))
     .filter(
       (host) =>
+        input.authorizeHost !== undefined ||
         input.networkPolicy === undefined ||
         authorizeEgressConnectV2(input.networkPolicy, host),
     );
@@ -489,6 +497,7 @@ export const openGitSmartHttpProxyServer = async (
       return;
     }
     if (
+      input.authorizeHost === undefined &&
       input.networkPolicy !== undefined &&
       !authorizeEgressConnectV2(input.networkPolicy, parsed.host)
     ) {
@@ -498,15 +507,25 @@ export const openGitSmartHttpProxyServer = async (
 
     const controller = new AbortController();
     operations.add(controller);
-    const connectTimer = setTimeout(
-      () => controller.abort(new Error("sandbox/upstream-timeout")),
-      CONNECT_TIMEOUT_MS,
-    );
-    connectTimer.unref();
+    let connectTimer: ReturnType<typeof setTimeout> | undefined;
     const onClose = () => controller.abort(new Error("sandbox/client-aborted"));
     response.once("close", onClose);
 
     void (async () => {
+      if (input.authorizeHost !== undefined) {
+        const permitted = await input
+          .authorizeHost(parsed.host, controller.signal)
+          .catch(() => false);
+        if (!permitted || controller.signal.aborted) {
+          sendError(response, 403, "sandbox/network-denied");
+          return;
+        }
+      }
+      connectTimer = setTimeout(
+        () => controller.abort(new Error("sandbox/upstream-timeout")),
+        CONNECT_TIMEOUT_MS,
+      );
+      connectTimer.unref();
       const credential = await input.resolveCredential({
         projectId: input.projectId,
         host: parsed.host,

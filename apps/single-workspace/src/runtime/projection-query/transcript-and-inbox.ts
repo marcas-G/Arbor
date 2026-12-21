@@ -562,6 +562,10 @@ export const buildSecondaryViewDeps = (
     projectIdOfWorkspace: readers.projectIdOfWorkspace,
     findExecutableApproval: (approvalId) =>
       inTx(executableApprovals.findById(approvalId)),
+    findDomainApproval: (approvalId) =>
+      ctx.actionApprovals === undefined
+        ? Effect.succeed(Option.none())
+        : inTx(ctx.actionApprovals.findById(approvalId)),
     findToolDefinitionHash: (approval) =>
       Effect.gen(function* () {
         const verified = yield* inTx(

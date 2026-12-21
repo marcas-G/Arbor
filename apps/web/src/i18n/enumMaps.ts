@@ -424,6 +424,7 @@ export const COMMAND_CAPABILITY_MAP = {
   RenameProject: "governance.capabilities.RenameProject",
   CloseProject: "governance.capabilities.CloseProject",
   RecordDecision: "governance.capabilities.RecordDecision",
+  ResolveApproval: "governance.capabilities.ResolveApproval",
   ResolveControlApproval: "governance.capabilities.ResolveControlApproval",
   ResolveExecutableApproval:
     "governance.capabilities.ResolveExecutableApproval",

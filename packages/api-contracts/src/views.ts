@@ -1,14 +1,12 @@
 import type {
   AcceptanceId,
   Actor,
-  CommandId,
   DeliverableId,
   DependencyId,
   DependencyLifecycle,
   EventTypeName,
   EvidenceId,
   ExecutionId,
-  InboxEntry,
   ProducerBinding,
   ProjectId,
   ResourceBoundary,
@@ -148,31 +146,16 @@ export const normalizeAttentionSource = (source: string): string =>
 /** SD §12.3 severities; Normal is the absence of facts, never a row. */
 export type AttentionSeverity = "Attention" | "ActionRequired";
 
-export type InboxEntryKind = InboxEntry["kind"];
+import type { InboxUnconsumedEntry, InboxViewRes } from "./views-inbox.js";
 
-export interface InboxUnconsumedEntry {
-  readonly entryKey: string;
-  readonly kind: InboxEntryKind;
-  readonly summary: string;
-  readonly watermark: number;
-  readonly target?:
-    | ExecutableApprovalInboxTarget
-    | RetryVerificationUnboundLegacyInboxTarget
-    | undefined;
-}
-
-export interface RetryVerificationUnboundLegacyInboxTarget {
-  readonly kind: "RetryVerificationUnboundLegacy";
-  readonly commandId: CommandId;
-  readonly projectId: ProjectId;
-  readonly sourceWorkId: WorkId;
-  readonly sourceVerificationId: VerificationId;
-  readonly disposition: "UnboundLegacy";
-  readonly reasonCode: "OriginEvidenceIncomplete";
-  readonly createdAt: string;
-  readonly revision: number;
-  readonly updatedAt: string;
-}
+export type {
+  DomainApprovalInboxTarget,
+  ExecutableApprovalInboxTarget,
+  InboxEntryKind,
+  InboxUnconsumedEntry,
+  InboxViewRes,
+  RetryVerificationUnboundLegacyInboxTarget,
+} from "./views-inbox.js";
 
 export interface PendingWorkRef {
   readonly workId: WorkId;
@@ -724,40 +707,6 @@ export interface UsageRes {
 
 export interface InboxViewReq {
   readonly workspaceId: WorkspaceId;
-}
-
-/** Read-only, route-specific review details for an Executable approval.
- * This display projection is not authority and must never be posted back as a
- * decision binding. Control approvals retain their separate `cap:` route. */
-export interface ExecutableApprovalInboxTarget {
-  readonly kind: "ExecutableApproval";
-  readonly approvalId: string;
-  readonly revision: number;
-  readonly executionId: string;
-  readonly toolName: string;
-  readonly toolVersion: string;
-  /** Bounded preview produced from validated arguments and the exact tool
-   * version schema. Free-form values and paths are redacted. */
-  readonly validatedArgumentsPreview: string;
-  readonly targetResourceSpaceIds: ReadonlyArray<string>;
-  readonly capabilities: ReadonlyArray<string>;
-  readonly sideEffectSemantics:
-    | "ReadOnly"
-    | "Idempotent"
-    | "Reconcilable"
-    | "NonIdempotent";
-  readonly expiresAt: string;
-  readonly actionDigest: string;
-  readonly inspectable?: boolean | undefined;
-  readonly command?: string | undefined;
-  readonly cwd?: string | undefined;
-  readonly outboundTargets?: ReadonlyArray<string> | undefined;
-  readonly riskTags?: ReadonlyArray<string> | undefined;
-  readonly maskedSummary?: string | undefined;
-}
-
-export interface InboxViewRes {
-  readonly unconsumed: ReadonlyArray<InboxUnconsumedEntry>;
 }
 
 // --- ViewId ↔ request/response pairing (compile-time exhaustive) ---

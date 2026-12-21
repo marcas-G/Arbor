@@ -3,6 +3,7 @@ export * from "./authority.js";
 export * from "./blocker.js";
 export * from "./command.js";
 export * from "./communication.js";
+export * from "./controlled-network.js";
 export * from "./decision-request.js";
 export * from "./dependency.js";
 export * from "./environment.js";

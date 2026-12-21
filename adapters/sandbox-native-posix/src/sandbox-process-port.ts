@@ -368,6 +368,9 @@ const openNetworkBrokerForRequest = async (
         executionId: request.policy.executionId,
         executable: request.executable,
         args: request.args,
+        ...(request.policy.kind === "IndependentVerificationProcessPolicyV1"
+          ? { isVerificationCopy: true }
+          : {}),
       },
     );
     return { _tag: "Ready", broker };

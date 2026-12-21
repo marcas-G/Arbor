@@ -5,13 +5,14 @@ import {
   type ParentUserGovernanceFacts,
   RetireWorkspaceService,
 } from "@arbor/application";
-import { parse, WorkspaceId } from "@arbor/domain";
+import { type Principal, parse, WorkspaceId } from "@arbor/domain";
 import {
   OwnershipWriteServiceLive,
   OwnershipWriteServiceWithQualificationProbe,
   WorkspaceSandboxAuthorizationInitializationPortLive,
 } from "@arbor/persistence-sqlite";
 import {
+  ActionApprovalStore,
   BlobStorePort,
   Clock,
   DependencyRepository,
@@ -29,7 +30,9 @@ import {
   TransactionPort,
   WebSearchPort,
   WorkRepository,
+  WorkspacePermissionStore,
   WorkspaceRepository,
+  WorkspaceSandboxAuthorizationStore,
   WorktreeStore,
 } from "@arbor/ports";
 import { SandboxPortLive } from "@arbor/sandbox-local";
@@ -41,6 +44,7 @@ import {
   ToolRuntimeLive,
 } from "@arbor/tool-runtime";
 import { Effect, Layer, Option } from "effect";
+import { SqlClient } from "effect/unstable/sql/SqlClient";
 import { makeSingleWorkspaceCommandHandlerRegistryLive } from "../registry.js";
 import {
   makeBackgroundProcessPortLayer,
@@ -77,6 +81,7 @@ import type {
   RuntimeLayerInjectionOptions,
   SingleWorkspaceConfig,
 } from "./config.js";
+import type { DomainEgressRuntimeWiring } from "./domain-egress-wiring.js";
 import { memoizeLayer } from "./memoize-layer.js";
 
 const MUTATING_CHECKPOINT_TOOLS = new Set([
@@ -116,6 +121,7 @@ export const buildCommandAndToolFoundation = <
   readonly sandboxAuthoritySnapshotLayer: TSandboxAuth;
   readonly nativeSandboxProcessPort: TNativeSandbox;
   readonly toolAuthority: TToolAuthority;
+  readonly domainEgressWiring?: DomainEgressRuntimeWiring;
 }) => {
   const {
     config,
@@ -134,6 +140,7 @@ export const buildCommandAndToolFoundation = <
     sandboxAuthoritySnapshotLayer,
     nativeSandboxProcessPort,
     toolAuthority,
+    domainEgressWiring,
   } = params;
   const workspaceAuthorizationInitialization = memoizeLayer(
     Layer.provide(
@@ -269,6 +276,42 @@ export const buildCommandAndToolFoundation = <
           const workspaces = yield* WorkspaceRepository;
           const tx = yield* TransactionPort;
           const blobStore = yield* BlobStorePort;
+          const actionApprovalsOpt =
+            yield* Effect.serviceOption(ActionApprovalStore);
+          const workspacePermissionsOpt = yield* Effect.serviceOption(
+            WorkspacePermissionStore,
+          );
+          const authorizationsOpt = yield* Effect.serviceOption(
+            WorkspaceSandboxAuthorizationStore,
+          );
+          const sqlOpt = yield* Effect.serviceOption(SqlClient);
+          if (
+            domainEgressWiring !== undefined &&
+            Option.isSome(actionApprovalsOpt) &&
+            Option.isSome(workspacePermissionsOpt)
+          ) {
+            domainEgressWiring.bindCoordinator({
+              tx,
+              actionApprovals: actionApprovalsOpt.value,
+              workspacePermissions: workspacePermissionsOpt.value,
+              workspaces,
+              ...(Option.isSome(authorizationsOpt)
+                ? { authorizations: authorizationsOpt.value }
+                : {}),
+              ...(Option.isSome(sqlOpt) ? { sql: sqlOpt.value } : {}),
+            });
+            if (actionApprovalsOpt.value.cancelAllPendingDomain !== undefined) {
+              yield* Effect.ignore(
+                tx.transact(
+                  actionApprovalsOpt.value.cancelAllPendingDomain({
+                    cancelledAt: new Date().toISOString(),
+                    cancelledBy: "system:daemon" as Principal,
+                    cancellationReason: "Daemon restart",
+                  }),
+                ),
+              );
+            }
+          }
           const browserEnabled = (): boolean =>
             allowTrustedLocalForFunctionalTests ||
             (nativeOsSupportedTupleAvailable &&
@@ -307,7 +350,7 @@ export const buildCommandAndToolFoundation = <
             const blobRef = await Effect.runPromise(blobStore.put(input.bytes));
             return String(blobRef);
           };
-          return ToolRuntimeLive(
+          const runtimeLayer = ToolRuntimeLive(
             config.testOnlyToolReconciliation?.executors ??
               makeProductionToolExecutors({
                 isWorkspaceRootTrusted: trustCheck,
@@ -317,6 +360,12 @@ export const buildCommandAndToolFoundation = <
                 browserEnabled,
                 resolveAllowedPreviewPorts,
                 putScreenshotBlob,
+                ...(domainEgressWiring === undefined
+                  ? {}
+                  : {
+                      authorizeFetchDomain:
+                        domainEgressWiring.authorizeFetchDomain,
+                    }),
               }),
             {
               processExecutionMode: config.processExecutionMode ?? "Disabled",
@@ -383,6 +432,16 @@ export const buildCommandAndToolFoundation = <
                 : { qualificationProbe: config.toolQualificationProbe }),
             },
           );
+          return domainEgressWiring === undefined
+            ? runtimeLayer
+            : Layer.mergeAll(
+                runtimeLayer,
+                Layer.effectDiscard(
+                  Effect.acquireRelease(Effect.void, () =>
+                    Effect.promise(() => domainEgressWiring.close()),
+                  ),
+                ),
+              );
         }),
       ),
       Layer.mergeAll(
@@ -469,6 +528,10 @@ export const buildCommandAndToolFoundation = <
             sandboxIssuerSnapshotOf(authoritySnapshot),
             preparation,
             workspaceIsolation,
+            domainEgressWiring === undefined
+              ? undefined
+              : (record) =>
+                  domainEgressWiring.notifyResolved(record.approvalId),
           );
         }),
       ),

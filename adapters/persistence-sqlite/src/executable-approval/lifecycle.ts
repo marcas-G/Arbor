@@ -392,6 +392,43 @@ export const createExecutableApprovalLifecycleOperations = (
           }
           cancelled.push(toApproval(row));
         }
+        const cancelledDomainRows = yield* run(
+          sql.unsafe<{
+            readonly approval_id: string;
+            readonly workspace_id: string | null;
+            readonly revision: number;
+          }>(
+            `UPDATE action_approvals
+                SET state = 'Cancelled', revision = revision + 1,
+                    cancelled_at = ?, cancelled_by = ?,
+                    cancellation_reason = ?
+              WHERE execution_id = ? AND route_kind = 'Domain'
+                AND state = 'Pending'
+              RETURNING approval_id, workspace_id, revision`,
+            [
+              input.cancelledAt,
+              input.cancelledBy,
+              input.reason,
+              input.executionId,
+            ],
+          ),
+        );
+        for (const item of cancelledDomainRows) {
+          if (item.workspace_id === null) continue;
+          const priorRevision = Number(item.revision) - 1;
+          yield* run(
+            sql.unsafe(
+              `UPDATE inbox_entries
+                  SET consumed_at = COALESCE(consumed_at, ?)
+                WHERE workspace_id = ? AND entry_key = ?`,
+              [
+                input.cancelledAt,
+                item.workspace_id,
+                `dap:${item.approval_id}:${priorRevision}`,
+              ],
+            ),
+          );
+        }
         return cancelled;
       }),
   };

@@ -420,10 +420,7 @@ export const decodeNetworkPolicyV1 = (
     destinations.push(candidate);
   }
 
-  if (
-    (value.mode === "Restricted" && destinations.length === 0) ||
-    (value.mode !== "Restricted" && destinations.length > 0)
-  ) {
+  if (value.mode !== "Restricted" && destinations.length > 0) {
     return undefined;
   }
   const sorted = [...destinations].sort(compareCodeUnits);

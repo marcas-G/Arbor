@@ -15,6 +15,7 @@ export const HUMAN_ACTIONABLE_COMMANDS = [
   "RenameProject",
   "CloseProject",
   "RecordDecision",
+  "ResolveApproval",
   "ResolveControlApproval",
   "ResolveExecutableApproval",
   "SteerWork",
