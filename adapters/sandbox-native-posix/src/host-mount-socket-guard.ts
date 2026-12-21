@@ -267,8 +267,8 @@ export const hostNetworkProxyEnvironmentVariables = (
 };
 
 /**
- * Resolve an explicitly authorized host `SSH_AUTH_SOCK` Unix domain socket for
- * `Enabled` host-network mode only. Never throws and never accepts non-sockets.
+ * Resolve an explicitly authorized host `SSH_AUTH_SOCK` Unix domain socket when
+ * `sshAgentForwarding === true`. Never throws and never accepts non-sockets.
  */
 export const resolveAuthorizedSshAgentSocket = (
   ambientEnvironment: NodeJS.ProcessEnv,
@@ -292,8 +292,8 @@ export const resolveAuthorizedSshAgentSocket = (
 
 /**
  * Resolve only the host user's `~/.ssh/known_hosts` regular file for read-only
- * mounting in `Enabled` host-network mode. Private keys (`~/.ssh/id_*`) are
- * never mounted.
+ * mounting when `sshAgentForwarding === true`. Private keys (`~/.ssh/id_*`)
+ * are never mounted.
  */
 export const resolveReadOnlyKnownHostsFile = (
   ambientEnvironment: NodeJS.ProcessEnv,
@@ -341,4 +341,35 @@ export const resolveHostDnsConfigMounts = (): ReadonlyArray<{
     }
   }
   return mounts;
+};
+
+/**
+ * Append read-only `bwrap` mounts for an explicitly authorized SSH agent socket
+ * and `~/.ssh/known_hosts` regular file. Callers must gate this strictly on
+ * `sshAgentForwarding === true` (and never for independent verification).
+ */
+export const appendAuthorizedSshAgentMounts = (
+  argv: string[],
+  ambientEnvironment: NodeJS.ProcessEnv,
+): string | undefined => {
+  const authorizedSshAgentSocket =
+    resolveAuthorizedSshAgentSocket(ambientEnvironment);
+  if (authorizedSshAgentSocket !== undefined) {
+    argv.push(
+      "--ro-bind",
+      authorizedSshAgentSocket,
+      SANDBOX_SSH_AGENT_SOCKET_PATH,
+    );
+  }
+  const knownHostsFile = resolveReadOnlyKnownHostsFile(ambientEnvironment);
+  if (knownHostsFile !== undefined) {
+    argv.push(
+      "--dir",
+      "/tmp/.ssh",
+      "--ro-bind",
+      knownHostsFile,
+      SANDBOX_SSH_KNOWN_HOSTS_PATH,
+    );
+  }
+  return authorizedSshAgentSocket;
 };

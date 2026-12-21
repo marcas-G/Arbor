@@ -428,7 +428,7 @@ describe("native POSIX sandbox policy plans", () => {
   );
 
   it.skipIf(process.platform !== "linux")(
-    "omits --unshare-net in Enabled mode, passes through host proxy env, and mounts only SSH_AUTH_SOCK and read-only known_hosts",
+    "never mounts SSH_AUTH_SOCK or known_hosts in Enabled mode unless sshAgentForwarding is explicitly true",
     () => {
       const root = makeRoot();
       writeFileSync(join(root, "bin", "tool"), "#!/bin/sh\nexit 0\n");
@@ -443,7 +443,14 @@ describe("native POSIX sandbox policy plans", () => {
       createUnixSocketInode(sshSock);
 
       const base = policyFor(root);
-      const enabledPolicy = {
+      const ambientEnvironment = {
+        HOME: fakeHome,
+        SSH_AUTH_SOCK: sshSock,
+        HTTPS_PROXY: "http://proxy.corp.local:8080",
+        no_proxy: "localhost,127.0.0.1",
+        SECRET_API_KEY: "must-not-leak",
+      };
+      const enabledBase = {
         ...base,
         kind: "OsEnforcedProcessPolicyV2" as const,
         networkPolicy: {
@@ -453,41 +460,100 @@ describe("native POSIX sandbox policy plans", () => {
         },
         networkBrokerControls: networkBrokerControlsV2ForMode("Enabled"),
       };
-      const plan = buildBwrapPlan({
-        policy: enabledPolicy,
+
+      // Enabled without sshAgentForwarding (omitted AND explicit false) MUST NOT mount SSH or known_hosts.
+      for (const enabledNoSsh of [
+        enabledBase,
+        { ...enabledBase, sshAgentForwarding: false as const },
+      ]) {
+        const plan = buildBwrapPlan({
+          policy: enabledNoSsh,
+          handle: handleFor(root),
+          executable: join(root, "bin", "tool"),
+          args: [],
+          cwd: { mount: "workspace", path: "work" },
+          ambientEnvironment,
+        });
+        expect(plan._tag).toBe("Ready");
+        if (plan._tag === "Ready") {
+          expect(plan.argv).not.toContain("--unshare-net");
+          expect(plan.argv).toContain("--unshare-user");
+          expect(plan.argv).toContain("--unshare-pid");
+          expect(plan.argv).toContain("--unshare-ipc");
+          expect(plan.argv).toContain("--unshare-uts");
+          expect(plan.argv).not.toContain("/run/arbor-ssh-agent.sock");
+          expect(plan.argv).not.toContain("/tmp/.ssh/known_hosts");
+          expect(plan.argv).not.toContain(sshSock);
+          expect(plan.argv).not.toContain(knownHosts);
+          expect(plan.argv).not.toContain(privateKey);
+          expect(plan.argv).not.toContain(join(fakeHome, ".ssh"));
+          expect(plan.argv).not.toContain(
+            "/arbor/runtime/network-proxy-helper.mjs",
+          );
+          expect(plan.env.SSH_AUTH_SOCK).toBeUndefined();
+          expect(plan.env.HTTPS_PROXY).toBe("http://proxy.corp.local:8080");
+          expect(plan.env.no_proxy).toBe("localhost,127.0.0.1");
+          expect(plan.env.SECRET_API_KEY).toBeUndefined();
+        }
+      }
+
+      // Enabled with explicit sshAgentForwarding: true mounts ONLY validated SSH_AUTH_SOCK and read-only known_hosts.
+      const enabledWithSshPlan = buildBwrapPlan({
+        policy: { ...enabledBase, sshAgentForwarding: true },
         handle: handleFor(root),
         executable: join(root, "bin", "tool"),
         args: [],
         cwd: { mount: "workspace", path: "work" },
-        ambientEnvironment: {
-          HOME: fakeHome,
-          SSH_AUTH_SOCK: sshSock,
-          HTTPS_PROXY: "http://proxy.corp.local:8080",
-          no_proxy: "localhost,127.0.0.1",
-          SECRET_API_KEY: "must-not-leak",
-        },
+        ambientEnvironment,
       });
-      expect(plan._tag).toBe("Ready");
-      if (plan._tag === "Ready") {
-        expect(plan.argv).not.toContain("--unshare-net");
-        expect(plan.argv).toContain("--unshare-user");
-        expect(plan.argv).toContain("--unshare-pid");
-        expect(plan.argv).toContain("--unshare-ipc");
-        expect(plan.argv).toContain("--unshare-uts");
-        expect(plan.argv).toContain("/run/arbor-ssh-agent.sock");
-        expect(plan.argv).toContain("/tmp/.ssh/known_hosts");
-        expect(plan.argv).not.toContain(privateKey);
-        expect(plan.argv).not.toContain(join(fakeHome, ".ssh"));
-        expect(plan.argv).not.toContain(
-          "/arbor/runtime/network-proxy-helper.mjs",
+      expect(enabledWithSshPlan._tag).toBe("Ready");
+      if (enabledWithSshPlan._tag === "Ready") {
+        expect(enabledWithSshPlan.argv).not.toContain("--unshare-net");
+        expect(enabledWithSshPlan.argv).toContain("/run/arbor-ssh-agent.sock");
+        expect(enabledWithSshPlan.argv).toContain("/tmp/.ssh/known_hosts");
+        expect(enabledWithSshPlan.argv).not.toContain(privateKey);
+        expect(enabledWithSshPlan.argv).not.toContain(join(fakeHome, ".ssh"));
+        expect(enabledWithSshPlan.env.SSH_AUTH_SOCK).toBe(
+          "/run/arbor-ssh-agent.sock",
         );
-        expect(plan.env.SSH_AUTH_SOCK).toBe("/run/arbor-ssh-agent.sock");
-        expect(plan.env.HTTPS_PROXY).toBe("http://proxy.corp.local:8080");
-        expect(plan.env.no_proxy).toBe("localhost,127.0.0.1");
-        expect(plan.env.SECRET_API_KEY).toBeUndefined();
+        expect(enabledWithSshPlan.env.HTTPS_PROXY).toBe(
+          "http://proxy.corp.local:8080",
+        );
+        expect(enabledWithSshPlan.env.SECRET_API_KEY).toBeUndefined();
       }
 
-      // Disabled mode must still pass --unshare-net and never mount SSH or host proxy env.
+      // Independent verification copies NEVER inherit SSH agent forwarding even if the flag is set.
+      const verificationPlan = buildBwrapPlan({
+        policy: {
+          ...enabledBase,
+          kind: "IndependentVerificationProcessPolicyV1" as const,
+          networkPolicy: {
+            version: 1 as const,
+            mode: "Disabled" as const,
+            destinations: [],
+          },
+          networkBrokerControls: networkBrokerControlsV2ForMode("Disabled"),
+          sshAgentForwarding: true,
+          verificationBinding: {} as never,
+          verificationMountQualificationEvidenceRef: `blob:sha256:${"a".repeat(64)}`,
+        },
+        handle: handleFor(root),
+        executable: join(root, "bin", "tool"),
+        args: [],
+        cwd: { mount: "workspace", path: "work" },
+        ambientEnvironment,
+      });
+      expect(verificationPlan._tag).toBe("Ready");
+      if (verificationPlan._tag === "Ready") {
+        expect(verificationPlan.argv).toContain("--unshare-net");
+        expect(verificationPlan.argv).not.toContain(
+          "/run/arbor-ssh-agent.sock",
+        );
+        expect(verificationPlan.argv).not.toContain("/tmp/.ssh/known_hosts");
+        expect(verificationPlan.env.SSH_AUTH_SOCK).toBeUndefined();
+      }
+
+      // Disabled mode without sshAgentForwarding must still pass --unshare-net and never mount SSH or host proxy env.
       const disabledPlan = buildBwrapPlan({
         policy: {
           ...base,

@@ -31,15 +31,13 @@ import {
 } from "@arbor/ports";
 import { resolveValidatedDependencyOverlays } from "./dependency-overlay-mounts.js";
 import {
+  appendAuthorizedSshAgentMounts,
   brokerEnvironmentVariables,
   findHostSocketInDirectories,
   findHostSocketInMounts,
   hostNetworkProxyEnvironmentVariables,
-  resolveAuthorizedSshAgentSocket,
   resolveHostDnsConfigMounts,
-  resolveReadOnlyKnownHostsFile,
   SANDBOX_SSH_AGENT_SOCKET_PATH,
-  SANDBOX_SSH_KNOWN_HOSTS_PATH,
   validateBrokerExtraSockets,
 } from "./host-mount-socket-guard.js";
 import { resolveHostNodeToolchainMounts } from "./host-toolchain-mounts.js";
@@ -627,34 +625,16 @@ export const buildBwrapPlanWithRuntime = (
       };
     }
   }
-  let authorizedSshAgentSocket: string | undefined;
   if (isHostNetwork) {
     for (const dnsMount of resolveHostDnsConfigMounts()) {
       argv.push("--ro-bind", dnsMount.hostPath, dnsMount.sandboxPath);
     }
-    authorizedSshAgentSocket = resolveAuthorizedSshAgentSocket(
-      input.ambientEnvironment,
-    );
-    if (authorizedSshAgentSocket !== undefined) {
-      argv.push(
-        "--ro-bind",
-        authorizedSshAgentSocket,
-        SANDBOX_SSH_AGENT_SOCKET_PATH,
-      );
-    }
-    const knownHostsFile = resolveReadOnlyKnownHostsFile(
-      input.ambientEnvironment,
-    );
-    if (knownHostsFile !== undefined) {
-      argv.push(
-        "--dir",
-        "/tmp/.ssh",
-        "--ro-bind",
-        knownHostsFile,
-        SANDBOX_SSH_KNOWN_HOSTS_PATH,
-      );
-    }
   }
+  const authorizedSshAgentSocket =
+    input.policy.kind !== "IndependentVerificationProcessPolicyV1" &&
+    input.policy.sshAgentForwarding === true
+      ? appendAuthorizedSshAgentMounts(argv, input.ambientEnvironment)
+      : undefined;
   const safePath = [
     ...hostNodeToolchain.pathPrefixes,
     "/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",

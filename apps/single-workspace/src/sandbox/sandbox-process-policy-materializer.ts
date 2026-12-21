@@ -1,4 +1,5 @@
-import { workspaceSandboxPolicyBindingIsAuthorized } from "@arbor/application";
+import { resolveAuthorizedWorkspaceSandboxPolicyBinding } from "@arbor/application";
+import { effectiveWorkspaceSshAgentForwarding } from "@arbor/domain";
 import type { TrustedHostConfigurationSourceService } from "@arbor/ports";
 import {
   EnvironmentResolverPort,
@@ -83,16 +84,22 @@ export const materializeCurrentSandboxProcessPolicy = (input: {
             input.workspaceId,
             input.executionId,
           );
-          const workspaceAuthorityCurrent =
+          const authorizedBinding =
             Option.isNone(current) ||
             current.value.decision.authorityKind !== "WorkspaceAuthorization"
-              ? true
+              ? undefined
               : Option.isNone(authorizations)
-                ? false
-                : yield* workspaceSandboxPolicyBindingIsAuthorized(
+                ? Option.none()
+                : yield* resolveAuthorizedWorkspaceSandboxPolicyBinding(
                     { workspaces, authorizations: authorizations.value },
                     { ...current.value, now: input.now },
                   );
+          const workspaceAuthorityCurrent =
+            authorizedBinding === undefined || Option.isSome(authorizedBinding);
+          const sshAgentForwarding =
+            authorizedBinding !== undefined &&
+            Option.isSome(authorizedBinding) &&
+            effectiveWorkspaceSshAgentForwarding(authorizedBinding.value);
           const claims = yield* ownership.listActiveByWorkspace(
             input.workspaceId,
           );
@@ -113,6 +120,7 @@ export const materializeCurrentSandboxProcessPolicy = (input: {
             episodeRevision,
             current,
             workspaceAuthorityCurrent,
+            sshAgentForwarding,
             claims,
             worktreeRows,
             ancestorSourceRoots,
@@ -208,6 +216,7 @@ export const materializeCurrentSandboxProcessPolicy = (input: {
       result,
       admittedMounts: boundaryMounts.admittedMounts,
       supportedOsProviderEntry: providerMatch.supportedOsProviderEntry,
+      sshAgentForwarding: rows.value.sshAgentForwarding,
     });
     if (policy === undefined) return undefined;
     if (policy.boundary === "OsEnforced" && ancestorSourceRoots.length > 0) {

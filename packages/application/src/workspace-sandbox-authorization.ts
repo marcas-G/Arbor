@@ -1,5 +1,6 @@
 import {
   encodeNetworkPolicyV1,
+  type GrantedWorkspaceSandboxAuthorization,
   isIsoTimestamp,
   type ProjectId,
   resolveWorkspaceSandboxAuthorization,
@@ -96,15 +97,20 @@ export const workspaceSandboxAuthorizationCapabilities = (
 
 /** A committed policy is historical evidence, never standing authority by
  * itself. Call inside the same transaction as the policy/current resource read.
- * Legacy policy admission retains its separate historical authority path. */
-export const workspaceSandboxPolicyBindingIsAuthorized = (
+ * Returns the currently authorized WorkspaceSandboxAuthorization when valid. */
+export const resolveAuthorizedWorkspaceSandboxPolicyBinding = (
   dependencies: WorkspaceSandboxAuthorizationReadDependencies,
   input: {
     readonly decision: SandboxPolicyDecision;
     readonly result: SandboxPolicyDecisionCommittedInternal;
     readonly now: string;
   },
-) =>
+): Effect.Effect<
+  Option.Option<GrantedWorkspaceSandboxAuthorization>,
+  | import("@arbor/ports").WorkspaceRepositoryError
+  | import("@arbor/ports").WorkspaceSandboxAuthorizationStoreError,
+  import("@arbor/ports").TransactionScope
+> =>
   Effect.gen(function* () {
     const { decision, result, now } = input;
     if (
@@ -123,7 +129,7 @@ export const workspaceSandboxPolicyBindingIsAuthorized = (
       result.executionId !== decision.executionId ||
       decision.networkPolicy.kind !== "OsEnforced"
     )
-      return false;
+      return Option.none();
     const current = yield* resolveCurrentWorkspaceSandboxAuthorization(
       dependencies,
       {
@@ -132,9 +138,9 @@ export const workspaceSandboxPolicyBindingIsAuthorized = (
         now,
       },
     );
-    if (current._tag !== "Authorized") return false;
+    if (current._tag !== "Authorized") return Option.none();
     const authorization = current.authorization;
-    return (
+    const matches =
       authorization.authorizationRevision ===
         decision.workspaceAuthorizationRevision &&
       authorization.profile === decision.profile &&
@@ -143,6 +149,19 @@ export const workspaceSandboxPolicyBindingIsAuthorized = (
         encodeNetworkPolicyV1(decision.networkPolicy.policy) &&
       Date.parse(authorization.recordedAt) <= Date.parse(decision.issuedAt) &&
       (authorization.expiresAt === null ||
-        Date.parse(decision.expiresAt) <= Date.parse(authorization.expiresAt))
-    );
+        Date.parse(decision.expiresAt) <= Date.parse(authorization.expiresAt));
+    return matches ? Option.some(authorization) : Option.none();
   });
+
+/** Legacy policy admission retains its separate historical authority path. */
+export const workspaceSandboxPolicyBindingIsAuthorized = (
+  dependencies: WorkspaceSandboxAuthorizationReadDependencies,
+  input: {
+    readonly decision: SandboxPolicyDecision;
+    readonly result: SandboxPolicyDecisionCommittedInternal;
+    readonly now: string;
+  },
+) =>
+  resolveAuthorizedWorkspaceSandboxPolicyBinding(dependencies, input).pipe(
+    Effect.map(Option.isSome),
+  );

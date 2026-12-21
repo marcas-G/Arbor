@@ -289,10 +289,13 @@ export const makeWorkspaceTerminalRunnerFactory = (deps: {
         let grantedProfile: Exclude<SandboxProfile, "FullAccess"> = "ReadOnly";
         let grantedNetworkMode: NetworkPolicyV1["mode"] = "Disabled";
         let grantedDestinations: ReadonlyArray<NetworkDestinationV1> = [];
+        let grantedSshAgentForwarding = false;
         try {
           const authRecord = JSON.parse(latestAuth.record_json) as {
             readonly profile?: string;
             readonly expiresAt?: string | null;
+            readonly sshAgentForwarding?: boolean;
+            readonly origin?: { readonly kind?: string };
             readonly networkPolicy?: {
               readonly mode?: string;
               readonly destinations?: ReadonlyArray<NetworkDestinationV1>;
@@ -319,6 +322,24 @@ export const makeWorkspaceTerminalRunnerFactory = (deps: {
           }
           if (Array.isArray(authRecord.networkPolicy?.destinations)) {
             grantedDestinations = authRecord.networkPolicy.destinations;
+          }
+          if (authRecord.sshAgentForwarding === true) {
+            const ancestorsPermitSsh =
+              authRecord.origin?.kind !== "Parent" ||
+              lineage.slice(1).every((ancestorId) => {
+                const ancestorRow = latestAuthByWs.get(ancestorId);
+                if (
+                  ancestorRow === undefined ||
+                  ancestorRow.state !== "Granted"
+                ) {
+                  return false;
+                }
+                const ancestorRecord = JSON.parse(ancestorRow.record_json) as {
+                  readonly sshAgentForwarding?: boolean;
+                };
+                return ancestorRecord.sshAgentForwarding === true;
+              });
+            grantedSshAgentForwarding = ancestorsPermitSsh;
           }
         } catch {
           return {
@@ -459,6 +480,7 @@ export const makeWorkspaceTerminalRunnerFactory = (deps: {
             boundary: "OsEnforced",
             networkPolicy,
             networkBrokerControls: networkBrokerControlsV2ForMode(networkMode),
+            ...(grantedSshAgentForwarding ? { sshAgentForwarding: true } : {}),
           },
           handle,
           executable: invocation.executable,

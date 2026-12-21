@@ -343,6 +343,7 @@ export const assembleSandboxProcessPolicy = (input: {
   readonly supportedOsProviderEntry:
     | SandboxProviderQualificationEntryV1
     | undefined;
+  readonly sshAgentForwarding?: boolean | undefined;
 }): SandboxProcessPolicy | undefined => {
   const { result, admittedMounts, supportedOsProviderEntry } = input;
   const summary = result.effectivePolicySnapshot;
@@ -391,6 +392,8 @@ export const assembleSandboxProcessPolicy = (input: {
     };
   }
   if (osProviderBinding === undefined) return undefined;
+  const sshForwardingField =
+    input.sshAgentForwarding === true ? { sshAgentForwarding: true } : {};
   return summary.version === 2
     ? {
         ...commonPolicy,
@@ -403,6 +406,7 @@ export const assembleSandboxProcessPolicy = (input: {
         boundary: "OsEnforced" as const,
         networkPolicy: summary.networkPolicy,
         networkBrokerControls: summary.networkBrokerControls,
+        ...sshForwardingField,
       }
     : {
         ...commonPolicy,
@@ -414,5 +418,6 @@ export const assembleSandboxProcessPolicy = (input: {
         capabilityRevision: String(summary.capabilityRevision),
         boundary: "OsEnforced",
         networkPolicy: summary.networkPolicy,
+        ...sshForwardingField,
       };
 };
