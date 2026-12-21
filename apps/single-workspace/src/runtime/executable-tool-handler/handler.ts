@@ -31,6 +31,15 @@ import {
   toExecutableOutcome,
 } from "./outcome.js";
 
+const VERIFIER_FORBIDDEN_SOURCE_WRITE_TOOLS = new Set([
+  "write",
+  "edit",
+  "multi_edit",
+  "patch",
+  "delete",
+  "move",
+]);
+
 export class ExecutableToolHandler extends Context.Service<
   ExecutableToolHandler,
   ExecutableInvocationHandler
@@ -154,33 +163,61 @@ export const makeExecutableToolHandler = (
               })),
             ),
           );
-        if (!isVerifier) {
-          const toolRef = matchingRefs[0];
-          if (toolRef !== undefined) {
-            const resolvedTool = yield* catalog
-              .resolveForModel({
-                name: invocation.toolName,
-                version: toolVersion,
-                hash: toolRef.hash,
-              })
-              .pipe(
-                Effect.mapError((cause) => ({
-                  _tag: "AgentActionOperationalFailure" as const,
-                  operation: "ReadOnlySubagent.CatalogResolve",
-                  cause,
-                })),
-              );
-            if (
-              resolvedTool.sideEffectSemantics !== "ReadOnly" ||
-              resolvedTool.capabilityMetadata.some((cap) => cap !== "fs:read")
-            ) {
-              return yield* Effect.fail({
-                _tag: "AgentActionRejected" as const,
-                code: "action/tool-unavailable" as const,
-                safeMessage: `ReadOnlySubagent is restricted to read-only filesystem inspection tools; ${invocation.toolName} is prohibited`,
-                correction: "ChooseAlternative" as const,
-              });
-            }
+        const toolRef = matchingRefs[0];
+        if (isVerifier) {
+          const resolvedTool =
+            toolRef === undefined
+              ? undefined
+              : yield* catalog
+                  .resolveForModel({
+                    name: invocation.toolName,
+                    version: toolVersion,
+                    hash: toolRef.hash,
+                  })
+                  .pipe(
+                    Effect.mapError((cause) => ({
+                      _tag: "AgentActionOperationalFailure" as const,
+                      operation: "VerifierGuard.CatalogResolve",
+                      cause,
+                    })),
+                  );
+          if (
+            VERIFIER_FORBIDDEN_SOURCE_WRITE_TOOLS.has(invocation.toolName) ||
+            resolvedTool === undefined ||
+            resolvedTool.sideEffectSemantics !== "ReadOnly" ||
+            resolvedTool.capabilityMetadata.includes("fs:write")
+          ) {
+            return yield* Effect.fail({
+              _tag: "AgentActionRejected" as const,
+              code: "action/tool-unavailable" as const,
+              safeMessage: `Independent Verifier is prohibited from executing source-write or mutating tool: ${invocation.toolName}`,
+              correction: "ChooseAlternative" as const,
+            });
+          }
+        } else if (toolRef !== undefined) {
+          const resolvedTool = yield* catalog
+            .resolveForModel({
+              name: invocation.toolName,
+              version: toolVersion,
+              hash: toolRef.hash,
+            })
+            .pipe(
+              Effect.mapError((cause) => ({
+                _tag: "AgentActionOperationalFailure" as const,
+                operation: "ReadOnlySubagent.CatalogResolve",
+                cause,
+              })),
+            );
+          if (
+            resolvedTool.sideEffectSemantics !== "ReadOnly" ||
+            resolvedTool.capabilityMetadata.some((cap) => cap !== "fs:read")
+          ) {
+            return yield* Effect.fail({
+              _tag: "AgentActionRejected" as const,
+              code: "action/tool-unavailable" as const,
+              safeMessage: `ReadOnlySubagent is restricted to read-only filesystem inspection tools; ${invocation.toolName} is prohibited`,
+              correction: "ChooseAlternative" as const,
+            });
           }
         }
       }
