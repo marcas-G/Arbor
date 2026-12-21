@@ -31,7 +31,7 @@ const request = {
   providerId: "linux-bwrap",
   networkPolicy: {
     version: 1 as const,
-    mode: "Enabled" as const,
+    mode: "Restricted" as const,
     destinations: [],
   },
 };
@@ -70,7 +70,7 @@ describe("Workspace sandbox initialization", () => {
     await expect(result).resolves.toEqual({
       _tag: "Unavailable",
       reason:
-        "qualified linux-bwrap WorkspaceWrite × Enabled tuple unavailable",
+        "qualified linux-bwrap WorkspaceWrite × Restricted tuple unavailable",
     });
     expect(append).not.toHaveBeenCalled();
   });
@@ -84,7 +84,7 @@ describe("Workspace sandbox initialization", () => {
         origin: { kind: "SystemInitialization" },
         profile: "WorkspaceWrite",
         providerId: "linux-bwrap",
-        networkPolicy: { version: 1, mode: "Enabled", destinations: [] },
+        networkPolicy: { version: 1, mode: "Restricted", destinations: [] },
       },
     });
     expect(append).toHaveBeenCalledTimes(1);

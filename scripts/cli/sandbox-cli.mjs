@@ -25,6 +25,8 @@ const CASE_NAMES_ZH = {
   "namespace-escape-denied": "进程隔离边界",
   "raw-network-denied": "公网连接入口",
   "public-https": "公网 HTTPS 连接",
+  "restricted-allow": "受控名单 HTTPS 放行",
+  "restricted-deny": "受控名单拦截与明文 HTTP 拒绝",
   "private-target-denied": "内网目标隔离",
   "dns-mixed-denied": "混合网络地址检查",
   "dns-rebinding": "重复连接地址检查",

@@ -14,6 +14,7 @@ import {
 import { release } from "node:os";
 import { basename, dirname, join } from "node:path";
 import {
+  compareUtf8BytesV1,
   decodeCanonicalSandboxAuthorityBundleV2,
   decodeCanonicalSandboxAuthorityHighWaterV2,
   decodeCanonicalSandboxLinuxQualificationManifestV2,
@@ -127,44 +128,77 @@ const installLinuxSandboxEnvironmentInternal = async (
       "执行环境目录不满足持久本地存储和目录权限要求；请使用当前用户的本地磁盘数据目录，不能放在 /tmp 内存盘或网络盘。",
     );
     const report = await checkLinuxSandboxEnvironment(input);
-    if (report.status !== "QualifiedCandidate" || !report.manifestRef)
+    const manifestTargets =
+      report.manifestRefs.length > 0
+        ? report.manifestRefs
+        : report.manifestRef
+          ? [
+              {
+                networkMode: "Enabled" as const,
+                fileName: "manifest.json",
+                manifestRef: report.manifestRef as `blob:sha256:${string}`,
+              },
+            ]
+          : [];
+    if (report.status !== "QualifiedCandidate" || manifestTargets.length === 0)
       return { ...report, installed: false };
-    const manifestBytes = await readFile(
-      join(report.output, "manifest.json"),
-      "utf8",
+    const loadedManifests = await Promise.all(
+      manifestTargets.map(async (target) => {
+        const manifestBytes = await readFile(
+          join(report.output, target.fileName),
+          "utf8",
+        );
+        assert.equal(`blob:sha256:${sha(manifestBytes)}`, target.manifestRef);
+        const manifest =
+          decodeCanonicalSandboxLinuxQualificationManifestV2(manifestBytes);
+        assert.ok(manifest, "Qualification manifest is not canonical");
+        assert.equal(manifest.osBuild, release());
+        assert.equal(manifest.networkMode, target.networkMode);
+        return {
+          manifest,
+          manifestBytes,
+          manifestRef: target.manifestRef,
+        };
+      }),
     );
-    assert.equal(`blob:sha256:${sha(manifestBytes)}`, report.manifestRef);
-    const manifest =
-      decodeCanonicalSandboxLinuxQualificationManifestV2(manifestBytes);
-    assert.ok(manifest, "Qualification manifest is not canonical");
-    assert.equal(manifest.osBuild, release());
+    const primaryManifest = loadedManifests[0]?.manifest;
+    assert.ok(primaryManifest, "At least one qualification manifest required");
     staging = await mkdtemp(join(parent, ".sandbox-authority-install-"));
     const forensic = join(staging, "forensic");
     await mkdir(forensic, { mode: 0o700 });
-    for (const control of manifest.cases) {
-      const digest = control.evidenceRef.slice("blob:sha256:".length);
-      const source = await open(
-        join(report.output, `${digest}.raw`),
-        constants.O_RDONLY | constants.O_NOFOLLOW,
-      );
-      let bytes: Buffer;
-      try {
-        const metadata = await source.stat();
-        assert.ok(metadata.isFile() && metadata.nlink === 1);
-        bytes = await source.readFile();
-      } finally {
-        await source.close();
+    const writtenForensicDigests = new Set<string>();
+    for (const { manifest, manifestBytes } of loadedManifests) {
+      for (const control of manifest.cases) {
+        const digest = control.evidenceRef.slice("blob:sha256:".length);
+        if (writtenForensicDigests.has(digest)) continue;
+        const source = await open(
+          join(report.output, `${digest}.raw`),
+          constants.O_RDONLY | constants.O_NOFOLLOW,
+        );
+        let bytes: Buffer;
+        try {
+          const metadata = await source.stat();
+          assert.ok(metadata.isFile() && metadata.nlink === 1);
+          bytes = await source.readFile();
+        } finally {
+          await source.close();
+        }
+        assert.equal(sha(bytes), digest);
+        const recorded = JSON.parse(bytes.toString("utf8"));
+        assert.equal(recorded.caseId, control.caseId);
+        assert.equal(recorded.verdict, "PASS");
+        await writeDurable(join(forensic, `${digest}.raw`), bytes);
+        writtenForensicDigests.add(digest);
       }
-      assert.equal(sha(bytes), digest);
-      const recorded = JSON.parse(bytes.toString("utf8"));
-      assert.equal(recorded.caseId, control.caseId);
-      assert.equal(recorded.verdict, "PASS");
-      await writeDurable(join(forensic, `${digest}.raw`), bytes);
+      const manifestDigest = sha(manifestBytes);
+      if (!writtenForensicDigests.has(manifestDigest)) {
+        await writeDurable(
+          join(forensic, `${manifestDigest}.raw`),
+          manifestBytes,
+        );
+        writtenForensicDigests.add(manifestDigest);
+      }
     }
-    await writeDurable(
-      join(forensic, `${sha(manifestBytes)}.raw`),
-      manifestBytes,
-    );
     const issuerConfig = {
       version: 1 as const,
       revision: 1,
@@ -177,7 +211,7 @@ const installLinuxSandboxEnvironmentInternal = async (
       limitsByProfile: ["ReadOnly", "WorkspaceWrite", "FullAccess"].map(
         (profile) => ({
           profile: profile as "ReadOnly" | "WorkspaceWrite" | "FullAccess",
-          limits: manifest.validatedLimits,
+          limits: primaryManifest.validatedLimits,
         }),
       ),
       trustedLocalRuntimeVersion: "builtin-v1",
@@ -185,8 +219,14 @@ const installLinuxSandboxEnvironmentInternal = async (
     const providerRegistry: SandboxProviderQualificationRegistryV1 = {
       version: 1,
       revision: 1,
-      entries: [
-        {
+      entries: [...loadedManifests]
+        .sort((left, right) =>
+          compareUtf8BytesV1(
+            left.manifest.networkMode,
+            right.manifest.networkMode,
+          ),
+        )
+        .map(({ manifest, manifestRef }) => ({
           providerId: manifest.providerId,
           providerVersion: manifest.providerVersion,
           capabilityRevision: manifest.capabilityRevision,
@@ -199,10 +239,8 @@ const installLinuxSandboxEnvironmentInternal = async (
             enforcementRuleSetDigest: manifest.enforcementRuleSetDigest,
           },
           status: "Supported",
-          qualificationEvidenceRef:
-            report.manifestRef as `blob:sha256:${string}`,
-        },
-      ],
+          qualificationEvidenceRef: manifestRef,
+        })),
     };
     const bundle: SandboxAuthorityBundleV2 = {
       version: 2,
@@ -259,6 +297,10 @@ const installLinuxSandboxEnvironmentInternal = async (
     );
     const capability = await probeInstalledLinuxSandbox(source);
     assert.equal(capability.status, "Supported", JSON.stringify(capability));
+    assert.ok(
+      capability.networkModes.includes("Restricted"),
+      `Expected Restricted qualification tuple in ${JSON.stringify(capability)}`,
+    );
     await flushDirectory(forensic);
     await flushDirectory(staging);
     // A cooperating installer holds the exclusive lock. First install never
@@ -382,9 +424,15 @@ export const ensureInternalLinuxSandboxReady = async (
     return { status: "explicitly-disabled" };
   }
 
+  const isBaselineQualified = (
+    capability: Awaited<ReturnType<typeof probe>>,
+  ): boolean =>
+    capability.status === "Supported" &&
+    (capability.networkModes === undefined ||
+      capability.networkModes.includes("Restricted"));
   const paths = getPaths();
   const initial = await probe(getSource());
-  if (initial.status === "Supported") {
+  if (isBaselineQualified(initial)) {
     return {
       status: "ready",
       refreshed: false,
@@ -442,7 +490,7 @@ export const ensureInternalLinuxSandboxReady = async (
       };
     }
     const verified = await probe(getSource());
-    if (verified.status !== "Supported") {
+    if (!isBaselineQualified(verified)) {
       return {
         status: "blocked",
         failureCode: verified.failureCode ?? "QualificationFailed",

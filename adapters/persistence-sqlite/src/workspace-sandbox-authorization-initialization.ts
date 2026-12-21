@@ -27,7 +27,7 @@ export const makeWorkspaceSandboxAuthorizationInitialization = (input: {
         return {
           _tag: "Unavailable",
           reason:
-            "qualified linux-bwrap WorkspaceWrite × Enabled tuple unavailable",
+            "qualified linux-bwrap WorkspaceWrite × Restricted tuple unavailable",
         } satisfies WorkspaceSandboxInitializationOutcome;
       const current = yield* input.store.findCurrent(
         request.projectId,

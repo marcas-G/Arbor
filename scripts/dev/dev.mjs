@@ -179,7 +179,10 @@ const ensureDevLinuxSandboxAuthority = async ({
       const capability = await probeInstalledLinuxSandbox(
         defaultSandboxAuthoritySource(),
       );
-      if (capability.status === "Supported") {
+      if (
+        capability.status === "Supported" &&
+        capability.networkModes.includes("Restricted")
+      ) {
         process.stdout.write(
           `  sandbox:    ready (NativeOsSupportedOnly, ${sandboxAuthorityDir})\n`,
         );

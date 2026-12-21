@@ -601,7 +601,7 @@ export const makeCreateChildWorkspaceHandler = (
                 providerId: "linux-bwrap",
                 networkPolicy: {
                   version: 1,
-                  mode: "Enabled",
+                  mode: "Restricted",
                   destinations: [],
                 },
                 ...(parentAuthorization === undefined
