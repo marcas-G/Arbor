@@ -217,13 +217,13 @@ describe("pending P12 view read authentication boundary", () => {
 
               const remoteWithoutAuth = yield* start({
                 http: authenticatedHttp,
-                host: "0.0.0.0",
+                host: "127.0.0.1",
                 configuredAuthenticator: authenticator,
               });
               handles.push(remoteWithoutAuth);
               const remoteWithAuth = yield* start({
                 http: authenticatedHttp,
-                host: "0.0.0.0",
+                host: "127.0.0.1",
                 webSocket: authenticatedWebSocket,
                 configuredAuthenticator: authenticator,
               });
@@ -692,8 +692,8 @@ describe("pending P12 view read authentication boundary", () => {
       expect(report.compositionFallbackAuthenticatorPresent).toBe(true);
       expect(report.compositionAuthenticatorConfigured).toBe(false);
       expect(report.wildcardListenerRejected).toBe(true);
-      expect(report.wildcardListenerRejection).toBe(
-        "web transport: a non-loopback listener requires an explicitly configured authenticator",
+      expect(report.wildcardListenerRejection).toMatch(
+        /control plane listener is restricted to loopback addresses/i,
       );
       expect(report.wildcardSourceCalls).toEqual({
         projectList: 0,

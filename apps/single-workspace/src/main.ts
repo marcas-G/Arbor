@@ -15,6 +15,7 @@ import {
   issueEphemeralDaemonToken,
   removeStaleDaemonTokenFile,
 } from "./main/daemon-token.js";
+import { evaluateControlPlaneStartupSecurity } from "./main/startup-security.js";
 import { withRuntimeWriterPermit } from "./main/writer-permit.js";
 import { makeScheduledAutoBackupController } from "./maintenance/scheduled-auto-backup.js";
 import { defaultSandboxAuthoritySource } from "./sandbox/sandbox-authority-default.js";
@@ -46,6 +47,10 @@ export {
   runOnce,
   runProductionDaemon,
 } from "./main/daemon.js";
+export {
+  detectProductionBundleRoot,
+  evaluateControlPlaneStartupSecurity,
+} from "./main/startup-security.js";
 export type { SingleWorkspaceServices };
 
 const hasTestQualificationProbe = (
@@ -205,6 +210,16 @@ if (
   import.meta.url === pathToFileURL(entrypoint).href
 ) {
   void (async () => {
+    const startupSecurity = evaluateControlPlaneStartupSecurity({
+      env: process.env,
+      entryFilePath: entrypoint,
+    });
+    if (!startupSecurity.ok) {
+      process.stderr.write(`${startupSecurity.message}\n`);
+      process.exitCode = startupSecurity.exitCode;
+      return;
+    }
+
     const explicitConfigPath =
       process.env.ARBOR_CONFIG && process.env.ARBOR_CONFIG.length > 0
         ? process.env.ARBOR_CONFIG
@@ -275,7 +290,7 @@ if (
       (process.env.ARBOR_AUTH_TOKENS !== undefined &&
         process.env.ARBOR_AUTH_TOKENS.trim().length > 0);
     const allowUnauthenticatedLoopback =
-      process.env.ARBOR_ALLOW_UNAUTHENTICATED_LOOPBACK === "1";
+      startupSecurity.allowUnauthenticatedLoopback;
     const ephemeralDaemonToken =
       !hasExplicitAuthEnv && !allowUnauthenticatedLoopback
         ? issueEphemeralDaemonToken(

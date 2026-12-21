@@ -564,6 +564,27 @@ test("bin/arbor wrapper dereferences absolute and relative symlinks to locate AR
       relOut,
       `SCRIPT=${join(installRoot, "scripts/cli/start-user.mjs")} ARGS=--help`,
     );
+
+    // INV-11 (#433): Production release wrapper refuses ARBOR_ALLOW_UNAUTHENTICATED_LOOPBACK=1
+    assert.throws(
+      () =>
+        execFileSync(absLink, ["start"], {
+          encoding: "utf8",
+          stdio: "pipe",
+          env: {
+            ...process.env,
+            ARBOR_ALLOW_UNAUTHENTICATED_LOOPBACK: "1",
+          },
+        }),
+      (err) => {
+        assert.equal(err.status, 2);
+        assert.match(
+          String(err.stderr),
+          /ARBOR_ALLOW_UNAUTHENTICATED_LOOPBACK=1 is forbidden in production release bundles/i,
+        );
+        return true;
+      },
+    );
   });
 });
 

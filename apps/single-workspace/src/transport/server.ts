@@ -152,9 +152,9 @@ const maybeBlockByUserPromptSubmitHook = async (
 export const startWebTransport = async (
   config: WebTransportConfig,
 ): Promise<WebTransportHandle> => {
-  if (!config.authenticatorConfigured && !isLoopbackListenerHost(config.host)) {
+  if (!isLoopbackListenerHost(config.host)) {
     throw new Error(
-      "web transport: a non-loopback listener requires an explicitly configured authenticator",
+      `web transport: control plane listener is restricted to loopback addresses (received "${config.host ?? ""}")`,
     );
   }
 

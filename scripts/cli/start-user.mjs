@@ -46,6 +46,7 @@ import {
   recordBuild,
   resolveUserRuntimeContext,
   sourceFingerprint,
+  validateCliControlPlaneSecurity,
 } from "./user-runtime.mjs";
 
 const root = resolve(fileURLToPath(new URL("../..", import.meta.url)));
@@ -187,18 +188,20 @@ const schemaOperator = resolve(
   "dist",
   "schema-upgrade.js",
 );
+const cliSecurity = validateCliControlPlaneSecurity(root, process.env);
+if (!cliSecurity.ok) {
+  if (flags.json)
+    process.stdout.write(
+      `${JSON.stringify({ ok: false, error: cliSecurity.message })}\n`,
+    );
+  else process.stderr.write(`${cliSecurity.message}\n`);
+  process.exit(EXIT_CODES.USAGE_ERROR);
+}
 const buildProbeUrl = (rawHost, port) => {
   const trimmed = typeof rawHost === "string" ? rawHost.trim() : "";
   const host =
-    trimmed.length === 0 || trimmed === "0.0.0.0"
-      ? "127.0.0.1"
-      : trimmed === "::" || trimmed === "[::]"
-        ? "::1"
-        : trimmed.startsWith("[") && trimmed.endsWith("]")
-          ? trimmed.slice(1, -1)
-          : trimmed;
-  const formattedHost = host.includes(":") ? `[${host}]` : host;
-  return `http://${formattedHost}:${port}/`;
+    trimmed.length === 0 ? "127.0.0.1" : trimmed.replace(/^\[|\]$/gu, "");
+  return `http://${host.includes(":") ? `[${host}]` : host}:${port}/`;
 };
 
 const url = buildProbeUrl(process.env.ARBOR_HTTP_HOST, port);

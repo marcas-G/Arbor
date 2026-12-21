@@ -201,9 +201,9 @@ ws.on("message", (raw) => {
     }
   });
 
-  it("authenticates plain ARBOR_SERVER_PASSWORD and Basic headers via /auth/exchange and allows authenticated remote POST /model-setup", async () => {
+  it("authenticates plain ARBOR_SERVER_PASSWORD and Basic headers via /auth/exchange and allows authenticated loopback POST /model-setup", async () => {
     const { transport, wasSetupSaved } = await makeHarness({
-      host: "0.0.0.0",
+      host: "127.0.0.1",
       modelConfigured: false,
       password: "secret-gate-password",
     });

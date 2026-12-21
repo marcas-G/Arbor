@@ -77,8 +77,7 @@ export const attachWebSocketUpgradeHandler = (
     }
     if (
       config.modelSetup?.configured === false ||
-      (!config.authenticatorConfigured &&
-        !isLoopbackListenerHost(config.host)) ||
+      !isLoopbackListenerHost(config.host) ||
       (config.authenticatorConfigured && config.authenticator === undefined)
     ) {
       socket.write(

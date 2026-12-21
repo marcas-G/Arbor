@@ -169,7 +169,7 @@ export const authenticateLocalSensitiveRead = async (
   config: WebTransportConfig,
   unsupportedPrincipal: { readonly status: number; readonly code: string },
 ): Promise<Principal | null> => {
-  if (!config.authenticatorConfigured && !isLoopbackListenerHost(config.host)) {
+  if (!isLoopbackListenerHost(config.host)) {
     sendStandardProblem(
       response,
       makeProblem(
