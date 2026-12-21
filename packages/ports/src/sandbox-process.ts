@@ -59,6 +59,7 @@ export interface OsEnforcedSandboxProcessPolicy
   readonly qualificationEvidenceRef: string;
   readonly boundary: "OsEnforced";
   readonly networkPolicy: NetworkPolicyV1;
+  readonly sshAgentForwarding?: boolean | undefined;
 }
 
 /** Linux V2 process policy. V2 is a closed runtime type so an adapter cannot
@@ -75,6 +76,7 @@ export interface OsEnforcedSandboxProcessPolicyV2
   readonly boundary: "OsEnforced";
   readonly networkPolicy: NetworkPolicyV1;
   readonly networkBrokerControls: SandboxNetworkBrokerControlsV2;
+  readonly sshAgentForwarding?: boolean | undefined;
 }
 
 export type OsEnforcedSandboxProcessPolicyAny =

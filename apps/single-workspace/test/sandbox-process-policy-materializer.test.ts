@@ -1,11 +1,15 @@
 import { createHash } from "node:crypto";
 import {
+  ExecutionId,
   encodeNetworkBrokerControlsV1,
   networkBrokerControlsV1ForMode,
+  networkBrokerControlsV2ForMode,
   type OsEnforcedPolicySummaryV1,
+  parse,
   type SandboxProviderQualificationEntryV1,
 } from "@arbor/domain";
 import { describe, expect, it } from "vitest";
+import { assembleSandboxProcessPolicy } from "../src/sandbox/sandbox-process-policy/boundary-mounts.js";
 import { exactSupportedOsProviderEntry } from "../src/sandbox/sandbox-process-policy-materializer.js";
 
 const sha256Hex = (value: string) =>
@@ -132,5 +136,81 @@ describe("current OS sandbox provider materialization gate", () => {
         summary,
       ),
     ).toBeUndefined();
+  });
+
+  it("propagates sshAgentForwarding onto assembled OsEnforcedProcessPolicyV2 only when explicitly granted", () => {
+    const executionId = parse(ExecutionId)(
+      "exe_01960000-0000-7000-8000-000000004281",
+    );
+    const baseInput = {
+      executionId,
+      currentEpisode: {
+        _tag: "InboxEpisode" as const,
+        entryKey: "inbox:1",
+        inputKind: "HumanInput" as const,
+      },
+      result: {
+        version: 3 as const,
+        policyRevision: 1,
+        policyDigest: "digest-v2",
+        workspaceAuthorizationRevision: 1,
+        effectivePolicySnapshot: {
+          version: 2 as const,
+          kind: "OsEnforced" as const,
+          profile: "WorkspaceWrite" as const,
+          providerId: "linux-bwrap" as const,
+          providerVersion: "1.2.3",
+          capabilityRevision: 7,
+          osFamily: "Linux" as const,
+          osBuild: "linux-test-build",
+          qualificationEvidenceRef: "blob:sha256:abc",
+          networkPolicy: {
+            version: 1 as const,
+            mode: "Enabled" as const,
+            destinations: [],
+          },
+          networkBrokerControls: networkBrokerControlsV2ForMode("Enabled"),
+          environmentAllowlist: ["PATH"],
+          limits: {
+            wallTimeMs: 30_000,
+            stdoutBytes: 1024,
+            stderrBytes: 1024,
+            processCount: 16,
+            memoryBytes: 64 * 1024 * 1024,
+            cpuTimeMs: 5_000,
+          },
+          auditRefs: [],
+          expiresAt: "2099-01-01T00:00:00.000Z",
+        },
+      } as never,
+      admittedMounts: [
+        { ref: "workspace", rootPath: "/tmp/ws", access: "ReadWrite" as const },
+      ],
+      supportedOsProviderEntry: entry("Supported"),
+    };
+
+    const defaultPolicy = assembleSandboxProcessPolicy(baseInput);
+    expect(defaultPolicy?.kind).toBe("OsEnforcedProcessPolicyV2");
+    if (defaultPolicy?.kind === "OsEnforcedProcessPolicyV2") {
+      expect(defaultPolicy.sshAgentForwarding).toBeUndefined();
+    }
+
+    const disabledPolicy = assembleSandboxProcessPolicy({
+      ...baseInput,
+      sshAgentForwarding: false,
+    });
+    expect(disabledPolicy?.kind).toBe("OsEnforcedProcessPolicyV2");
+    if (disabledPolicy?.kind === "OsEnforcedProcessPolicyV2") {
+      expect(disabledPolicy.sshAgentForwarding).toBeUndefined();
+    }
+
+    const enabledPolicy = assembleSandboxProcessPolicy({
+      ...baseInput,
+      sshAgentForwarding: true,
+    });
+    expect(enabledPolicy?.kind).toBe("OsEnforcedProcessPolicyV2");
+    if (enabledPolicy?.kind === "OsEnforcedProcessPolicyV2") {
+      expect(enabledPolicy.sshAgentForwarding).toBe(true);
+    }
   });
 });
