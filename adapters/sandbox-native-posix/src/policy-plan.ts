@@ -41,6 +41,7 @@ import {
   validateBrokerExtraSockets,
 } from "./host-mount-socket-guard.js";
 import { resolveHostNodeToolchainMounts } from "./host-toolchain-mounts.js";
+import { buildLandlockAbstractUnixArgvPrefix } from "./landlock-abstract-unix.js";
 import {
   LINUX_BWRAP_PROVIDER_ID,
   MACOS_SEATBELT_PROVIDER_ID,
@@ -490,6 +491,7 @@ export const buildBwrapPlanWithRuntime = (
   input: PlanInput,
   commandFilter: string | undefined,
   setprivExecutable: string,
+  landlockLauncherExecutable?: string,
 ): PolicyPlan => {
   // A normal WorkspaceWrite tuple is not proof for this new binding/mount
   // combination. Keep it unavailable until the actual qualification reader
@@ -696,6 +698,9 @@ export const buildBwrapPlanWithRuntime = (
     ...(input.networkBroker === undefined
       ? []
       : [String(input.networkBroker.proxyPort)]),
+    ...(isHostNetwork && landlockLauncherExecutable !== undefined
+      ? buildLandlockAbstractUnixArgvPrefix(landlockLauncherExecutable)
+      : []),
     setprivExecutable,
     "--no-new-privs",
     "--seccomp-filter",

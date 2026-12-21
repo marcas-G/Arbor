@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { existsSync } from "node:fs";
 import { StringDecoder } from "node:string_decoder";
 import { promisify } from "node:util";
 import {
@@ -15,6 +16,16 @@ import {
   probeMacOSSeatbelt,
   verifyLinuxQualificationArtifacts,
 } from "./host-probe.js";
+import {
+  evaluateLinuxAbstractUnixIsolation,
+  LANDLOCK_ABI_PROBE_SCRIPT,
+  LANDLOCK_ABSTRACT_UNIX_LAUNCHER_SCRIPT,
+  LANDLOCK_ABSTRACT_UNIX_MIN_ABI,
+  LINUX_LANDLOCK_LAUNCHER_EXECUTABLE,
+  type LinuxAbstractUnixIsolationDiagnostic,
+  parseLandlockAbiOutput,
+  parseLinuxKernelVersion,
+} from "./landlock-abstract-unix.js";
 import {
   buildBwrapPlanWithRuntime,
   buildSeatbeltProfile,
@@ -78,6 +89,7 @@ export const LINUX_SANDBOX_QUALIFICATION_CONTROLS = Object.freeze({
 });
 
 export type {
+  LinuxAbstractUnixIsolationDiagnostic,
   LinuxProbeInput,
   NativePosixCapability,
   NativePosixProbe,
@@ -94,10 +106,17 @@ export type {
   SeatbeltProfile,
 };
 export {
+  buildBwrapPlanWithRuntime,
   buildSeatbeltProfile,
+  evaluateLinuxAbstractUnixIsolation,
+  LANDLOCK_ABSTRACT_UNIX_LAUNCHER_SCRIPT,
+  LANDLOCK_ABSTRACT_UNIX_MIN_ABI,
   LINUX_BWRAP_PROVIDER_ID,
+  LINUX_LANDLOCK_LAUNCHER_EXECUTABLE,
   MACOS_SEATBELT_PROVIDER_ID,
   nativePosixProviderIds,
+  parseLandlockAbiOutput,
+  parseLinuxKernelVersion,
   probeMacOSSeatbelt,
   SANDBOX_ENV_ALLOWLIST,
   sandboxEnvironment,
@@ -110,6 +129,9 @@ export const buildBwrapPlan = (input: PlanInput): PolicyPlan =>
     input,
     linuxCommandFilter(process.arch),
     LINUX_SANDBOX_EXECUTABLES.setpriv,
+    existsSync(LINUX_LANDLOCK_LAUNCHER_EXECUTABLE)
+      ? LINUX_LANDLOCK_LAUNCHER_EXECUTABLE
+      : undefined,
   );
 
 /** Detect Linux prerequisites without creating cgroups or installing packages. */
@@ -131,23 +153,45 @@ export const probeLinuxBwrapHost = async (
   input: Omit<LinuxProbeInput, "platform" | "run"> & {
     readonly platform?: string;
   } = {},
-): Promise<NativePosixCapability> =>
-  probeLinuxBwrap({
+): Promise<NativePosixCapability> => {
+  const platform = input.platform ?? process.platform;
+  const runHostCommand = async (
+    command: string,
+    args: ReadonlyArray<string>,
+  ) => {
+    try {
+      const result = await hostProbeCommand(command, [...args], {
+        cwd: process.cwd(),
+        timeout: 5_000,
+        maxBuffer: 64 * 1024,
+      });
+      return result.stdout;
+    } catch {
+      return undefined;
+    }
+  };
+  let landlockAbiVersion = input.landlockAbiVersion;
+  if (
+    landlockAbiVersion === undefined &&
+    platform === "linux" &&
+    existsSync(LINUX_LANDLOCK_LAUNCHER_EXECUTABLE)
+  ) {
+    landlockAbiVersion = parseLandlockAbiOutput(
+      await runHostCommand(LINUX_LANDLOCK_LAUNCHER_EXECUTABLE, [
+        "-I",
+        "-S",
+        "-c",
+        LANDLOCK_ABI_PROBE_SCRIPT,
+      ]),
+    );
+  }
+  return probeLinuxBwrap({
     ...input,
-    platform: input.platform ?? process.platform,
-    run: async (command, args) => {
-      try {
-        const result = await hostProbeCommand(command, [...args], {
-          cwd: process.cwd(),
-          timeout: 5_000,
-          maxBuffer: 64 * 1024,
-        });
-        return result.stdout;
-      } catch {
-        return undefined;
-      }
-    },
+    platform,
+    ...(landlockAbiVersion === undefined ? {} : { landlockAbiVersion }),
+    run: runHostCommand,
   });
+};
 
 export const STOP_UNIT_MAX_ATTEMPTS = 150;
 export const STOP_UNIT_MAX_WAIT_MS = 10_000;
