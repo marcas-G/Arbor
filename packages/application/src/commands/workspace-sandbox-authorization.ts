@@ -8,8 +8,10 @@ import {
   workspaceSandboxAuthorizationWithinCeiling,
 } from "@arbor/domain";
 import type {
+  ActionApprovalStoreService,
   ClockService,
   ExecutionRepositoryService,
+  WorkspacePermissionStoreService,
   WorkspaceRepositoryService,
   WorkspaceSandboxAuthorizationStoreService,
 } from "@arbor/ports";
@@ -29,6 +31,7 @@ export interface AuthorizeWorkspaceSandboxPayload {
   readonly profile: "ReadOnly" | "WorkspaceWrite";
   readonly providerId: string;
   readonly networkPolicy: NetworkPolicyV1;
+  readonly sshAgentForwarding?: boolean | undefined;
   readonly expiresAt: string | null;
   readonly source:
     | { readonly kind: "Human" }
@@ -51,12 +54,55 @@ export interface WorkspaceSandboxAuthorizationCommandDependencies {
   readonly workspaces: Pick<WorkspaceRepositoryService, "findById">;
   readonly executions: Pick<ExecutionRepositoryService, "findById">;
   readonly authorizations: WorkspaceSandboxAuthorizationStoreService;
+  readonly workspacePermissions?: Pick<
+    WorkspacePermissionStoreService,
+    "revokeRulesByKind"
+  >;
+  readonly actionApprovals?: Pick<
+    ActionApprovalStoreService,
+    "cancelPendingDomainForWorkspace"
+  >;
   readonly clock: Pick<ClockService, "now">;
 }
 
 const denied = (reason: string) =>
   commandErr({ _tag: "AuthorityDenied", reason });
 const ordinal = (value: number) => Number.isSafeInteger(value) && value >= 0;
+
+const checkHumanTighteningCeiling = (
+  dependencies: WorkspaceSandboxAuthorizationCommandDependencies,
+  input: {
+    readonly projectId: import("@arbor/domain").ProjectId;
+    readonly workspaceId: WorkspaceId;
+    readonly existing: Option.Option<WorkspaceSandboxAuthorization>;
+    readonly candidate: GrantedWorkspaceSandboxAuthorization;
+  },
+) =>
+  Effect.gen(function* () {
+    const humanCeiling =
+      Option.isSome(input.existing) &&
+      input.existing.value.state === "Granted" &&
+      input.existing.value.origin.kind === "Human"
+        ? Option.some(input.existing.value)
+        : dependencies.authorizations.findLatestHumanGrant !== undefined
+          ? yield* dependencies.authorizations.findLatestHumanGrant(
+              input.projectId,
+              input.workspaceId,
+            )
+          : Option.none<GrantedWorkspaceSandboxAuthorization>();
+    if (
+      Option.isSome(humanCeiling) &&
+      !workspaceSandboxAuthorizationWithinCeiling(
+        input.candidate,
+        humanCeiling.value,
+      )
+    ) {
+      return denied(
+        "Parent allocation cannot widen a Human Workspace authorization ceiling",
+      );
+    }
+    return undefined;
+  });
 
 /** Staged Gateway handlers. Production registration waits for schema57 and
  * execution-policy binding; this module never writes legacy human Grants. */
@@ -160,6 +206,9 @@ export const makeAuthorizeWorkspaceSandboxHandler = (
         profile: payload.profile,
         providerId: payload.providerId,
         networkPolicy: payload.networkPolicy,
+        ...(payload.sshAgentForwarding === undefined
+          ? {}
+          : { sshAgentForwarding: payload.sshAgentForwarding }),
         expiresAt: payload.expiresAt,
       });
       if (authorization?.state !== "Granted")
@@ -219,6 +268,13 @@ export const makeAuthorizeWorkspaceSandboxHandler = (
           return denied(
             "Parent allocation source is stale or exceeds its current ceiling",
           );
+        const ceilingDenial = yield* checkHumanTighteningCeiling(dependencies, {
+          projectId: envelope.projectId,
+          workspaceId: payload.workspaceId,
+          existing,
+          candidate: authorization,
+        });
+        if (ceilingDenial !== undefined) return ceilingDenial;
       }
       yield* dependencies.authorizations.appendCommitted(authorization);
       return commandOk({
@@ -311,6 +367,22 @@ export const makeRevokeWorkspaceSandboxAuthorizationHandler = (
       if (decodeWorkspaceSandboxAuthorization(authorization) === undefined)
         return denied("Invalid revocation revision");
       yield* dependencies.authorizations.appendCommitted(authorization);
+      if (dependencies.workspacePermissions?.revokeRulesByKind !== undefined) {
+        yield* dependencies.workspacePermissions.revokeRulesByKind({
+          workspaceId: payload.workspaceId,
+          ruleKind: "Domain",
+          revokedAt: now,
+          revokedBy: authority.principal,
+        });
+      }
+      if (dependencies.actionApprovals !== undefined) {
+        yield* dependencies.actionApprovals.cancelPendingDomainForWorkspace({
+          workspaceId: payload.workspaceId,
+          cancelledAt: now,
+          cancelledBy: authority.principal,
+          cancellationReason: "Workspace sandbox authorization revoked",
+        });
+      }
       return commandOk({
         result: { authorization },
         events: [

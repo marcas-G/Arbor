@@ -90,6 +90,7 @@ export type AgentAction =
       readonly targetWorkspaceRef: string;
       readonly profile: "ReadOnly" | "WorkspaceWrite";
       readonly networkPolicy: import("@arbor/domain").NetworkPolicyV1;
+      readonly sshAgentForwarding?: boolean;
       readonly expiresAt: string | null;
     }
   | {

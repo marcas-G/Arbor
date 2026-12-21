@@ -44,8 +44,16 @@ export interface GrantedWorkspaceSandboxAuthorization
   readonly profile: "ReadOnly" | "WorkspaceWrite";
   readonly providerId: SandboxProviderId;
   readonly networkPolicy: NetworkPolicyV1;
+  readonly sshAgentForwarding?: boolean | undefined;
   readonly expiresAt: string | null;
 }
+
+export const effectiveWorkspaceSshAgentForwarding = (
+  authorization: Pick<
+    GrantedWorkspaceSandboxAuthorization,
+    "sshAgentForwarding"
+  >,
+): boolean => authorization.sshAgentForwarding === true;
 
 export interface RevokedWorkspaceSandboxAuthorization
   extends WorkspaceSandboxAuthorizationBase {
@@ -66,6 +74,17 @@ const exact = (
 ): boolean =>
   Object.keys(value).length === keys.length &&
   keys.every((key) => Object.hasOwn(value, key));
+const exactWithOptional = (
+  value: Record<string, unknown>,
+  requiredKeys: readonly string[],
+  optionalKeys: readonly string[],
+): boolean => {
+  const allowed = new Set([...requiredKeys, ...optionalKeys]);
+  return (
+    requiredKeys.every((key) => Object.hasOwn(value, key)) &&
+    Object.keys(value).every((key) => allowed.has(key))
+  );
+};
 const ordinal = (value: unknown, minimum = 0): value is number =>
   typeof value === "number" && Number.isSafeInteger(value) && value >= minimum;
 
@@ -110,17 +129,23 @@ export const decodeWorkspaceSandboxAuthorization = (
     }
     if (
       value.state !== "Granted" ||
-      !exact(value, [
-        ...commonKeys,
-        "state",
-        "origin",
-        "resourceBoundaryRevision",
-        "workspacePolicyRevision",
-        "profile",
-        "providerId",
-        "networkPolicy",
-        "expiresAt",
-      ]) ||
+      !exactWithOptional(
+        value,
+        [
+          ...commonKeys,
+          "state",
+          "origin",
+          "resourceBoundaryRevision",
+          "workspacePolicyRevision",
+          "profile",
+          "providerId",
+          "networkPolicy",
+          "expiresAt",
+        ],
+        ["sshAgentForwarding"],
+      ) ||
+      (Object.hasOwn(value, "sshAgentForwarding") &&
+        typeof value.sshAgentForwarding !== "boolean") ||
       !ordinal(value.resourceBoundaryRevision) ||
       !ordinal(value.workspacePolicyRevision) ||
       (value.profile !== "ReadOnly" && value.profile !== "WorkspaceWrite") ||
@@ -184,6 +209,9 @@ export const decodeWorkspaceSandboxAuthorization = (
       profile: value.profile,
       providerId,
       networkPolicy,
+      ...(Object.hasOwn(value, "sshAgentForwarding")
+        ? { sshAgentForwarding: value.sshAgentForwarding as boolean }
+        : {}),
       expiresAt: value.expiresAt,
     };
   } catch {
@@ -222,6 +250,8 @@ export const workspaceSandboxAuthorizationWithinCeiling = (
   Date.parse(child.recordedAt) >= Date.parse(parent.recordedAt) &&
   child.providerId === parent.providerId &&
   (parent.profile === "WorkspaceWrite" || child.profile === "ReadOnly") &&
+  (!effectiveWorkspaceSshAgentForwarding(child) ||
+    effectiveWorkspaceSshAgentForwarding(parent)) &&
   (parent.expiresAt === null ||
     (child.expiresAt !== null &&
       Date.parse(child.expiresAt) <= Date.parse(parent.expiresAt))) &&

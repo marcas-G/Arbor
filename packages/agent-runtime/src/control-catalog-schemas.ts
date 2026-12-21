@@ -258,6 +258,11 @@ export const ALLOCATE_WORKSPACE_SANDBOX_SCHEMA = JSON.stringify({
         },
       },
     },
+    sshAgentForwarding: {
+      type: "boolean",
+      description:
+        "Optional SSH agent socket forwarding; requires Parent to hold sshAgentForwarding=true and no narrower Human ceiling.",
+    },
     expiresAt: {
       type: ["string", "null"],
       description:

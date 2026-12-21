@@ -647,6 +647,18 @@ describe("Workspace sandbox human wire commands", () => {
       decodeCommandPayload("AuthorizeWorkspaceSandbox", selection).ok,
     ).toBe(true);
     expect(
+      decodeCommandPayload("AuthorizeWorkspaceSandbox", {
+        ...selection,
+        sshAgentForwarding: true,
+      }).ok,
+    ).toBe(true);
+    expect(
+      decodeCommandPayload("AuthorizeWorkspaceSandbox", {
+        ...selection,
+        sshAgentForwarding: false,
+      }).ok,
+    ).toBe(true);
+    expect(
       decodeCommandPayload("RevokeWorkspaceSandboxAuthorization", {
         workspaceId: selection.workspaceId,
         expectedAuthorizationRevision: 1,
@@ -658,6 +670,7 @@ describe("Workspace sandbox human wire commands", () => {
     { source: { kind: "Human", principal: "user:other" } },
     { profile: "FullAccess" },
     { expiresAt: undefined },
+    { sshAgentForwarding: "yes" },
     { permissionGrantId: "invented" },
   ])(
     "rejects external authority fabrication or unsupported scope %#",

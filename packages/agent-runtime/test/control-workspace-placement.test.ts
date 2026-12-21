@@ -69,6 +69,22 @@ describe("MAC-workspace placement controls", () => {
     ).resolves.toMatchObject({
       action: { _tag: "AllocateWorkspaceSandbox", ...selected },
     });
+    await expect(
+      Effect.runPromise(
+        decodeControlInvocation(
+          invocation(
+            "allocate_workspace_sandbox",
+            JSON.stringify({ ...selected, sshAgentForwarding: true }),
+          ),
+        ),
+      ),
+    ).resolves.toMatchObject({
+      action: {
+        _tag: "AllocateWorkspaceSandbox",
+        ...selected,
+        sshAgentForwarding: true,
+      },
+    });
     for (const change of [
       { targetWorkspaceRef: "current" },
       { workspaceId: "ws_forged" },
@@ -76,6 +92,7 @@ describe("MAC-workspace placement controls", () => {
       { expectedParentAuthorizationRevision: 999 },
       { profile: "FullAccess" },
       { expiresAt: "never" },
+      { sshAgentForwarding: "true" },
       { networkPolicy: { version: 1, mode: "Enabled", destinations: ["*"] } },
     ]) {
       await expect(
