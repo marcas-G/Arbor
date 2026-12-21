@@ -2,6 +2,7 @@ import {
   bindInstructionArgs,
   type CanonicalPacketId,
   type CanonicalRegRef,
+  DEFAULT_DREAMING_GUARDRAIL_POLICY,
   decodePacketStages,
   evaluateDreamingEligibility,
   evaluateWorkingNoteStore,
@@ -110,7 +111,18 @@ describe("Semantic-CPU Domain, Transform, Warm Executor (V3-D11) & Crash Recover
       expect(first.nextVersion).toBe(2);
     }
 
-    // Dreaming 4 guardrails
+    // Dreaming default-off invariant (INV-10) & 4 guardrails
+    expect(DEFAULT_DREAMING_GUARDRAIL_POLICY.enabled).toBe(false);
+    expect(
+      evaluateDreamingEligibility({
+        policy: DEFAULT_DREAMING_GUARDRAIL_POLICY,
+        hasActiveExecution: false,
+        idleMs: 60 * 60_000,
+        hasNewActivitySinceWatermark: true,
+        dailyAutoRunsCompletedToday: 0,
+        withinFinOpsBudget: true,
+      }),
+    ).toEqual({ eligible: false, reason: "Disabled" });
     expect(
       evaluateDreamingEligibility({
         policy: {
