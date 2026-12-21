@@ -82,7 +82,7 @@ const authLocalRead = async (
   res: ServerResponse,
   cfg: V1TransportConfig,
 ): Promise<boolean> => {
-  if (!cfg.authenticatorConfigured && !isLoopbackListenerHost(cfg.host)) {
+  if (!isLoopbackListenerHost(cfg.host)) {
     sendJson(res, 503, { ok: false, code: "local-configuration-required" });
     return false;
   }
@@ -111,7 +111,7 @@ const requireLocalPost = (
   cfg: V1TransportConfig,
 ): boolean => {
   if (
-    (!cfg.authenticatorConfigured && !isLoopbackListenerHost(cfg.host)) ||
+    !isLoopbackListenerHost(cfg.host) ||
     !req.headers["content-type"]?.startsWith("application/json")
   ) {
     sendJson(res, 403, { ok: false, code: "local-configuration-required" });

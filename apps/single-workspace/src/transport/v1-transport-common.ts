@@ -298,7 +298,7 @@ export const authorizeV1 = async (
     "authenticator" | "authenticatorConfigured" | "host"
   >,
 ): Promise<Principal | null> => {
-  if (!config.authenticatorConfigured && !isLoopbackListenerHost(config.host)) {
+  if (!isLoopbackListenerHost(config.host)) {
     sendProblem(
       response,
       makeProblem(

@@ -501,6 +501,13 @@ function ensureBuildReady(options) {
 
 export const ARBOR_BIN_WRAPPER = `#!/bin/sh
 set -eu
+case "\${ARBOR_ALLOW_UNAUTHENTICATED_LOOPBACK:-}" in
+  1|true|TRUE|True)
+    printf '%s\\n' 'arbor blocked: ARBOR_ALLOW_UNAUTHENTICATED_LOOPBACK=1 is forbidden in production release bundles.' >&2
+    exit 2
+    ;;
+esac
+export ARBOR_PRODUCTION_BUNDLE=1
 SOURCE="$0"
 while [ -L "$SOURCE" ]; do
   DIR=$(CDPATH= cd -- "$(dirname -- "$SOURCE")" && pwd) || exit 1

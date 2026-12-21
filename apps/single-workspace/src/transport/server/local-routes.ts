@@ -372,7 +372,7 @@ export const readLocalProjectResourceProfiles = async (
   response: ServerResponse,
   config: WebTransportConfig,
 ): Promise<void> => {
-  if (!config.authenticatorConfigured && !isLoopbackListenerHost(config.host)) {
+  if (!isLoopbackListenerHost(config.host)) {
     sendJson(response, 503, {
       ok: false,
       problem: { code: "project-resource-profiles/local-listener-required" },
@@ -552,7 +552,7 @@ export const handleModelSetupRoute = async (
   }
   if (
     method !== "POST" ||
-    (!isLoopbackListenerHost(config.host) && !config.authenticatorConfigured) ||
+    !isLoopbackListenerHost(config.host) ||
     !request.headers["content-type"]?.startsWith("application/json")
   ) {
     sendJson(response, 403, {
@@ -604,7 +604,7 @@ export const handleViewsRoute = async (
     });
     return;
   }
-  if (!config.authenticatorConfigured && !isLoopbackListenerHost(config.host)) {
+  if (!isLoopbackListenerHost(config.host)) {
     sendJson(response, 503, {
       ok: false,
       problem: { code: "auth/local-listener-required" },

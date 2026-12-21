@@ -494,3 +494,54 @@ export const resolveUserRuntimeContext = ({
     },
   };
 };
+
+export const isLoopbackCliHost = (raw) => {
+  const norm = (raw ?? "127.0.0.1")
+    .trim()
+    .toLowerCase()
+    .replace(/^\[|\]$/gu, "");
+  if (norm === "" || norm === "localhost" || norm === "::1") return true;
+  if (norm.startsWith("::ffff:")) return isLoopbackCliHost(norm.slice(7));
+  const octets = norm.split(".");
+  return (
+    octets.length === 4 &&
+    octets.every(
+      (octet) => /^(0|[1-9][0-9]{0,2})$/u.test(octet) && Number(octet) <= 255,
+    ) &&
+    Number(octets[0]) === 127
+  );
+};
+
+export const validateCliControlPlaneSecurity = (root, env = process.env) => {
+  const rawUnauth = (env.ARBOR_ALLOW_UNAUTHENTICATED_LOOPBACK ?? "")
+    .trim()
+    .toLowerCase();
+  if (rawUnauth === "1" || rawUnauth === "true") {
+    const inProdBundle =
+      existsSync(join(root, "RELEASE_MANIFEST.json")) ||
+      env.ARBOR_PRODUCTION_BUNDLE === "1" ||
+      env.NODE_ENV === "production";
+    const inTestBuild =
+      !inProdBundle &&
+      (env.ARBOR_TEST_HARNESS === "1" ||
+        env.NODE_ENV === "test" ||
+        env.VITEST === "true");
+    if (!inTestBuild) {
+      return {
+        ok: false,
+        message:
+          "arbor blocked: ARBOR_ALLOW_UNAUTHENTICATED_LOOPBACK=1 is forbidden in production builds and release bundles.",
+      };
+    }
+  }
+  if (
+    env.ARBOR_HTTP_HOST !== undefined &&
+    !isLoopbackCliHost(env.ARBOR_HTTP_HOST)
+  ) {
+    return {
+      ok: false,
+      message: `Invalid ARBOR_HTTP_HOST "${env.ARBOR_HTTP_HOST}": control plane listener is restricted to loopback addresses.`,
+    };
+  }
+  return { ok: true };
+};

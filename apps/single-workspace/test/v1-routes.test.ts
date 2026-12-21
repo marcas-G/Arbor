@@ -160,27 +160,24 @@ describe("/api/v1/* transport shell", () => {
     });
 
     const deps = makeStubTransportDeps();
-    const nonLoopback = await startWebTransport({
-      ...deps,
-      host: "0.0.0.0",
-      authenticator: {
-        authenticate: () => Effect.succeed("user:local" as never),
-      },
-      authenticatorConfigured: true,
-    });
-    await nonLoopback.close();
+    await expect(
+      startWebTransport({
+        ...deps,
+        host: "0.0.0.0",
+        authenticator: {
+          authenticate: () => Effect.succeed("user:local" as never),
+        },
+        authenticatorConfigured: true,
+      }),
+    ).rejects.toThrow(/restricted to loopback addresses/i);
 
-    // Non-loopback without authenticatorConfigured throws at startup, whereas
-    // explicit test of auth/local-listener-required is also covered when
-    // authenticatorConfigured is false and host is non-loopback; verify
-    // local-listener check rejects non-loopback configs.
     await expect(
       startWebTransport({
         ...deps,
         host: "0.0.0.0",
         authenticatorConfigured: false,
       }),
-    ).rejects.toThrow(/non-loopback listener/i);
+    ).rejects.toThrow(/restricted to loopback addresses/i);
 
     const mockReq = Object.assign(new EventEmitter(), {
       headers: {} as Record<string, string>,

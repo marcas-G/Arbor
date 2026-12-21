@@ -391,12 +391,12 @@ describe("host ProjectResourceProfilePort", () => {
       pollIntervalMs: 60_000,
     });
     await expect(start).rejects.toThrow(
-      "a non-loopback listener requires an explicitly configured authenticator",
+      /control plane listener is restricted to loopback addresses/i,
     );
   });
 
-  it("still permits a non-loopback bind with an explicitly configured authenticator", async () => {
-    const handle = await startWebTransport({
+  it("rejects non-loopback bind even with an explicitly configured authenticator (INV-11)", async () => {
+    const start = startWebTransport({
       http: {
         handle: () =>
           Effect.succeed({
@@ -417,11 +417,8 @@ describe("host ProjectResourceProfilePort", () => {
       port: 0,
       pollIntervalMs: 60_000,
     });
-
-    try {
-      expect(handle.port).toBeGreaterThan(0);
-    } finally {
-      await handle.close();
-    }
+    await expect(start).rejects.toThrow(
+      /control plane listener is restricted to loopback addresses/i,
+    );
   });
 });
