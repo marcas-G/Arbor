@@ -141,7 +141,7 @@ describe("native POSIX sandbox policy plans", () => {
   it.each([
     { version: 2, mode: "Disabled", destinations: [] },
     { version: 1, mode: "Disabled", destinations: ["https://example.com"] },
-    { version: 1, mode: "Restricted", destinations: [] },
+    { version: 1, mode: "Enabled", destinations: ["https://example.com"] },
     {
       version: 1,
       mode: "Restricted",

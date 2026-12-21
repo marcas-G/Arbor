@@ -158,7 +158,13 @@ describe("durable Workspace sandbox authorization", () => {
     { expiresAt: "2026-11-16T00:00:00Z" },
     { recordedAt: "invalid" },
     { actorPrincipal: "agent:worker" },
-    { networkPolicy: { version: 1, mode: "Restricted", destinations: [] } },
+    {
+      networkPolicy: {
+        version: 1,
+        mode: "Enabled",
+        destinations: ["https://example.test"],
+      },
+    },
     { origin: { kind: "Human", principal: "agent:worker" } },
     {
       origin: {

@@ -29,6 +29,7 @@ import { ProblemCard } from "../problems/ProblemCard.js";
 import {
   type ControlApprovalTarget,
   parseControlApprovalEntryKey,
+  parseDomainApprovalEntry,
   parseExecutableApprovalEntry,
   parseGovernanceEntryKey,
 } from "../queue/governance-target.js";
@@ -39,6 +40,10 @@ import {
   BatchProposalActionBar,
   type BatchProposalTarget,
 } from "./BatchProposalActionBar.js";
+import {
+  DomainApprovalItemCard,
+  type PendingDomainApprovalItem,
+} from "./DomainApprovalItemCard.js";
 import {
   extractTransparentApprovalDetails,
   maskKnownSecrets,
@@ -73,6 +78,7 @@ type PendingApprovalItem =
       readonly summary: string;
       readonly target: ControlApprovalTarget;
     }
+  | PendingDomainApprovalItem
   | PendingProposalDecisionItem;
 
 function ApprovalItemCard({
@@ -85,7 +91,10 @@ function ApprovalItemCard({
   onUnauthenticated,
   onSettled,
 }: {
-  readonly item: Exclude<PendingApprovalItem, { readonly kind: "decision" }>;
+  readonly item: Exclude<
+    PendingApprovalItem,
+    { readonly kind: "decision" | "domain" }
+  >;
   readonly projectId: string;
   readonly workspaceId: string;
   readonly workspaceNames?: ReadonlyMap<string, string> | undefined;
@@ -616,6 +625,20 @@ export function InlineApprovalCard({
     }
     const out: PendingApprovalItem[] = [];
     for (const entry of rawEntries) {
+      const domainTarget = parseDomainApprovalEntry(
+        entry.entryKey,
+        entry.kind,
+        entry.target,
+      );
+      if (domainTarget !== null) {
+        out.push({
+          kind: "domain",
+          entryKey: entry.entryKey,
+          summary: entry.summary,
+          target: domainTarget,
+        });
+        continue;
+      }
       const execTarget = parseExecutableApprovalEntry(
         entry.entryKey,
         entry.kind,
@@ -709,7 +732,22 @@ export function InlineApprovalCard({
         }}
       />
       {pendingItems.map((item) =>
-        item.kind === "decision" ? (
+        item.kind === "domain" ? (
+          <DomainApprovalItemCard
+            key={item.entryKey}
+            item={item}
+            projectId={projectId}
+            actor={session?.actor ?? "user:local"}
+            token={session?.token ?? undefined}
+            onUnauthenticated={session?.reportUnauthenticated}
+            onSettled={() => {
+              void queryClient?.invalidateQueries({ queryKey: ["view"] });
+              void queryClient?.invalidateQueries({
+                queryKey: ["workspace-permission-mode"],
+              });
+            }}
+          />
+        ) : item.kind === "decision" ? (
           <ProposalDecisionItemCard
             key={item.entryKey}
             item={item}

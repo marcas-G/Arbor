@@ -237,6 +237,13 @@ export interface NetworkSafetyDependencies {
     hostname: string,
     signal: AbortSignal,
   ) => Promise<ReadonlyArray<string>>;
+  readonly authorizeTarget?: (input: {
+    readonly url: URL;
+    readonly signal: AbortSignal;
+  }) => Promise<
+    | { readonly allowed: true }
+    | { readonly allowed: false; readonly reason: string }
+  >;
   readonly request?: (input: {
     readonly url: URL;
     readonly address: string;
@@ -268,12 +275,30 @@ export const downloadPublicHttp = async (
   if (request === undefined)
     throw new Error("public HTTP client is not configured");
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const startFetchTimer = () => {
+    if (timer !== undefined) clearTimeout(timer);
+    timer = setTimeout(() => controller.abort(), timeoutMs);
+  };
   let current = input.url;
   try {
     for (let redirect = 0; redirect <= 5; redirect += 1) {
       const url = validatePublicHttpUrl(current);
       if (url === undefined) throw new Error("public URL denied");
+      if (dependencies.authorizeTarget !== undefined) {
+        if (timer !== undefined) {
+          clearTimeout(timer);
+          timer = undefined;
+        }
+        const decision = await dependencies.authorizeTarget({
+          url,
+          signal: controller.signal,
+        });
+        if (!decision.allowed) {
+          throw new Error(decision.reason);
+        }
+      }
+      startFetchTimer();
       const addresses =
         ipFamily(url.hostname) !== 0
           ? [stripIpv6Brackets(url.hostname)]
@@ -334,6 +359,6 @@ export const downloadPublicHttp = async (
     }
     throw new Error("redirect denied");
   } finally {
-    clearTimeout(timer);
+    if (timer !== undefined) clearTimeout(timer);
   }
 };

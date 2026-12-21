@@ -148,6 +148,7 @@ export type SandboxNetworkBrokerFactory = (
     readonly executionId: ExecutionId;
     readonly executable?: string;
     readonly args?: ReadonlyArray<string>;
+    readonly isVerificationCopy?: boolean;
   },
 ) => Promise<SandboxNetworkBrokerBindingAny>;
 

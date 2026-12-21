@@ -70,6 +70,7 @@ import {
   makeFailClosedProviderPort,
   resolveModelCapabilityFromRegistry,
 } from "./composition/deployment-registry.js";
+import { createDomainEgressRuntimeWiring } from "./composition/domain-egress-wiring.js";
 import { memoizeLayer } from "./composition/memoize-layer.js";
 import {
   buildBaseRepositoryLayers,
@@ -174,6 +175,7 @@ const buildSingleWorkspaceLayerInternal = (
     infra,
   );
   const browserBrokerRegistry: BrowserSandboxBrokerRegistry = new Map();
+  const domainEgressWiring = createDomainEgressRuntimeWiring();
   let activeSandboxProcessPort:
     | ReturnType<typeof buildNativePosixSandboxPort>
     | undefined;
@@ -195,6 +197,7 @@ const buildSingleWorkspaceLayerInternal = (
           blobStore,
           activeSqlClient,
           browserBrokerRegistry,
+          domainEgressWiring,
         );
         return activeSandboxProcessPort;
       },
@@ -213,6 +216,7 @@ const buildSingleWorkspaceLayerInternal = (
             blobStore,
             sql,
             browserBrokerRegistry,
+            domainEgressWiring,
           );
           activeSandboxProcessPort = port;
           return port;
@@ -554,6 +558,7 @@ const buildSingleWorkspaceLayerInternal = (
     sandboxAuthoritySnapshotLayer: baseRepoBundle.sandboxAuthoritySnapshotLayer,
     nativeSandboxProcessPort,
     toolAuthority,
+    domainEgressWiring,
   });
   const gateway = memoizeLayer(
     Layer.provide(

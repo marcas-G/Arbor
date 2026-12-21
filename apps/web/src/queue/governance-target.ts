@@ -1,4 +1,7 @@
-import type { ExecutableApprovalInboxTarget } from "@arbor/api-contracts";
+import type {
+  DomainApprovalInboxTarget,
+  ExecutableApprovalInboxTarget,
+} from "@arbor/api-contracts";
 
 /**
  * W-00 proof ③ — Governance Queue action-target feasibility (FROZEN
@@ -33,11 +36,15 @@ export interface ControlApprovalTarget {
 /** Display-only projection of P10's exact Executable Inbox target. */
 export type ExecutableApprovalTarget = ExecutableApprovalInboxTarget;
 
+/** Display-only projection of v4.0's exact Domain Inbox target. */
+export type DomainApprovalTarget = DomainApprovalInboxTarget;
+
 const GOVERNANCE_ENTRY_KEY = /^gov:(fpr_[^:\s]+):(\d+)$/;
 const CONTROL_APPROVAL_ENTRY_KEY = /^cap:(cap_[^:\s]+):(\d+)$/;
 // ApprovalId is opaque and may itself contain colons (P12's stable eap ID).
 // Bind the final numeric segment as Inbox revision and preserve the full ID.
 const EXECUTABLE_APPROVAL_ENTRY_KEY = /^eap:(.+):(\d+)$/;
+const DOMAIN_APPROVAL_ENTRY_KEY = /^dap:(.+):(\d+)$/;
 const EXECUTABLE_SIDE_EFFECTS = new Set([
   "ReadOnly",
   "Idempotent",
@@ -76,6 +83,28 @@ const isExecutableApprovalTarget = (
     typeof value.expiresAt === "string" &&
     Number.isFinite(Date.parse(value.expiresAt)) &&
     isNonEmptyString(value.actionDigest)
+  );
+};
+
+const isDomainApprovalTarget = (
+  value: unknown,
+): value is DomainApprovalTarget => {
+  if (!isRecord(value)) return false;
+  return (
+    value.kind === "DomainApproval" &&
+    isNonEmptyString(value.approvalId) &&
+    typeof value.revision === "number" &&
+    Number.isSafeInteger(value.revision) &&
+    value.revision >= 0 &&
+    (value.executionId === null || isNonEmptyString(value.executionId)) &&
+    isNonEmptyString(value.targetDomain) &&
+    typeof value.port === "number" &&
+    Number.isSafeInteger(value.port) &&
+    value.port > 0 &&
+    value.port <= 65535 &&
+    (value.initiator === "sandbox-proxy" || value.initiator === "fetch") &&
+    typeof value.expiresAt === "string" &&
+    Number.isFinite(Date.parse(value.expiresAt))
   );
 };
 
@@ -138,6 +167,31 @@ export const parseExecutableApprovalEntry = (
   }
   if (
     !isExecutableApprovalTarget(target) ||
+    target.approvalId !== match[1] ||
+    target.revision !== approvalRevision
+  ) {
+    return null;
+  }
+  return target;
+};
+
+/** Strictly bind the `dap:` Inbox key to the server-projected Domain target. */
+export const parseDomainApprovalEntry = (
+  entryKey: string,
+  kind: string,
+  target: unknown,
+): DomainApprovalTarget | null => {
+  if (kind !== "Governance") return null;
+  const match = DOMAIN_APPROVAL_ENTRY_KEY.exec(entryKey);
+  if (match === null || match[1] === undefined || match[2] === undefined) {
+    return null;
+  }
+  const approvalRevision = Number(match[2]);
+  if (!Number.isSafeInteger(approvalRevision) || approvalRevision < 0) {
+    return null;
+  }
+  if (
+    !isDomainApprovalTarget(target) ||
     target.approvalId !== match[1] ||
     target.revision !== approvalRevision
   ) {

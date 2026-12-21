@@ -54,6 +54,18 @@ export interface PendingWorkRefView {
   readonly objective: string;
 }
 
+export interface DomainApprovalInboxTargetView {
+  readonly kind: "DomainApproval";
+  readonly approvalId: string;
+  readonly revision: number;
+  readonly executionId: string | null;
+  readonly targetDomain: string;
+  readonly port: number;
+  readonly initiator: "sandbox-proxy" | "fetch";
+  readonly expiresAt: string;
+  readonly riskTags?: ReadonlyArray<string> | undefined;
+}
+
 export interface InboxUnconsumedEntryView {
   readonly entryKey: string;
   readonly kind: InboxEntry["kind"];
@@ -61,6 +73,7 @@ export interface InboxUnconsumedEntryView {
   readonly watermark: number;
   readonly target?:
     | ExecutableApprovalInboxTargetView
+    | DomainApprovalInboxTargetView
     | RetryVerificationUnboundLegacyInboxTargetView
     | undefined;
 }

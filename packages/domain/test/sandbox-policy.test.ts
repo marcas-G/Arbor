@@ -265,6 +265,13 @@ describe("sandbox policy provider selection", () => {
         mode: "Restricted",
         destinations: [],
       }),
+    ).toMatchObject({ mode: "Restricted", destinations: [] });
+    expect(
+      decodeNetworkPolicyV1({
+        version: 1,
+        mode: "Enabled",
+        destinations: ["https://example.test"],
+      }),
     ).toBeUndefined();
   });
 

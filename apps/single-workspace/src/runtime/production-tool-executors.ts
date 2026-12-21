@@ -34,6 +34,16 @@ export interface ProductionToolExecutorsOptions {
     readonly bytes: Uint8Array;
     readonly mimeType: "image/png";
   }) => Promise<string>;
+  readonly authorizeFetchDomain?: (input: {
+    readonly projectId: string;
+    readonly workspaceId: string;
+    readonly executionId: string;
+    readonly url: URL;
+    readonly signal: AbortSignal;
+  }) => Promise<
+    | { readonly allowed: true }
+    | { readonly allowed: false; readonly reason: string }
+  >;
 }
 
 export const makeProductionToolExecutors = (
@@ -41,7 +51,12 @@ export const makeProductionToolExecutors = (
 ): ReadonlyArray<ToolExecutor> =>
   BUILTIN_EXECUTORS.map((executor) => {
     if (executor.name === "fetch") {
-      return makeFetchExecutor({ download: downloadPublicHttp });
+      return makeFetchExecutor({
+        download: downloadPublicHttp,
+        ...(options?.authorizeFetchDomain === undefined
+          ? {}
+          : { authorizeDomain: options.authorizeFetchDomain }),
+      });
     }
     if (executor.name === "code_intelligence") {
       return makeCodeIntelligenceExecutor({

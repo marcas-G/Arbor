@@ -11,6 +11,7 @@ import { defaultArborConfigPath } from "../settings/provider-config.js";
 import type { BrowserSandboxBrokerRegistry } from "../transport/headless-browser-launch.js";
 import { openNetworkProxyBrokerV2 } from "../transport/network-proxy-broker-v2.js";
 import type { SingleWorkspaceConfig } from "./config.js";
+import type { DomainEgressRuntimeWiring } from "./domain-egress-wiring.js";
 
 const ALLOWED_GIT_REMOTE_SUBCOMMANDS = new Set([
   "fetch",
@@ -211,6 +212,7 @@ export const buildNativePosixSandboxPort = (
   blobStore: ReturnType<typeof makeBlobStorePortLive>,
   sql?: SqlClientService,
   browserBrokerRegistry?: BrowserSandboxBrokerRegistry,
+  domainEgressWiring?: DomainEgressRuntimeWiring,
 ) =>
   makeNativePosixSandboxProcessPort({
     networkBrokerFactory: async (networkPolicy, protocol = "V2", context) => {
@@ -257,6 +259,21 @@ export const buildNativePosixSandboxPort = (
                 registerControl: (socketPath) =>
                   bridgeRegistry.registerControl(workspaceId, socketPath),
               },
+            }
+          : {}),
+        ...(domainEgressWiring !== undefined &&
+        networkPolicy.mode === "Restricted"
+          ? {
+              authorizeConnect: ({ hostname, port, signal }) =>
+                domainEgressWiring.authorizeProxyConnect({
+                  executionId: context?.executionId,
+                  networkPolicy,
+                  isVerificationCopy: context?.isVerificationCopy,
+                  hostname,
+                  port,
+                  signal,
+                  sql,
+                }),
             }
           : {}),
       });

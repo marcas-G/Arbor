@@ -111,7 +111,24 @@ export interface FetchExecutorDependencies {
     readonly url: string;
     readonly maxBytes?: number;
     readonly timeoutMs?: number;
+    readonly authorizeTarget?: (target: {
+      readonly url: URL;
+      readonly signal: AbortSignal;
+    }) => Promise<
+      | { readonly allowed: true }
+      | { readonly allowed: false; readonly reason: string }
+    >;
   }) => Promise<NetworkDownload>;
+  readonly authorizeDomain?: (input: {
+    readonly projectId: string;
+    readonly workspaceId: string;
+    readonly executionId: string;
+    readonly url: URL;
+    readonly signal: AbortSignal;
+  }) => Promise<
+    | { readonly allowed: true }
+    | { readonly allowed: false; readonly reason: string }
+  >;
 }
 
 export const makeFetchExecutor = (
@@ -120,7 +137,7 @@ export const makeFetchExecutor = (
   name: "fetch",
   write: false,
   requiresApproval: () => false,
-  execute: ({ intent }) =>
+  execute: ({ intent, context }) =>
     Effect.promise(async () => {
       try {
         const args = JSON.parse(intent.argumentsJson) as {
@@ -132,16 +149,36 @@ export const makeFetchExecutor = (
         const maxChars = Math.min(args.maxChars ?? 20_000, 100_000);
         if (!Number.isSafeInteger(maxChars) || maxChars < 1)
           throw new Error("invalid fetch character limit");
+        const authorizeDomain = dependencies.authorizeDomain;
+        const authorizeTarget =
+          authorizeDomain === undefined
+            ? undefined
+            : (target: { readonly url: URL; readonly signal: AbortSignal }) =>
+                authorizeDomain({
+                  projectId: String(context.projectId),
+                  workspaceId: String(context.workspaceId),
+                  executionId: String(context.executionId),
+                  url: target.url,
+                  signal: target.signal,
+                });
         const downloadInput = {
           url: stripUrlFragment(args.url),
           maxBytes: 2 * 1024 * 1024,
           ...(args.timeoutMs === undefined
             ? {}
             : { timeoutMs: args.timeoutMs }),
+          ...(authorizeTarget === undefined ? {} : { authorizeTarget }),
         };
-        const downloaded = await (dependencies.download ?? downloadPublicHttp)(
-          downloadInput,
-        );
+        const downloaded = await (
+          dependencies.download ??
+          ((input) =>
+            downloadPublicHttp(
+              input,
+              input.authorizeTarget === undefined
+                ? {}
+                : { authorizeTarget: input.authorizeTarget },
+            ))
+        )(downloadInput);
         const raw = decodeText(downloaded.bytes);
         const content =
           args.format === "raw" || !downloaded.contentType.includes("html")

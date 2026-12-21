@@ -93,6 +93,7 @@ import {
   SchedulerTimerStore,
   SessionRepository,
   ToolDefinitionStore,
+  type UnifiedActionApprovalRecord,
   VerificationRepository,
   type VerificationRepositoryService,
   WorkBlockerStore,
@@ -144,6 +145,7 @@ export const makeSingleWorkspaceCommandHandlerRegistryLive = (
     readonly isolationCleaner?: WorkspaceIsolationCleaner;
     readonly isolationSynchronizer?: ChildWorkspaceBaselineSynchronizer;
   },
+  onApprovalResolved?: (record: UnifiedActionApprovalRecord) => void,
 ): Layer.Layer<
   CommandHandlerRegistry,
   never,
@@ -767,6 +769,7 @@ export const makeSingleWorkspaceCommandHandlerRegistryLive = (
           ...(Option.isSome(actionApprovalsService)
             ? { actionApprovals: actionApprovalsService.value }
             : {}),
+          ...(onApprovalResolved === undefined ? {} : { onApprovalResolved }),
           ...(Option.isSome(toolDefinitions)
             ? { toolDefinitions: toolDefinitions.value }
             : {}),

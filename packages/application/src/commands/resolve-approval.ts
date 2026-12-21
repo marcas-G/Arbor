@@ -51,6 +51,7 @@ export interface ResolveApprovalDependencies {
     "putRule"
   >;
   readonly toolDefinitions?: Pick<ToolDefinitionStoreService, "definition">;
+  readonly onResolved?: (record: UnifiedActionApprovalRecord) => void;
 }
 
 interface BuiltRememberRule {
@@ -431,6 +432,8 @@ export const makeResolveApprovalHandler = (
           });
         }
       }
+
+      dependencies.onResolved?.(record);
 
       return commandOk({
         events,
