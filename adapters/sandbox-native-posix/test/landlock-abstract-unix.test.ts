@@ -4,6 +4,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   realpathSync,
   rmSync,
   writeFileSync,
@@ -495,7 +496,7 @@ describe("Linux Enabled-mode abstract AF_UNIX isolation via Landlock ABI v6 (#42
           hostServer.once("exit", () => resolveExit());
         });
         const stateText = existsSync(hostResultPath)
-          ? execFileSync("cat", [hostResultPath], { encoding: "utf8" }).trim()
+          ? readFileSync(hostResultPath, "utf8").trim()
           : "";
         expect(stateText).toBe("0,1");
       } finally {
