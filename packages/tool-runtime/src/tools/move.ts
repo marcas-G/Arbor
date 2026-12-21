@@ -10,7 +10,8 @@ import {
 import { Effect } from "effect";
 import { bounded, type ToolExecutor } from "../runtime.js";
 import { executeFilesystemTool } from "./filesystem-result.js";
-import { sandboxPathSegments, withSandboxParent } from "./filesystem-walk.js";
+import { withSandboxParent } from "./filesystem-walk.js";
+import { assertWritableTargetNotProtected } from "./protected-paths.js";
 
 const syncDirectory = (path: string): void => {
   const fd = openSync(path, constants.O_RDONLY | constants.O_DIRECTORY);
@@ -34,17 +35,23 @@ export const moveExecutor: ToolExecutor = {
           target: { mount: string; path: string };
           overwrite?: boolean;
         };
-        const sourceSegments = sandboxPathSegments(args.source.path);
-        const targetSegments = sandboxPathSegments(args.target.path);
         if (
-          sourceSegments.length === 0 ||
-          targetSegments.length === 0 ||
-          sourceSegments.includes(".git") ||
-          targetSegments.includes(".git") ||
           args.source.mount !== "workspace" ||
           args.target.mount !== "workspace"
         )
           throw new Error("protected move target");
+        const sourceSegments = assertWritableTargetNotProtected(
+          sandbox,
+          args.source,
+          "move",
+          { blockAncestors: true },
+        );
+        const targetSegments = assertWritableTargetNotProtected(
+          sandbox,
+          args.target,
+          "move",
+          { blockAncestors: true },
+        );
         const sourcePath = `/${sourceSegments.join("/")}`;
         const targetPath = `/${targetSegments.join("/")}`;
         if (

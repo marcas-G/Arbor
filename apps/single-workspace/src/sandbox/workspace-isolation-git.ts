@@ -88,7 +88,7 @@ const buildGitProcessRequest = (
     writableRegions: [],
   },
   executable: "git",
-  args,
+  args: ["-c", "core.hooksPath=/dev/null", ...args],
   cwd: { mount: "workspace", path: "." },
   timeoutMs,
   ambientEnvironment: process.env,

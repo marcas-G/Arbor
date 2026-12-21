@@ -110,6 +110,11 @@ export interface NativePosixCapability extends SandboxProviderCapability {
   }>;
 }
 
+export interface ProtectedPlaceholderCleanupEntry {
+  readonly hostPath: string;
+  readonly kind: "dir" | "file";
+}
+
 export type PolicyPlan =
   | {
       readonly _tag: "Ready";
@@ -117,6 +122,7 @@ export type PolicyPlan =
       readonly cwd: string;
       readonly env: NodeJS.ProcessEnv;
       readonly requestedLimits: OsEnforcedSandboxProcessPolicy["limits"];
+      readonly placeholderCleanupPaths?: ReadonlyArray<ProtectedPlaceholderCleanupEntry>;
     }
   | { readonly _tag: "Unavailable"; readonly failureCode: string };
 

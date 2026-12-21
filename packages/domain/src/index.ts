@@ -18,6 +18,7 @@ export * from "./plan.js";
 export * from "./plugin.js";
 export * from "./project.js";
 export * from "./projection.js";
+export * from "./protected-paths.js";
 export * from "./resources.js";
 export * from "./result.js";
 export * from "./sandbox-policy.js";

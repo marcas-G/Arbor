@@ -13,10 +13,8 @@ import { join } from "node:path";
 import { Effect } from "effect";
 import { bounded, type ToolExecutor } from "../runtime.js";
 import { executeFilesystemTool } from "./filesystem-result.js";
-import {
-  assertWritableTargetNotGit,
-  withSandboxParent,
-} from "./filesystem-walk.js";
+import { withSandboxParent } from "./filesystem-walk.js";
+import { assertWritableTargetNotProtected } from "./protected-paths.js";
 
 const removeTree = (path: string, onEffect: () => void): boolean => {
   const info = lstatSync(path);
@@ -48,7 +46,9 @@ export const deleteExecutor: ToolExecutor = {
             target: { mount: string; path: string };
             recursive?: boolean;
           };
-          assertWritableTargetNotGit(args.target.path, "delete");
+          assertWritableTargetNotProtected(sandbox, args.target, "delete", {
+            blockAncestors: true,
+          });
           return withSandboxParent(
             sandbox,
             args.target,

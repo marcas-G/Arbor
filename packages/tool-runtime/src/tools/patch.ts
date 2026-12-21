@@ -19,11 +19,8 @@ import {
   type ToolExecutor,
 } from "../runtime.js";
 import { executeFilesystemTool } from "./filesystem-result.js";
-import {
-  assertWritableTargetNotGit,
-  readRegularText,
-  withSandboxParent,
-} from "./filesystem-walk.js";
+import { readRegularText, withSandboxParent } from "./filesystem-walk.js";
+import { assertWritableTargetNotProtected } from "./protected-paths.js";
 
 const MAX_PATCH_BYTES = 5_000_000;
 
@@ -290,7 +287,7 @@ export const patchExecutor: ToolExecutor = {
           if (Buffer.byteLength(args.unifiedDiff, "utf8") > MAX_PATCH_BYTES) {
             throw new Error("unifiedDiff exceeds patch limit");
           }
-          assertWritableTargetNotGit(args.target.path, "patch");
+          assertWritableTargetNotProtected(sandbox, args.target, "patch");
           return withSandboxParent(
             sandbox,
             args.target,

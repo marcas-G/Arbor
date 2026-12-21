@@ -18,11 +18,11 @@ import { bounded, type ToolExecutor } from "../runtime.js";
 import { buildEditDiffPreview } from "./edit-diff.js";
 import { executeFilesystemTool } from "./filesystem-result.js";
 import {
-  assertWritableTargetNotGit,
   readRegularText,
   replaceTextHunk,
   withSandboxParent,
 } from "./filesystem-walk.js";
+import { assertWritableTargetNotProtected } from "./protected-paths.js";
 
 const MAX_EDIT_BYTES = 5_000_000;
 
@@ -41,7 +41,7 @@ export const editExecutor: ToolExecutor = {
             newString: string;
             replaceAll?: boolean;
           };
-          assertWritableTargetNotGit(args.target.path, "edit");
+          assertWritableTargetNotProtected(sandbox, args.target, "edit");
           return withSandboxParent(
             sandbox,
             args.target,
