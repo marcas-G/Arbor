@@ -69,6 +69,9 @@ const NON_IDEMPOTENT_SHELL_TOOLS: ReadonlySet<string> = new Set([
   "shell",
   "shell@3",
   "background_process",
+  "background_process@1",
+  "browser",
+  "browser@1",
 ]);
 
 export const DEFAULT_TOOL_EFFECT_LOOKUP: ToolEffectLookup = {

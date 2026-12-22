@@ -203,6 +203,7 @@ const buildSingleWorkspaceLayerInternal = (
       },
       resolveWorkspaceNetworkPolicy: (workspaceId) =>
         readWorkspaceNetworkPolicyFromSql(activeSqlClient, workspaceId),
+      authorizeWorkspaceDomain: domainEgressWiring.authorizeWorkspaceDomain,
     },
   );
   const nativeSandboxProcessPort = memoizeLayer(

@@ -81,6 +81,9 @@ export const makeProductionToolExecutors = (
             allowLoopback: false,
             requireResolvedAddress: true,
           }),
+        ...(options?.authorizeFetchDomain === undefined
+          ? {}
+          : { authorizeDomain: options.authorizeFetchDomain }),
         ...(options?.putScreenshotBlob !== undefined
           ? { putScreenshotBlob: options.putScreenshotBlob }
           : {}),

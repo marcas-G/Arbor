@@ -189,8 +189,8 @@ export const BROWSER_DEFINITION: ToolDefinition = {
     "Control a sandboxed headless browser restricted to active workspace Dev Preview loopback URLs or validated public https:// URLs: navigate, interact (click/fill/select/press), capture PNG screenshots persisted to blob storage, evaluate bounded JS, and inspect console/network errors.",
   inputSchemaJson: BROWSER_INPUT_SCHEMA,
   resultSchemaJson: BROWSER_RESULT_SCHEMA,
-  capabilityMetadata: ["net:read"],
-  sideEffectSemantics: "Idempotent",
+  capabilityMetadata: ["shell:exec", "net:read"],
+  sideEffectSemantics: "NonIdempotent",
   source: "Builtin",
 };
 

@@ -14,10 +14,13 @@ import {
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { Duplex } from "node:stream";
-import { decodeNetworkPolicyV1, type NetworkPolicyV1 } from "@arbor/domain";
+import {
+  decodeNetworkPolicyV1,
+  evaluateControlledNetworkDomain,
+  type NetworkPolicyV1,
+} from "@arbor/domain";
 import type { SandboxNetworkBrokerBindingV2 } from "@arbor/sandbox-native-posix";
 import {
-  authorizeEgressConnectV2,
   canonicalDnsName,
   type EgressAddress,
   forwardedHttpHeaders,
@@ -36,9 +39,20 @@ const MAX_PENDING_BYTES = 64 * 1024;
 const MAX_SUN_PATH_BYTES = 104;
 const PREVIEW_SOCKET_NAME = "preview.sock";
 
+export type BrowserDomainAuthorizer = (input: {
+  readonly hostname: string;
+  readonly port: 443;
+  readonly networkPolicy: NetworkPolicyV1;
+  readonly signal: AbortSignal;
+}) => Promise<
+  | { readonly allowed: true }
+  | { readonly allowed: false; readonly reason: string }
+>;
+
 export interface BrowserEgressProxyOptions {
   readonly resolveAllowedPreviewPorts: () => ReadonlySet<number>;
   readonly resolveNetworkPolicy?: () => NetworkPolicyV1;
+  readonly authorizeDomain?: BrowserDomainAuthorizer;
   readonly resolveHost?: (
     hostname: string,
     signal: AbortSignal,
@@ -265,25 +279,32 @@ export const openBrowserEgressProxy = async (
     allowEmptyViaUpstreamProxy: boolean,
   ): Promise<ReadonlyArray<EgressAddress>> => {
     const policy = currentPolicy();
-    if (policy.mode === "Disabled") {
+    if (policy.mode === "Disabled" || !canonicalDnsName(hostname)) {
       throw new Error("browser/egress-denied");
     }
-    if (
-      !canonicalDnsName(hostname) ||
-      !authorizeEgressConnectV2(policy, hostname)
-    ) {
-      throw new Error("browser/egress-denied");
-    }
+    const allowed =
+      options.authorizeDomain !== undefined
+        ? (
+            await options
+              .authorizeDomain({
+                hostname,
+                port: 443,
+                networkPolicy: policy,
+                signal,
+              })
+              .catch(() => ({ allowed: false as const, reason: "" }))
+          ).allowed
+        : evaluateControlledNetworkDomain({
+            hostname,
+            networkMode: policy.mode,
+            ledgerDestinations: policy.destinations,
+            rememberedDomains: [],
+            permissionMode: "Ask",
+            isVerificationCopy: true,
+          })._tag === "Allow";
+    if (!allowed) throw new Error("browser/egress-denied");
     const resolveFn = options.resolveHost ?? resolveNetworkProxyHostV2;
-    let answers: ReadonlyArray<string>;
-    try {
-      answers = await resolveFn(hostname, signal);
-    } catch {
-      if (allowEmptyViaUpstreamProxy && options.resolveHost === undefined) {
-        return [];
-      }
-      throw new Error("browser/egress-denied");
-    }
+    const answers = await resolveFn(hostname, signal).catch(() => []);
     if (answers.length === 0) {
       if (allowEmptyViaUpstreamProxy && options.resolveHost === undefined) {
         return [];

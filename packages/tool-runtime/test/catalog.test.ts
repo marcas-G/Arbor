@@ -287,7 +287,7 @@ describe("tool catalog", () => {
       load_skill: "ReadOnly",
       read_artifact: "ReadOnly",
       background_process: "NonIdempotent",
-      browser: "Idempotent",
+      browser: "NonIdempotent",
       code_intelligence: "ReadOnly",
       memory_read: "ReadOnly",
       memory_write: "Idempotent",

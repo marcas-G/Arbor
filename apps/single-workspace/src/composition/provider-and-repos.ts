@@ -164,6 +164,16 @@ export interface Pillar2SandboxWiring {
   readonly resolveWorkspaceNetworkPolicy?: (
     workspaceId: string,
   ) => Promise<NetworkPolicyV1>;
+  readonly authorizeWorkspaceDomain?: (input: {
+    readonly workspaceId: string;
+    readonly hostname: string;
+    readonly port: number;
+    readonly networkPolicy: NetworkPolicyV1;
+    readonly signal: AbortSignal;
+  }) => Promise<
+    | { readonly allowed: true }
+    | { readonly allowed: false; readonly reason: string }
+  >;
 }
 
 export const readWorkspaceNetworkPolicyFromSql = async (
@@ -405,6 +415,12 @@ export const buildBaseRepositoryLayers = (
       ? {
           resolveWorkspaceNetworkPolicy:
             pillar2SandboxWiring.resolveWorkspaceNetworkPolicy,
+        }
+      : {}),
+    ...(pillar2SandboxWiring?.authorizeWorkspaceDomain !== undefined
+      ? {
+          authorizeWorkspaceDomain:
+            pillar2SandboxWiring.authorizeWorkspaceDomain,
         }
       : {}),
   });

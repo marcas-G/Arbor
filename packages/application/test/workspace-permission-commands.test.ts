@@ -631,7 +631,11 @@ describe("workspace permission modes, rules, and OutcomeUnknown commands", () =>
   it("denies fs:write and shell:exec in Plan mode while allowing fs:read, ReadOnly tools, and Verifier", async () => {
     const runInvocation = (input: {
       readonly toolName: string;
-      readonly sideEffectSemantics: "ReadOnly" | "Idempotent" | "Reconcilable";
+      readonly sideEffectSemantics:
+        | "ReadOnly"
+        | "Idempotent"
+        | "Reconcilable"
+        | "NonIdempotent";
       readonly requestedCapabilities: ReadonlyArray<string>;
       readonly mode: "Plan" | "Ask" | "Bypass";
       readonly executionRole?: "Verifier";
@@ -731,5 +735,26 @@ describe("workspace permission modes, rules, and OutcomeUnknown commands", () =>
         })
       )._tag,
     ).toBe("Success");
+    expect(
+      (
+        await runInvocation({
+          toolName: "browser",
+          sideEffectSemantics: "NonIdempotent",
+          requestedCapabilities: ["shell:exec", "net:read"],
+          mode: "Plan",
+        })
+      )._tag,
+    ).toBe("Failure");
+    expect(
+      (
+        await runInvocation({
+          toolName: "browser",
+          sideEffectSemantics: "NonIdempotent",
+          requestedCapabilities: ["shell:exec", "net:read"],
+          mode: "Plan",
+          executionRole: "Verifier",
+        })
+      )._tag,
+    ).toBe("Failure");
   });
 });

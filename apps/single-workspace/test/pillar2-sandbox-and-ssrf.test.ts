@@ -176,6 +176,39 @@ describe("Pillar 2 Security — Fail-Closed DNS & CDP Request Policy", () => {
         })
       ).ok,
     ).toBe(false);
+    // Unified v4.0 domain allowlist: built-in preset domains & coordinator-remembered
+    // domains are allowed in Restricted mode even when legacy destinations[] is empty.
+    const defaultRestricted: NetworkPolicyV1 = {
+      version: 1,
+      mode: "Restricted",
+      destinations: [],
+    };
+    expect(
+      (
+        await validateCdpInterceptedRequestUrl({
+          rawUrl: "https://github.com/org/repo",
+          resourceType: "Document",
+          allowedPreviewPorts: allowedPorts,
+          networkPolicy: defaultRestricted,
+          validatePublicUrl: async () => true,
+        })
+      ).ok,
+    ).toBe(true);
+    expect(
+      (
+        await validateCdpInterceptedRequestUrl({
+          rawUrl: "https://remembered.example.com/app",
+          resourceType: "Document",
+          allowedPreviewPorts: allowedPorts,
+          networkPolicy: defaultRestricted,
+          validatePublicUrl: async () => true,
+          authorizeDomain: async ({ hostname }) =>
+            hostname === "remembered.example.com"
+              ? { allowed: true }
+              : { allowed: false, reason: "sandbox/network-denied" },
+        })
+      ).ok,
+    ).toBe(true);
   });
 });
 

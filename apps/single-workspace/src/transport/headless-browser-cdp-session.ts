@@ -1,5 +1,8 @@
 import type { Socket } from "node:net";
-import type { NetworkPolicyV1 } from "@arbor/domain";
+import {
+  evaluateControlledNetworkDomain,
+  type NetworkPolicyV1,
+} from "@arbor/domain";
 import type { SandboxProcessPortService } from "@arbor/ports";
 import {
   type BrowserConsoleLogEntry,
@@ -13,10 +16,7 @@ import {
   type DiscoveredBrowser,
   launchManagedBrowserProcess,
 } from "./headless-browser-launch.js";
-import {
-  authorizeEgressUrl,
-  type UpstreamProxySettings,
-} from "./network-egress.js";
+import type { UpstreamProxySettings } from "./network-egress.js";
 import { isLoopbackHost } from "./v1-mcp-ssrf.js";
 
 const MAX_CAPTURED_LOGS = 100;
@@ -63,6 +63,16 @@ export interface HeadlessBrowserCdpDriverOptions {
   readonly resolveWorkspaceNetworkPolicy?: (
     workspaceId: string,
   ) => Promise<NetworkPolicyV1> | NetworkPolicyV1;
+  readonly authorizeWorkspaceDomain?: (input: {
+    readonly workspaceId: string;
+    readonly hostname: string;
+    readonly port: number;
+    readonly networkPolicy: NetworkPolicyV1;
+    readonly signal: AbortSignal;
+  }) => Promise<
+    | { readonly allowed: true }
+    | { readonly allowed: false; readonly reason: string }
+  >;
   readonly resolveHost?: (
     hostname: string,
     signal: AbortSignal,
@@ -92,6 +102,15 @@ export const validateCdpInterceptedRequestUrl = async (input: {
   readonly allowedPreviewPorts: ReadonlySet<number>;
   readonly networkPolicy: NetworkPolicyV1;
   readonly validatePublicUrl?: (url: string) => Promise<boolean>;
+  readonly authorizeDomain?: (target: {
+    readonly hostname: string;
+    readonly port: number;
+    readonly networkPolicy: NetworkPolicyV1;
+    readonly signal: AbortSignal;
+  }) => Promise<
+    | { readonly allowed: true }
+    | { readonly allowed: false; readonly reason: string }
+  >;
 }): Promise<
   { readonly ok: true } | { readonly ok: false; readonly reason: string }
 > => {
@@ -141,14 +160,39 @@ export const validateCdpInterceptedRequestUrl = async (input: {
         "External browser network access is disabled by workspace NetworkPolicy",
     };
   }
-  if (
-    input.networkPolicy.mode === "Restricted" &&
-    authorizeEgressUrl(input.networkPolicy, `${parsed.origin}/`) === null
-  ) {
-    return {
-      ok: false,
-      reason: `Origin ${parsed.origin} is not permitted by workspace Restricted NetworkPolicy`,
-    };
+  if (input.networkPolicy.mode === "Restricted") {
+    const port =
+      parsed.port.length > 0 ? Number.parseInt(parsed.port, 10) : 443;
+    if (input.authorizeDomain !== undefined) {
+      const decision = await input
+        .authorizeDomain({
+          hostname: bareHost,
+          port,
+          networkPolicy: input.networkPolicy,
+          signal: AbortSignal.timeout(15_000),
+        })
+        .catch(() => ({
+          allowed: false as const,
+          reason: `Origin ${parsed.origin} is not permitted by workspace Restricted NetworkPolicy`,
+        }));
+      if (!decision.allowed) {
+        return { ok: false, reason: decision.reason };
+      }
+    } else if (
+      evaluateControlledNetworkDomain({
+        hostname: bareHost,
+        networkMode: "Restricted",
+        ledgerDestinations: input.networkPolicy.destinations,
+        rememberedDomains: [],
+        permissionMode: "Ask",
+        isVerificationCopy: true,
+      })._tag !== "Allow"
+    ) {
+      return {
+        ok: false,
+        reason: `Origin ${parsed.origin} is not permitted by workspace Restricted NetworkPolicy`,
+      };
+    }
   }
   return { ok: true };
 };
@@ -175,6 +219,7 @@ export const launchBrowserSession = async (
     return merged;
   };
 
+  const authorizeWorkspaceDomain = options?.authorizeWorkspaceDomain;
   const launched = await launchManagedBrowserProcess({
     workspaceId,
     browser,
@@ -195,6 +240,18 @@ export const launchBrowserSession = async (
       : {}),
     resolveAllowedPreviewPorts: currentAllowedPorts,
     resolveNetworkPolicy: () => cachedNetworkPolicy,
+    ...(authorizeWorkspaceDomain !== undefined
+      ? {
+          authorizeDomain: (target) =>
+            authorizeWorkspaceDomain({
+              workspaceId,
+              hostname: target.hostname,
+              port: target.port,
+              networkPolicy: target.networkPolicy,
+              signal: target.signal,
+            }),
+        }
+      : {}),
     ...(options?.resolveHost !== undefined
       ? { resolveHost: options.resolveHost }
       : {}),
@@ -298,6 +355,18 @@ export const launchBrowserSession = async (
       networkPolicy: cachedNetworkPolicy,
       ...(options?.validatePublicUrl !== undefined
         ? { validatePublicUrl: options.validatePublicUrl }
+        : {}),
+      ...(authorizeWorkspaceDomain !== undefined
+        ? {
+            authorizeDomain: (target) =>
+              authorizeWorkspaceDomain({
+                workspaceId,
+                hostname: target.hostname,
+                port: target.port,
+                networkPolicy: target.networkPolicy,
+                signal: target.signal,
+              }),
+          }
         : {}),
     });
 

@@ -74,6 +74,13 @@ export interface DomainEgressRuntimeWiring {
     readonly url: URL;
     readonly signal: AbortSignal;
   }) => Promise<DomainEgressAuthorizationOutcome>;
+  readonly authorizeWorkspaceDomain: (input: {
+    readonly workspaceId: string;
+    readonly hostname: string;
+    readonly port: number;
+    readonly networkPolicy: NetworkPolicyV1;
+    readonly signal: AbortSignal;
+  }) => Promise<DomainEgressAuthorizationOutcome>;
   readonly notifyResolved: (approvalId: string) => void;
   readonly close: () => Promise<void>;
 }
@@ -298,6 +305,60 @@ export const createDomainEgressRuntimeWiring =
           initiator: "fetch",
           networkPolicy,
           isVerificationCopy: verificationCopy,
+          signal: input.signal,
+        });
+      },
+
+      authorizeWorkspaceDomain: async (input) => {
+        if (input.networkPolicy.mode === "Disabled") {
+          return { allowed: false, reason: "sandbox/network-denied" };
+        }
+        if (input.networkPolicy.mode === "Enabled") {
+          return { allowed: true, source: "HostNetworkEnabled" };
+        }
+        if (
+          coordinator === undefined ||
+          boundTx === undefined ||
+          boundWorkspaces === undefined
+        ) {
+          const decision = evaluateControlledNetworkDomain({
+            hostname: input.hostname,
+            networkMode: input.networkPolicy.mode,
+            ledgerDestinations: input.networkPolicy.destinations,
+            rememberedDomains: [],
+            permissionMode: "Ask",
+            isVerificationCopy: true,
+          });
+          return decision._tag === "Allow"
+            ? { allowed: true, source: decision.source }
+            : { allowed: false, reason: "sandbox/network-denied" };
+        }
+        const wsId = parse(WorkspaceId)(input.workspaceId);
+        const wsOpt = await Effect.runPromise(
+          boundTx.transact(boundWorkspaces.findById(wsId)),
+        ).catch(() => null);
+        if (wsOpt === null || wsOpt._tag !== "Some") {
+          const decision = evaluateControlledNetworkDomain({
+            hostname: input.hostname,
+            networkMode: input.networkPolicy.mode,
+            ledgerDestinations: input.networkPolicy.destinations,
+            rememberedDomains: [],
+            permissionMode: "Ask",
+            isVerificationCopy: true,
+          });
+          return decision._tag === "Allow"
+            ? { allowed: true, source: decision.source }
+            : { allowed: false, reason: "sandbox/network-denied" };
+        }
+        return coordinator.authorize({
+          projectId: wsOpt.value.projectId,
+          workspaceId: wsId,
+          executionId: null,
+          hostname: input.hostname,
+          port: input.port,
+          initiator: "sandbox-proxy",
+          networkPolicy: input.networkPolicy,
+          isVerificationCopy: false,
           signal: input.signal,
         });
       },
