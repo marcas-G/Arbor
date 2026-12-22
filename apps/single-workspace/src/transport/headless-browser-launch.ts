@@ -283,6 +283,15 @@ export interface LaunchBrowserProcessOptions {
   readonly browserBrokerRegistry?: BrowserSandboxBrokerRegistry;
   readonly resolveAllowedPreviewPorts: () => ReadonlySet<number>;
   readonly resolveNetworkPolicy?: () => NetworkPolicyV1;
+  readonly authorizeDomain?: (input: {
+    readonly hostname: string;
+    readonly port: 443;
+    readonly networkPolicy: NetworkPolicyV1;
+    readonly signal: AbortSignal;
+  }) => Promise<
+    | { readonly allowed: true }
+    | { readonly allowed: false; readonly reason: string }
+  >;
   readonly resolveHost?: (
     hostname: string,
     signal: AbortSignal,
@@ -462,6 +471,9 @@ export const launchManagedBrowserProcess = async (
         ...(options.resolveNetworkPolicy !== undefined
           ? { resolveNetworkPolicy: options.resolveNetworkPolicy }
           : {}),
+        ...(options.authorizeDomain !== undefined
+          ? { authorizeDomain: options.authorizeDomain }
+          : {}),
         ...(options.resolveHost !== undefined
           ? { resolveHost: options.resolveHost }
           : {}),
@@ -592,6 +604,9 @@ export const launchManagedBrowserProcess = async (
       resolveAllowedPreviewPorts: options.resolveAllowedPreviewPorts,
       ...(options.resolveNetworkPolicy !== undefined
         ? { resolveNetworkPolicy: options.resolveNetworkPolicy }
+        : {}),
+      ...(options.authorizeDomain !== undefined
+        ? { authorizeDomain: options.authorizeDomain }
         : {}),
       ...(options.resolveHost !== undefined
         ? { resolveHost: options.resolveHost }

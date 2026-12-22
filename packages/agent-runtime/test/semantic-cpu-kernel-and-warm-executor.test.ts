@@ -7,6 +7,7 @@ import {
   evaluateDreamingEligibility,
   evaluateWorkingNoteStore,
   makeAuditProvenance,
+  resolveInstructionEffect,
   validatePacket,
 } from "@arbor/domain";
 import { Effect, Option } from "effect";
@@ -20,6 +21,10 @@ import {
   runDeterministicTransform,
   runSemanticCpuStartupRecovery,
 } from "../src/semantic-cpu/index.js";
+import {
+  filterToolsForMode,
+  isBarrierToolCall,
+} from "../src/semantic-cpu/warm-executor-types.js";
 import {
   EXE,
   makeInMemoryKernelEnv,
@@ -463,5 +468,73 @@ describe("Semantic-CPU Domain, Transform, Warm Executor (V3-D11) & Crash Recover
       env.tx.transact(env.registers.find(SES, "t2_p1.deploy_res")),
     );
     expect(Option.isSome(regSlot)).toBe(true);
+  });
+
+  it("classifies browser@1 as NonIdempotent barrier forbidden in Plan and ParallelReadOnly (#445)", () => {
+    for (const tool of ["browser", "browser@1"] as const) {
+      expect(
+        resolveInstructionEffect({
+          op: "CALL",
+          tool,
+          args: { action: "navigate", url: "https://github.com" },
+          dst: "page",
+        }),
+      ).toEqual({
+        effectClass: "SIDE_EFFECT",
+        nonIdempotent: true,
+        requiresBarrier: true,
+        allowedInPlanMode: false,
+      });
+      expect(
+        isBarrierToolCall({
+          callRef: "c_browser",
+          toolName: tool,
+          argumentsJson: "{}",
+        }),
+      ).toBe(true);
+    }
+
+    const browserTool = {
+      name: "browser",
+      description: "Sandboxed browser",
+      schemaJson: "{}",
+      version: "1",
+      hash: "browser-v1",
+      capabilityMetadata: ["shell:exec", "net:read"],
+      sideEffectSemantics: "NonIdempotent" as const,
+    };
+    const readTool = {
+      name: "read",
+      description: "Read file",
+      schemaJson: "{}",
+      version: "2",
+      hash: "read-v2",
+      capabilityMetadata: ["fs:read"],
+      sideEffectSemantics: "ReadOnly" as const,
+    };
+    expect(
+      filterToolsForMode({
+        mode: "WarmMain",
+        availableTools: [readTool, browserTool],
+        permissionMode: "Plan",
+        networkEnabled: true,
+      }).map((t) => t.name),
+    ).toEqual(["read"]);
+    expect(
+      filterToolsForMode({
+        mode: "ParallelReadOnly",
+        availableTools: [readTool, browserTool],
+        permissionMode: "Ask",
+        networkEnabled: true,
+      }).map((t) => t.name),
+    ).toEqual(["read"]);
+    expect(
+      filterToolsForMode({
+        mode: "WarmMain",
+        availableTools: [readTool, browserTool],
+        permissionMode: "Ask",
+        networkEnabled: true,
+      }).map((t) => t.name),
+    ).toEqual(["read", "browser"]);
   });
 });

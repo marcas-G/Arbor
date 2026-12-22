@@ -81,6 +81,16 @@ export interface BrowserToolExecutorOptions {
     workspaceId: string,
   ) => ReadonlySet<number>;
   readonly validatePublicUrl?: (url: string) => Promise<boolean>;
+  readonly authorizeDomain?: (input: {
+    readonly projectId: string;
+    readonly workspaceId: string;
+    readonly executionId: string;
+    readonly url: URL;
+    readonly signal: AbortSignal;
+  }) => Promise<
+    | { readonly allowed: true }
+    | { readonly allowed: false; readonly reason: string }
+  >;
   readonly putScreenshotBlob?: (input: {
     readonly workspaceId: string;
     readonly bytes: Uint8Array;
@@ -289,6 +299,31 @@ export const makeBrowserExecutor = (
             code: "browser/url-blocked",
             error: urlCheck.reason,
           });
+        }
+        const parsedTarget = new URL(urlCheck.normalizedUrl);
+        if (
+          !isLoopbackHostname(parsedTarget.hostname) &&
+          options.authorizeDomain !== undefined
+        ) {
+          const decision = await options
+            .authorizeDomain({
+              projectId: String(context.projectId),
+              workspaceId,
+              executionId: String(context.executionId),
+              url: parsedTarget,
+              signal: AbortSignal.timeout(timeoutMs),
+            })
+            .catch(() => ({
+              allowed: false as const,
+              reason: "sandbox/network-denied",
+            }));
+          if (!decision.allowed) {
+            return expectedFailureJson({
+              ok: false,
+              code: "browser/url-blocked",
+              error: decision.reason,
+            });
+          }
         }
         validatedUrl = urlCheck.normalizedUrl;
       }

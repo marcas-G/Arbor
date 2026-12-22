@@ -244,14 +244,30 @@ export const filterToolsForMode = (input: {
       );
     if (!input.networkEnabled && isNet) return false;
     if (input.mode === "ParallelReadOnly") {
-      if (tool.name === "shell" || tool.name === "assert") return false;
+      if (
+        tool.name === "shell" ||
+        tool.name === "assert" ||
+        tool.name === "browser" ||
+        tool.name === "background_process" ||
+        tool.capabilityMetadata.includes("shell:exec")
+      ) {
+        return false;
+      }
       return (
         READ_ONLY_EXECUTOR_TOOL_NAMES.has(tool.name) ||
         tool.sideEffectSemantics === "ReadOnly"
       );
     }
     if (input.permissionMode === "Plan") {
-      if (tool.name === "shell" || tool.name === "assert") return false;
+      if (
+        tool.name === "shell" ||
+        tool.name === "assert" ||
+        tool.name === "browser" ||
+        tool.name === "background_process" ||
+        tool.capabilityMetadata.includes("shell:exec")
+      ) {
+        return false;
+      }
       return tool.sideEffectSemantics === "ReadOnly";
     }
     return true;
@@ -347,7 +363,16 @@ export const effectivePromptCacheKeyForEpoch = (
 };
 
 export const isBarrierToolCall = (call: WarmExecutorToolCall): boolean => {
-  if (call.toolName === "shell" || call.toolName === "shell@3") return true;
+  if (
+    call.toolName === "shell" ||
+    call.toolName === "shell@3" ||
+    call.toolName === "browser" ||
+    call.toolName === "browser@1" ||
+    call.toolName === "background_process" ||
+    call.toolName === "background_process@1"
+  ) {
+    return true;
+  }
   if (MUTATING_FILE_TOOL_NAMES.has(call.toolName)) return true;
   if (call.toolName === "assert") {
     const args = parseJsonObject(call.argumentsJson);

@@ -109,7 +109,6 @@ const verifierExecutableTools = new Set([
   "load_skill",
   "read_artifact",
   "code_intelligence",
-  "browser",
   "fetch",
   "websearch",
   "shell",
