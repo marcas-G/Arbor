@@ -521,7 +521,21 @@ describe("Arbor v3.0 Stage 3 — Workspace Memory, Dreaming Policy, Blob Preview
           afterDreamJson.body.topics.some((topic) => topic.slug === "auth"),
         ).toBe(true);
 
-        // 4. GET/PUT dreaming-policy + 405 Method Not Allowed check
+        // 4. GET default (disabled per INV-10), PUT explicit opt-in, + 405 check
+        const policyGetDefault = await fetch(
+          `${baseUrl}/api/v1/settings/dreaming-policy`,
+        );
+        expect(policyGetDefault.status).toBe(200);
+        const defaultPolicyJson =
+          (await policyGetDefault.json()) as ApiEnvelope<{
+            readonly policy: DreamingGuardrailPolicyDto;
+          }>;
+        expect(defaultPolicyJson.body.policy).toEqual({
+          enabled: false,
+          minIdleMinutes: 10,
+          maxDailyAutoRunsPerWorkspace: 2,
+        });
+
         const policyPut = await fetch(
           `${baseUrl}/api/v1/settings/dreaming-policy`,
           {

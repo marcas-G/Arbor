@@ -296,13 +296,18 @@ describe("Arbor v3.0 Stage 2 — Long-Term Memory, Backup Closure, Dreaming Guar
     const dir = makeTempDir("arbor-v3-s2-dream-");
     const dbFile = join(dir, "arbor.db");
     const settingsStore = makeDreamingSettingsStore(dir);
+    // INV-10: background Dreaming defaults to disabled until explicitly opted in.
     expect(settingsStore.read()).toEqual({
-      enabled: true,
+      enabled: false,
       minIdleMinutes: 10,
       maxDailyAutoRunsPerWorkspace: 2,
     });
     settingsStore.save({ minIdleMinutes: 15, maxDailyAutoRunsPerWorkspace: 1 });
-    expect(settingsStore.read().minIdleMinutes).toBe(15);
+    expect(settingsStore.read()).toEqual({
+      enabled: false,
+      minIdleMinutes: 15,
+      maxDailyAutoRunsPerWorkspace: 1,
+    });
 
     const factory = await createCurrentSchemaTestDatabaseFactory({
       prefix: "arbor-v3-s2-dream-db-",
@@ -310,6 +315,7 @@ describe("Arbor v3.0 Stage 2 — Long-Term Memory, Backup Closure, Dreaming Guar
     const fixture = factory.create();
     try {
       let currentIso = "2026-12-16T12:00:00.000Z";
+      let providerTurnCount = 0;
       const sqlLayer = sqliteLayer({ filename: fixture.databaseFilename });
       const clockLayer = Layer.succeed(Clock, {
         now: () => Effect.sync(() => currentIso),
@@ -344,27 +350,31 @@ describe("Arbor v3.0 Stage 2 — Long-Term Memory, Backup Closure, Dreaming Guar
         }),
         Layer.succeed(ProviderRuntime, {
           runTurn: () =>
-            Effect.succeed({
-              attemptNo: 0,
-              retryDecisions: [],
-              events: [
-                {
-                  _tag: "TextDelta",
-                  text: JSON.stringify({
-                    summary: "Consolidated build conventions",
-                    indexMarkdown:
-                      "# Workspace Memory\n- [build-rules](build-rules.md): Always run pnpm lint.\n",
-                    topicUpdates: [
-                      {
-                        slug: "build-rules",
-                        action: "upsert",
-                        markdown: "# Build Rules\nRun pnpm lint before push.\n",
-                      },
-                    ],
-                  }),
-                },
-                { _tag: "TurnCompleted", finishReason: "Stop" },
-              ],
+            Effect.sync(() => {
+              providerTurnCount += 1;
+              return {
+                attemptNo: 0,
+                retryDecisions: [],
+                events: [
+                  {
+                    _tag: "TextDelta" as const,
+                    text: JSON.stringify({
+                      summary: "Consolidated build conventions",
+                      indexMarkdown:
+                        "# Workspace Memory\n- [build-rules](build-rules.md): Always run pnpm lint.\n",
+                      topicUpdates: [
+                        {
+                          slug: "build-rules",
+                          action: "upsert",
+                          markdown:
+                            "# Build Rules\nRun pnpm lint before push.\n",
+                        },
+                      ],
+                    }),
+                  },
+                  { _tag: "TurnCompleted" as const, finishReason: "Stop" },
+                ],
+              };
             }),
         }),
         sqlLayer,
@@ -501,6 +511,25 @@ describe("Arbor v3.0 Stage 2 — Long-Term Memory, Backup Closure, Dreaming Guar
             }),
           );
 
+          // INV-10 default-off check: even after 20m idle with new activity,
+          // scheduled Dreaming makes ZERO model calls until explicitly enabled.
+          currentIso = "2026-12-16T12:20:00.000Z";
+          const skippedDisabled =
+            yield* dreaming.evaluateAndRunScheduledDream(WS_ID);
+          expect(skippedDisabled).toEqual({
+            executed: false,
+            skippedReason: "Disabled",
+          });
+          const sweepWhileDisabled = yield* dreaming.runScheduledSweep();
+          expect(
+            sweepWhileDisabled.filter((entry) => entry.result.executed),
+          ).toHaveLength(0);
+          expect(providerTurnCount).toBe(0);
+
+          // User explicitly enables background Dreaming; verify remaining guardrails.
+          settingsStore.save({ enabled: true });
+          currentIso = "2026-12-16T12:00:00.000Z";
+
           // Guardrail: idle window not met (0m < 15m) -> skipped
           const skippedIdle =
             yield* dreaming.evaluateAndRunScheduledDream(WS_ID);
@@ -508,12 +537,14 @@ describe("Arbor v3.0 Stage 2 — Long-Term Memory, Backup Closure, Dreaming Guar
             executed: false,
             skippedReason: "IdleWindowNotMet",
           });
+          expect(providerTurnCount).toBe(0);
 
           // Advance clock 20 minutes -> AUTO Dreaming executes & writes MEMORY.md + topic!
           currentIso = "2026-12-16T12:20:00.000Z";
           const autoRun = yield* dreaming.evaluateAndRunScheduledDream(WS_ID);
           expect(autoRun.executed).toBe(true);
           expect(autoRun.topicsUpdated).toBe(1);
+          expect(providerTurnCount).toBe(1);
 
           const overview = yield* dreaming.getWorkspaceMemoryOverview(WS_ID);
           expect(overview.longTerm.indexMarkdown).toContain("build-rules");

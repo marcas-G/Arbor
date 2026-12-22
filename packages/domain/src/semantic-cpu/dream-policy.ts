@@ -4,8 +4,12 @@ export interface DreamingGuardrailPolicy {
   readonly maxDailyAutoRunsPerWorkspace: number;
 }
 
+/**
+ * INV-10 (`02 §4.5` / `02 §8 #10`): background idle Dreaming is strictly opt-in
+ * and must default to disabled until explicitly enabled by the user.
+ */
 export const DEFAULT_DREAMING_GUARDRAIL_POLICY: DreamingGuardrailPolicy = {
-  enabled: true,
+  enabled: false,
   minIdleMinutes: 10,
   maxDailyAutoRunsPerWorkspace: 2,
 };

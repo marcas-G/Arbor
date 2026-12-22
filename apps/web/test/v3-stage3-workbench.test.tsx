@@ -234,9 +234,19 @@ describe("Arbor v3.0 Stage 3 Web Workbench UI", () => {
     });
 
     wrap(<DreamingPolicySection token="local" />);
-    const checkbox = await screen.findByLabelText("启用空闲自动整理记忆");
+    const checkbox = (await screen.findByLabelText(
+      "启用空闲自动整理记忆",
+    )) as HTMLInputElement;
+    const saveBtn = screen.getByRole("button", { name: "保存整理策略" });
+    // Default disabled state (INV-10): unchecked and save button clean/disabled
+    await waitFor(() => expect(checkbox.checked).toBe(false));
+    expect(saveBtn.hasAttribute("disabled")).toBe(true);
+
+    // Explicit opt-in by the user enables save and persists enabled: true
     fireEvent.click(checkbox);
-    fireEvent.click(screen.getByRole("button", { name: "保存整理策略" }));
+    expect(checkbox.checked).toBe(true);
+    expect(saveBtn.hasAttribute("disabled")).toBe(false);
+    fireEvent.click(saveBtn);
     await waitFor(() =>
       expect(screen.getByText("已保存整理策略")).toBeTruthy(),
     );

@@ -10,7 +10,7 @@ import { Input } from "../../components/ui/input.js";
 import { useI18n } from "../../i18n/I18nProvider.js";
 
 const DEFAULT_POLICY: DreamingGuardrailPolicyDto = {
-  enabled: true,
+  enabled: false,
   minIdleMinutes: 10,
   maxDailyAutoRunsPerWorkspace: 2,
 };
